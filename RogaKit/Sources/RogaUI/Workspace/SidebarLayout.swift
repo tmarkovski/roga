@@ -235,7 +235,7 @@ struct SidebarLayout {
         // With no organization, Other would be the only label, with nothing
         // to separate it from, so its repositories are listed without one.
         guard !groups.organizations.isEmpty else {
-            for repository in groups.repositories(in: .other) {
+            for repository in sorted(groups.repositories(in: .other)) {
                 append(repository, title: repository.nameWithOwner, to: &items)
             }
             return items

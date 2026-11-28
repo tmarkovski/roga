@@ -1,6 +1,7 @@
 import AppKit
 import CommitGraph
 import IconUI
+import ThemeUI
 
 /// A row of the commit list. It draws the selection as a soft gray rounded
 /// rectangle rather than in the accent color, which is kept for the graph.
@@ -168,7 +169,11 @@ final class CommitCellView: NSView {
         guard let content else { return }
         if content.isPreviewed {
             Self.previewColor.setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 0), xRadius: 4, yRadius: 4).fill()
+            NSBezierPath(
+                roundedRect: CommitRowView.selectionFrame(inRow: bounds),
+                xRadius: CommitRowView.selectionRadius,
+                yRadius: CommitRowView.selectionRadius
+            ).fill()
         }
         let layout = CommitRowLayout(content: content, size: bounds.size)
         if let lanes = content.lanes {
@@ -301,6 +306,7 @@ final class CommitCellView: NSView {
         var icon: Icon
         var kind: CommitRowContent.Badge.Kind
         var isDark: Bool
+        var theme: ColorTheme
     }
 
     /// The symbols made so far. Making one takes a few hundred microseconds, far
@@ -324,7 +330,7 @@ final class CommitCellView: NSView {
 
     private static func symbol(_ icon: Icon, size: CGFloat, weight: NSFont.Weight, for kind: CommitRowContent.Badge.Kind) -> NSImage? {
         let isDark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let key = SymbolKey(icon: icon, kind: kind, isDark: isDark)
+        let key = SymbolKey(icon: icon, kind: kind, isDark: isDark, theme: ColorTheme.current)
         if let symbol = symbols[key] { return symbol }
         let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: weight)
             .applying(NSImage.SymbolConfiguration(paletteColors: [BadgeLook.of(kind).text]))

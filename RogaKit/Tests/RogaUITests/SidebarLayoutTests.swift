@@ -180,6 +180,15 @@ struct SidebarLayoutTests {
         #expect(byChanges == ["scratch", "web", "└ 1 worktree (5)", "api", "cli", "docs"])
         let grouped = rows(repositories, arrangement: SidebarArrangement(sort: .changes))
         #expect(grouped == ["<acme>", "web", "└ 1 worktree (5)", "api", "cli", "docs", "<Other>", "scratch"])
+
+        // When no organization has two repositories, Other has no label, and
+        // sorting by changes still orders those repositories.
+        let ungrouped = [
+            repository("api", owner: "alpha", uncommitted: ["api": 1]),
+            repository("web", owner: "beta", uncommitted: ["web": 4]),
+            repository("scratch", uncommitted: ["scratch": 2]),
+        ]
+        #expect(rows(ungrouped, arrangement: SidebarArrangement(sort: .changes)) == ["beta/web", "scratch", "alpha/api"])
     }
 
     // MARK: A group's rows

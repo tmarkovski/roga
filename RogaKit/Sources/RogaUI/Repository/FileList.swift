@@ -335,10 +335,10 @@ private struct RowButtonBody<Label: View>: View {
         label
             .background {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(isPressed ? Palette.buttonPressed : isHovering ? Palette.buttonHover : .clear)
+                    .fill(isPressed ? Palette.buttonPressed : isHovering && isEnabled ? Palette.buttonHover : .clear)
             }
             .contentShape(Rectangle())
-            .onHover { isHovering = $0 && isEnabled }
+            .onHover { isHovering = $0 }
     }
 }
 
@@ -494,11 +494,13 @@ struct ChangedFileRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .layoutPriority(1)
-            Text(location)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            if !location.isEmpty {
+                Text(location)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
             Spacer(minLength: 8)
             HStack(spacing: 0) {
                 if file.isSubmodule {
