@@ -168,6 +168,7 @@ final class HouseWindowLayerView: NSView {
         for (layer, pane) in zip(panes, frame.panes) {
             layer.transform = pane.transform
             layer.fillColor = pane.fill
+            layer.opacity = pane.opacity
             layer.shadowRadius = pane.glowRadius
             layer.shadowOpacity = pane.glowOpacity
         }
@@ -213,6 +214,7 @@ final class HouseWindowLayerView: NSView {
             return loop([
                 track("transform", poses.map { NSValue(caTransform3D: $0.transform) }),
                 track("fillColor", poses.map(\.fill)),
+                track("opacity", poses.map(\.opacity)),
                 track("shadowRadius", poses.map(\.glowRadius)),
                 track("shadowOpacity", poses.map(\.glowOpacity)),
             ].compactMap(\.self), duration: duration, at: now)
@@ -274,6 +276,7 @@ private struct Keyframes {
     struct Pane {
         var transform: CATransform3D
         var fill: CGColor
+        var opacity: Float
         var glowRadius: CGFloat
         var glowOpacity: Float
     }
@@ -342,6 +345,7 @@ private struct Keyframes {
             return Pane(
                 transform: CATransform3DMakeAffineTransform(move),
                 fill: cgColor(colors.fill(warmth: pose.warmth)),
+                opacity: Float(pose.opacity),
                 glowRadius: pose.glow * scale,
                 // The canvas adds no glow at all at 0, rather than one with no
                 // blur, which would tint the pane's edge.

@@ -202,7 +202,7 @@ struct MarksPreview: View {
     /// A linked worktree's row, under its repository with a line to it.
     private func worktreeRow(_ sample: Sample) -> some View {
         let indent = WorktreeConnector.textIndent
-        return SidebarRow(isSelected: sample.isSelected, agent: sample.summary, lineIndent: indent, action: {}) {
+        return SidebarRow(isSelected: sample.isSelected, agent: sample.summary, repositoryName: "api", lineIndent: indent, action: {}) {
             FadingText(sample.branch)
                 .font(.system(size: 13))
                 .padding(.leading, indent)

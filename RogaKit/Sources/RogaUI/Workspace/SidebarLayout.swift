@@ -200,6 +200,17 @@ enum SidebarItem: Identifiable {
         case .hiddenWorktrees(_, _, let worktrees, _, _, _): worktrees
         }
     }
+
+    /// The repository this row belongs to, or nil for a group's label.
+    var repositoryName: String? {
+        switch self {
+        case .group: nil
+        case .repository(let repository, _, _),
+             .worktree(let repository, _, _),
+             .hiddenWorktrees(let repository, _, _, _, _, _):
+            repository.name
+        }
+    }
 }
 
 /// Works out the rows that the sidebar's list shows (docs/main-window.md).

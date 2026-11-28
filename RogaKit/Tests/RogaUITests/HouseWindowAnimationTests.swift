@@ -15,6 +15,9 @@ struct HouseWindowAnimationTests {
             #expect(abs(last.turn - first.turn) < 0.001)
             #expect(abs(last.scale - first.scale) < 0.001)
             #expect(abs(last.shutterWidth - first.shutterWidth) < 0.001)
+            #expect(abs(last.skewY - first.skewY) < 0.001)
+            #expect(abs(last.hingeOffset - first.hingeOffset) < 0.001)
+            #expect(abs(last.opacity - first.opacity) < 0.001)
             #expect(abs(last.warmth - first.warmth) < 0.001)
             #expect(abs(last.glow - first.glow) < 0.001)
         }

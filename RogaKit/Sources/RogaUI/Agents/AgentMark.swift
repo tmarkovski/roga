@@ -8,8 +8,10 @@ import ThemeUI
 /// it waits for you, and a blue dot once it has finished and nobody has looked
 /// yet.
 ///
-/// The windows play one of `HouseWindowAnimation`'s animations, the one Roga
-/// picked for this launch, so each launch brings another. They stand upright
+/// The windows play one of `HouseWindowAnimation`'s animations, chosen
+/// deterministically from the repository's name and today's calendar date so
+/// each repository keeps one animation for the day and gets a fresh pick
+/// tomorrow. They stand upright
 /// rather than at the logo's tilt, which sits better among the row's other
 /// marks and words and still looks like the house. Core Animation plays
 /// it rather than SwiftUI, because a SwiftUI animation would redraw the
@@ -22,12 +24,14 @@ struct AgentMark: View {
     /// The width and height it takes up. The canvas draws marks in a 16-point
     /// box at 14 points.
     var size: CGFloat = 14
-    /// What the windows play while an agent works.
-    var animation = HouseWindowAnimation.forThisLaunch
+    /// What the windows play while an agent works. When nil, chosen from the
+    /// repository in the environment and today's calendar date.
+    var animation: HouseWindowAnimation? = nil
 
     /// The windows stand still for someone who asked for less motion, as the
     /// house does.
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(ListedRepository.self) private var repository: ListedRepository?
 
     /// How much of the icon's width the waiting mark's font size is. Roga's
     /// icons are as wide as their 24-point grid, which comes to 1.128 times
@@ -57,7 +61,7 @@ struct AgentMark: View {
         Group {
             switch state {
             case .working:
-                AgentWindows(animation: animation, plays: !reducesMotion)
+                AgentWindows(animation: resolvedAnimation, plays: !reducesMotion)
                     .frame(width: size * Self.windowReach, height: size * Self.windowReach)
             case .waiting:
                 Icon.circleAlert.image
@@ -71,6 +75,10 @@ struct AgentMark: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+
+    private var resolvedAnimation: HouseWindowAnimation {
+        animation ?? HouseWindowAnimation.forRepository(repository?.name ?? "")
     }
 
     /// The font for an icon in a circle, such as the waiting mark's, that
