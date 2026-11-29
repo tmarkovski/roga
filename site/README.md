@@ -45,6 +45,10 @@ Two settings on the `roga.sh` zone can't be set from this repository, and both a
 - **Send `http://` to `https://`:** turn on **SSL/TLS > Edge Certificates > Always Use HTTPS**.
 - **Send `www.roga.sh` to `roga.sh`:** add a proxied `AAAA` record for `www` pointing at `100::`, then use the **Redirect from WWW to root** template under **Rules**.
 
+## The heading font
+
+The headings are rounded, like the wordmark. Safari draws them in the Mac's rounded system font. Other browsers can't reach that font, so `public/fonts/` holds Nunito's ExtraBold from Google Fonts, with only the Latin letters, and its license is in `OFL.txt` beside it. Safari doesn't download it. Browsers on a Mac with Apple's developer fonts installed don't either, because they find SF Pro Rounded by name, so checking how Nunito looks means using a Mac without those fonts or taking `"SF Pro Rounded"` out of the list for a moment.
+
 ## The images
 
 `favicon.svg` is the mark from [`docs/design/branding`](../docs/design/branding), and the PNGs were rendered from the same artwork. `index.html` holds its own copies of the house and the wordmark, and nothing keeps these in step automatically. The display around the first screenshot is drawn in CSS, and its menu bar and the hill on its wallpaper reuse the header's house through the `house` id, so that id has to stay.

@@ -15,7 +15,7 @@ We considered these ways of building and deploying it:
 
 ## Decision
 
-**The site is static files in `site/public`, with no build step.** That's one HTML page with its CSS inline, one script for the house, and system fonts, so nothing has to be downloaded from anywhere else. The Worker has no script of its own, and requests for static files are free.
+**The site is static files in `site/public`, with no build step.** That's one HTML page with its CSS inline, one script for the house, and system fonts, so nothing has to be downloaded from anywhere else. The rounded headings are the one exception: browsers other than Safari can't reach the Mac's rounded font, so the site serves its own copy of Nunito for them, and the Content Security Policy allows fonts from the site itself. The Worker has no script of its own, and requests for static files are free.
 
 **GitHub Actions deploys it.** [`site.yml`](../../.github/workflows/site.yml) runs only when `site/` changes, and on Linux. It validates the HTML and the Workers configuration, posts a preview on each pull request, deploys `main`, and then checks that roga.sh serves the page.
 
