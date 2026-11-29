@@ -41,8 +41,9 @@ struct BranchControl: View {
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
+                        // As big as the branch's icon in the refs panel.
                         Icon.branch.image
-                            .font(.system(size: 13))
+                            .font(.system(size: RefIcon.size))
                             .foregroundStyle(.secondary)
                         name
                     }

@@ -882,10 +882,11 @@ private struct RefSectionHeader: View {
     }
 }
 
-/// The size of a row's icon and the room around it (decision 119): a 12-point
+/// The size of a row's icon and the room around it (decision 119): a 14-point
 /// column with 6 points after it, where it used to be 16 with 8, so that a row
-/// in a folder under a remote has room for its name.
-private enum RefIcon {
+/// in a folder under a remote has room for its name. The branch bar draws the
+/// branch's icon at the same size, so that it looks the same in both places.
+enum RefIcon {
     /// The size of the font the icon is drawn at.
     static let size = 11.0
     static let width = 14.0
