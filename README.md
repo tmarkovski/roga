@@ -15,7 +15,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/shots/window-dark.webp">
-  <img src="site/public/shots/window-light.webp" alt="The Roga window: repositories and their agents in a sidebar, a commit graph in the middle, branches on the right, and a commit's diff underneath.">
+  <img src="site/public/shots/window-light.webp" alt="The Roga window: repositories and their agents in a sidebar, a tab for each worktree, a commit graph in the middle, branches on the right, and a commit's diff underneath.">
 </picture>
 
 Other Git clients were built for people clicking through Git. Today you're more likely to be watching agents work in parallel worktrees and reviewing what they did. Roga is a Mac app built for that. It's written in Swift, it's free, and all of the code is here.

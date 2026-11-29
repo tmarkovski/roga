@@ -561,11 +561,11 @@
   .menubar {
     display: flex;
     align-items: center;
-    gap: 1.45cqw;
-    height: 1.6cqw;
-    padding-inline: 1.15cqw;
+    gap: 1.2cqw;
+    height: 1.35cqw;
+    padding-inline: 0.95cqw;
     color: var(--menu-ink);
-    font-size: 0.86cqw;
+    font-size: 0.72cqw;
     line-height: 1;
     white-space: nowrap;
   }
@@ -586,7 +586,7 @@
   .tray {
     display: flex;
     align-items: center;
-    gap: 1.2cqw;
+    gap: 1cqw;
     margin-left: auto;
   }
 
@@ -685,29 +685,18 @@
     padding-block: clamp(4.5rem, 11vw, 8rem) 0;
   }
 
-  .feature > .wide > p,
-  .side p {
+  .feature > .wide > p {
     max-width: 32em;
     color: var(--muted);
     font-size: 1.125rem;
   }
 
-  .side {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
-    gap: clamp(2rem, 6vw, 6rem);
-    align-items: center;
-  }
-
   .crop {
     overflow: hidden;
+    margin-top: clamp(2rem, 4vw, 3rem);
     border: 1px solid var(--line);
     border-radius: 0.875rem;
     box-shadow: 0 1rem 2rem -0.75rem var(--shadow);
-  }
-
-  .crop.review {
-    margin-top: clamp(2rem, 4vw, 3rem);
   }
 
   /* Two pictures of one window. The light one, on top, stops at --split. */
@@ -1086,14 +1075,6 @@
   }
 
   @media (max-width: 44rem) {
-    .side {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .side .crop {
-      max-width: 22rem;
-    }
-
     .frames,
     .workflows {
       grid-template-columns: minmax(0, 1fr);
@@ -1209,13 +1190,13 @@
               <span class="tray">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.8 12.6a9 9 0 0 1 12.4 0M9.1 16.1a4.2 4.2 0 0 1 5.8 0"/><circle cx="12" cy="19.4" r="0.6" fill="currentColor"/></svg>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/></svg>
-                <span>Mon Nov 9&nbsp;&nbsp;9:41 AM</span>
+                <span>Sun Nov 29&nbsp;&nbsp;4:14 PM</span>
               </span>
             </div>
             <svg class="hut" viewBox="335 140 515 545" aria-hidden="true"><use href="#house"/></svg>
             <picture>
               <source media="(prefers-color-scheme: dark)" srcset="/shots/window-dark.webp">
-              <img class="window" src="/shots/window-light.webp" width="2400" height="1492" alt="Roga with repositories and worktrees in the sidebar, commit history, branches and the selected diff.">
+              <img class="window" src="/shots/window-light.webp" width="2880" height="1800" alt="Roga with repositories and their worktrees in the sidebar, a tab for each worktree, commit history, branches and the selected diff.">
             </picture>
           </div>
         </div>
@@ -1225,14 +1206,12 @@
   </section>
 
   <section class="feature" data-graph="agents">
-    <div class="wide side">
-      <div>
-        <h2>Track agents across worktrees.</h2>
-        <p>See which worktrees have agents working, waiting for input or finished, with activity details in the sidebar. Install the Claude Code or Codex hooks from Settings to enable status updates.</p>
-      </div>
+    <div class="wide">
+      <h2>Track agents across worktrees.</h2>
+      <p>See which worktrees have agents working, waiting for input or finished, in the sidebar and on each worktree’s tab. The branch row above history shows what the agent in the open worktree is doing and for how long, and a click shows the details. Install the Claude Code or Codex hooks from Settings to enable status updates.</p>
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="/shots/agents-dark.webp">
-        <img class="crop" src="/shots/agents-light.webp" width="624" height="1060" loading="lazy" alt="The sidebar with five agent worktrees. Three are working, one needs permission to continue, and one has finished.">
+        <img class="crop" src="/shots/agents-light.webp" width="2276" height="1076" loading="lazy" alt="The sidebar and tabs with four agent worktrees: two working, one waiting for approval and one finished. The branch row says Claude Code has been working for 6 minutes on running the rate limit tests, with its details open below.">
       </picture>
     </div>
   </section>
@@ -1243,7 +1222,7 @@
       <p>Compare a branch with its base to review the full change. See its commits, changed files and a combined diff with individual word changes highlighted.</p>
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="/shots/review-dark.webp">
-        <img class="crop review" src="/shots/review-light.webp" width="1760" height="856" loading="lazy" alt="An agent’s branch under review: four commits since it left main, the three files it changed, and the combined diff of one of them.">
+        <img class="crop" src="/shots/review-light.webp" width="2252" height="926" loading="lazy" alt="An agent’s branch under review: four commits since it left main, the three files it changed, and the combined diff of one of them.">
       </picture>
     </div>
   </section>
@@ -1272,11 +1251,11 @@
             <div class="shots">
               <picture>
                 <source media="(prefers-color-scheme: dark)" srcset="/shots/conflict-before-dark.webp">
-                <img src="/shots/conflict-before-light.webp" width="1186" height="1530" loading="lazy" alt="Three merge conflicts with branches and commits identified, and a Resolve with Claude button.">
+                <img src="/shots/conflict-before-light.webp" width="1356" height="1740" loading="lazy" alt="Three merge conflicts with branches and commits identified, and a Resolve with Claude button.">
               </picture>
               <picture>
                 <source media="(prefers-color-scheme: dark)" srcset="/shots/conflict-after-dark.webp">
-                <img src="/shots/conflict-after-light.webp" width="1186" height="1530" loading="lazy" alt="Claude Code’s proposed resolutions for the three conflicts, ready for review.">
+                <img src="/shots/conflict-after-light.webp" width="1356" height="1740" loading="lazy" alt="Claude Code’s proposed resolutions for the three conflicts, ready for review.">
               </picture>
             </div>
           </div>
@@ -1308,8 +1287,8 @@
       <h2>Built for macOS.</h2>
       <p>Roga is written in Swift, with standard Mac menus, keyboard shortcuts and support for light and dark appearance. Updates are delivered in the app.</p>
       <div class="compare">
-        <img class="base" src="/shots/window-dark.webp" width="2400" height="1492" loading="lazy" draggable="false" alt="The Roga window in the dark appearance.">
-        <img class="over" src="/shots/window-light.webp" width="2400" height="1492" loading="lazy" draggable="false" alt="The same window in the light appearance.">
+        <img class="base" src="/shots/window-dark.webp" width="2880" height="1800" loading="lazy" draggable="false" alt="The Roga window in the dark appearance.">
+        <img class="over" src="/shots/window-light.webp" width="2880" height="1800" loading="lazy" draggable="false" alt="The same window in the light appearance.">
         <span class="line" aria-hidden="true"></span>
         <span class="knob" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>
