@@ -571,6 +571,11 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
     /// enabled still fills and shows its commands on hover, as a worktree whose
     /// folder is missing does, for its menu.
     var canSelect = true
+    /// Whether a click acts as the mouse button goes down, as a row in a list is
+    /// selected, rather than as it comes back up (decision 128). A repository's
+    /// and a worktree's rows do. A row that opens something, such as Settings,
+    /// waits for the button to come up, as a button with words does.
+    var selectsOnPress = false
     /// What agents are doing in the row's worktrees, or nil for no mark.
     var agent: AgentSummary?
     /// The repository's name, which picks the working mark's daily animation.
@@ -590,6 +595,8 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var commands: Commands
     @State private var isHovering = false
+    /// Whether the mouse button is down on a row that selects on the press.
+    @GestureState private var isPressed = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     /// How tall a row is with one line, and with two.
@@ -605,6 +612,7 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
         isSelected: Bool = false,
         isEnabled: Bool = true,
         canSelect: Bool = true,
+        selectsOnPress: Bool = false,
         agent: AgentSummary?,
         repositoryName: String? = nil,
         unfinished: UnfinishedWork? = nil,
@@ -619,6 +627,7 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
         self.isSelected = isSelected
         self.isEnabled = isEnabled
         self.canSelect = canSelect
+        self.selectsOnPress = selectsOnPress
         self.agent = agent
         self.repositoryName = repositoryName
         self.unfinished = unfinished
@@ -653,6 +662,11 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
                         }
                         if showsCommands {
                             HStack(spacing: 0) { commands }
+                                // A press on a command is the command's. The ⋯
+                                // opens its menu through an AppKit view, and
+                                // SwiftUI's gestures see a press there too, so
+                                // this one takes it from the row's (decision 128).
+                                .gesture(DragGesture(minimumDistance: 0), isEnabled: selectsOnPress)
                         }
                     }
                 }
@@ -686,8 +700,14 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
         }
         .opacity(isEnabled ? 1 : 0.5)
         .contentShape(Rectangle())
-        .onTapGesture {
-            if isEnabled && canSelect { action() }
+        .gesture(TapGesture().onEnded { if isEnabled && canSelect { action() } }, isEnabled: !selectsOnPress)
+        // A drag that starts at once stands for the press. Attached with
+        // `gesture`, it gives way to the row's own buttons, such as the
+        // chevron, so a press on one of them doesn't select the row too, as a
+        // long press's onPressingChanged would (decision 128).
+        .gesture(DragGesture(minimumDistance: 0).updating($isPressed) { _, isPressed, _ in isPressed = true }, isEnabled: selectsOnPress)
+        .onChange(of: isPressed) { _, isPressed in
+            if isPressed && isEnabled && canSelect { action() }
         }
         .onHover { isHovering = $0 }
     }
@@ -861,7 +881,7 @@ private struct RepositoryRow: View {
         let hasChevron = linkedWorktrees > 0 && !standsForWorktrees
         let identity = self.identity
         let cloning = repository.cloning.map(CloneLine.init(job:))
-        SidebarRow(isSelected: isSelected || isOpen, canSelect: cloning == nil, agent: agent, repositoryName: repository.name, unfinished: unfinished, identityProblem: identity?.problem, cloning: cloning, action: select) {
+        SidebarRow(isSelected: isSelected || isOpen, canSelect: cloning == nil, selectsOnPress: true, agent: agent, repositoryName: repository.name, unfinished: unfinished, identityProblem: identity?.problem, cloning: cloning, action: select) {
             HStack(spacing: 3) {
                 FadingText(title)
                     .font(.system(size: 13))
@@ -1045,7 +1065,7 @@ private struct WorktreeRow: View {
 
     var body: some View {
         let agent = agents?.summary
-        SidebarRow(isSelected: isSelected || isOpen, isEnabled: !isDeleting, canSelect: canSelect, agent: agent, repositoryName: agents?.repositoryName, unfinished: unfinished, lineIndent: WorktreeConnector.textIndent, action: select) {
+        SidebarRow(isSelected: isSelected || isOpen, isEnabled: !isDeleting, canSelect: canSelect, selectsOnPress: true, agent: agent, repositoryName: agents?.repositoryName, unfinished: unfinished, lineIndent: WorktreeConnector.textIndent, action: select) {
             FadingText(worktree.title)
                 .font(.system(size: 13))
                 .opacity(worktree.isPrunable ? 0.6 : isLoading ? SidebarMotion.loadingOpacity : 1)
