@@ -1,4 +1,8 @@
+import AppKit
 import Foundation
+import RepositoryEngine
+import SwiftUI
+import TestSupport
 import Testing
 @testable import AgentHooks
 @testable import RogaUI
@@ -128,5 +132,30 @@ struct AgentLineTests {
     @Test func thePopoverRedrawsForEveryAgentAtWork() throws {
         let line = try #require(AgentLine([agent("a", .working, at: 30), agent("b", .waiting(.question), at: 10), agent("c", .finished(failed: false))]))
         #expect(Set(line.minutes.since) == [start.addingTimeInterval(30), start.addingTimeInterval(10)])
+    }
+
+    /// A section shows its agent's whole line, on as many lines as it wraps
+    /// to, rather than cutting it at two (decision 100). The helper keeps a
+    /// line to 120 characters, so all of it fits.
+    @MainActor @Test func thePopoverShowsTheWholeLine() async throws {
+        let repository = try await Fixture.repository("basic")
+        let session = try await RepositorySession.open(containing: repository, git: try await TestGit.make())
+        let model = RepositoryModel(session: session, worktree: repository, keepsCommitGraphCurrent: { false })
+        let monitor = AgentMonitor(supportFolder: URL(filePath: "/nonexistent"), checkInterval: nil)
+        func height(_ activity: String) throws -> CGFloat {
+            let line = try #require(AgentLine([agent("a", .finished(failed: false), activity)]))
+            let popover = AgentLinePopover(line: line, monitor: monitor, model: model, close: {})
+            return NSHostingView(rootView: popover).fittingSize.height
+        }
+        let oneLine = try height("Done")
+        let twoLines = try height("Moved the agent's line into the branch row and gave it a popover")
+        // The longest line the helper sends, with paths that can't break.
+        let longest = "I committed PRODUCT.md, DESIGN.md, .impeccable/config.json and .impeccable/design.json as b2f213b on a new branch, tm/i…"
+        #expect(longest.count == 120)
+        let threeOrMore = try height(longest)
+        // Each line the words wrap to adds the same height, so the longest is
+        // taller than two lines by at least one more.
+        #expect(twoLines > oneLine)
+        #expect(threeOrMore - twoLines >= twoLines - oneLine - 1)
     }
 }
