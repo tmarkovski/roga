@@ -144,7 +144,7 @@ struct AgentLineTests {
         let monitor = AgentMonitor(supportFolder: URL(filePath: "/nonexistent"), checkInterval: nil)
         func height(_ activity: String) throws -> CGFloat {
             let line = try #require(AgentLine([agent("a", .finished(failed: false), activity)]))
-            let popover = AgentLinePopover(line: line, monitor: monitor, model: model, close: {})
+            let popover = AgentLinePopover(line: line, monitor: monitor, model: model, repositoryName: "basic", close: {})
             return NSHostingView(rootView: popover).fittingSize.height
         }
         let oneLine = try height("Done")
