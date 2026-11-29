@@ -36,7 +36,7 @@ We chose A+S.
 
 **The line is a button.** It fills with gray under the pointer, as the row's other buttons do, its tooltip is the mark's from decision 47, and a click opens a popover that hangs from it ([decision 83](0083-open-a-new-refs-popover-where-it-was-asked-for.md)). VoiceOver reads the agent's state and its line, as it does on a sidebar row.
 
-**The popover has a section for each session,** in the order the sidebar ranks them, with a waiting one first. A section has the agent's mark, its name, what it's doing in a word or two, such as Working, Approval required, Waiting for you or Finished, and how long, then its whole line, up to 120 characters on two lines, then how many subagents are running, if any. At its foot, **Review 3 Files** selects history's row for uncommitted changes, while there are any.
+**The popover has a section for each session,** in the order the sidebar ranks them, with a waiting one first. A section has the agent's mark, its name, what it's doing in a word or two, such as Working, Approval required, Waiting for you or Finished, and how long, then its whole line, which is up to 120 characters and wraps to as many lines as it needs, then how many subagents are running, if any. At its foot, **Review 3 Files** selects history's row for uncommitted changes, while there are any.
 
 **The popover's sections keep their marks,** the turning ring among them, since each names its own agent and the popover hangs away from the tabs.
 

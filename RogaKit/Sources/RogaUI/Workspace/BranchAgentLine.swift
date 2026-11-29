@@ -222,9 +222,11 @@ struct AgentLinePopover: View {
                 }
             }
             .frame(height: 18)
+            // The whole line, on as many lines as it takes. The helper keeps a
+            // line to 120 characters, which is three or four lines here, so the
+            // popover has room for all of it and needs nothing to expand it.
             if let detail = AgentLine.detail(of: agent) {
                 Text(detail)
-                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, Self.indent)
             }
