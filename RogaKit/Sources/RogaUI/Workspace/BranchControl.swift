@@ -582,27 +582,31 @@ struct BranchMenuItems: View {
 }
 
 /// What the branch's row shows of what git is doing or just did, in two places
-/// (decision 124), which `content` puts where they go in the row. After the
-/// branch, `BranchWords` has what the worktree is stuck partway through, if
-/// anything, then Roga's words, as in `Pushing to origin…` or `Committed
+/// (decisions 124 and 127), which `content` puts where they go in the row.
+/// After the branch, `BranchWords` has what the worktree is stuck partway
+/// through, if anything, then Roga's words, as in `Committing…` or `Committed
 /// 9f2c1ab` with Undo. At the row's other end, before Fetch, `BranchCounts` has
-/// `↓3` and `↑1`.
+/// `↓3` and `↑1`, or the house of a push or a pull with its words in their
+/// place. `content` also hears whether Roga is saying anything after the
+/// branch, where the agent's line gives way to it.
 ///
-/// A pull or a push goes in steps: the house zooms in where the counts were,
-/// then the words open after the branch. When git is done the words change to
-/// what happened while the house keeps going, and when those words have had
-/// their moment, the house zooms out and the words close up as the counts come
-/// back, all at once (decision 93). Undoing a pull, aborting and continuing a
-/// rebase waddle before the words instead, where they were asked for. A commit
-/// or a discard has no house, so its words open and the counts stay, so that
-/// `↑` can push what was just committed while `Committed 9f2c1ab` and its Undo
-/// are still showing (decision 76). With the house off in Settings, a push or a
-/// pull does the same (decision 112). A fetch shows nothing here, because the
-/// house drops through the Fetch button instead (decisions 45 and 55).
+/// A push or a pull comes in as one piece, the house with its words, the way
+/// the commits go: a push from the left and a pull from the right. When git is
+/// done the words change to what happened while the house keeps going, in the
+/// same room, as from `Pushing…` to `Pushed`. When those words have had their
+/// moment, the piece goes on out the way it was going, a push to the right and
+/// a pull to the left, and the counts come back (decision 127). Undoing a
+/// pull, aborting and continuing a rebase waddle before the words after the
+/// branch instead, where they were asked for. A commit or a discard has no
+/// house, so its words open and the counts stay, so that `↑` can push what was
+/// just committed while `Committed 9f2c1ab` and its Undo are still showing
+/// (decision 76). With the house off in Settings, a push or a pull does the
+/// same (decision 112). A fetch shows nothing here, because the house drops
+/// through the Fetch button instead (decisions 45 and 55).
 struct BranchActivity<Content: View>: View {
     let branch: BranchModel
     let switchBranch: (() -> Void)?
-    @ViewBuilder let content: (BranchWords, BranchCounts) -> Content
+    @ViewBuilder let content: (BranchWords, BranchCounts, _ speaksAfterTheBranch: Bool) -> Content
     @State private var shown = BranchActivityShown()
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @AppStorage(UserDefaults.animatesHouseKey) private var animatesHouse = true
@@ -619,10 +623,22 @@ struct BranchActivity<Content: View>: View {
         animatesHouse && branch.playsHouse ? action.houseAnimation : nil
     }
 
+    /// Whether Roga says what git is doing or just did after the branch, as in
+    /// `Committed 9f2c1ab` with Undo, which the agent's line gives way to. A
+    /// fetch says nothing, and a push or a pull says it beside Fetch, with its
+    /// house.
+    private var speaksAfterTheBranch: Bool {
+        switch activity {
+        case .idle: false
+        case .running(_, let house), .finished(_, let house): house?.comesInFrom == nil
+        }
+    }
+
     var body: some View {
         content(
             BranchWords(branch: branch, shown: shown),
-            BranchCounts(branch: branch, shown: shown, switchBranch: switchBranch)
+            BranchCounts(branch: branch, shown: shown, switchBranch: switchBranch),
+            speaksAfterTheBranch
         )
         .task(id: activity) { await show(activity) }
     }
@@ -634,17 +650,29 @@ struct BranchActivity<Content: View>: View {
                 shown.house = nil
                 shown.showsWords = false
             }
+            sendOff()
         case .finished(let words, let house):
-            // The house keeps going beside what it did, so that it's still
-            // there to see after a quick push, and what it plays in place of
-            // waits for it to go. Words that something else announced take it
-            // away, as a discard does just after a push.
+            if let house, house.comesInFrom != nil {
+                // The house keeps going beside what it did, so that it's still
+                // there to see after a quick push, and the counts wait for it
+                // to go.
+                bring(house, saying: words)
+                return
+            }
+            // Words that something else announced take the house of a push
+            // or a pull away, as a discard does just after a push.
+            sendOff()
             move(ActivityMotion.words) {
                 shown.house = house
                 shown.words = words
                 shown.showsWords = true
             }
         case .running(let action, let house):
+            if let house, house.comesInFrom != nil {
+                bring(house, saying: action.title)
+                return
+            }
+            sendOff()
             guard let house else {
                 // Outside the animation, because turning what just happened into
                 // these moves what's to the right past where it ends up.
@@ -669,6 +697,39 @@ struct BranchActivity<Content: View>: View {
         }
     }
 
+    /// Brings in the house of a push or a pull with its words, the way the
+    /// commits go, while the counts go, or changes the words of the one that's
+    /// already in, which keeps the room it came in with.
+    private func bring(_ house: HouseAnimation, saying words: String) {
+        move(ActivityMotion.words) {
+            shown.house = nil
+            shown.showsWords = false
+        }
+        if let piece = shown.piece, piece.house == house, !piece.isLeaving {
+            move(ActivityMotion.words) { shown.piece?.words = words }
+        } else {
+            move(ActivityMotion.countsGo) { shown.piece = HouseAndWords(house: house, words: words) }
+        }
+    }
+
+    /// Sends the house of a push or a pull and its words on out the way they
+    /// were going, if they're showing, and brings the counts back once
+    /// they've gone.
+    private func sendOff() {
+        guard let piece = shown.piece, !piece.isLeaving else { return }
+        guard !reducesMotion else {
+            shown.piece = nil
+            return
+        }
+        withAnimation(ActivityMotion.leave) {
+            shown.piece?.isLeaving = true
+        } completion: {
+            // Unless another push or pull has come in meanwhile.
+            guard shown.piece?.id == piece.id else { return }
+            withAnimation(ActivityMotion.words) { shown.piece = nil }
+        }
+    }
+
     /// Someone who asked for less motion gets each step straight away.
     private func move(_ animation: Animation, _ change: () -> Void) {
         withAnimation(reducesMotion ? nil : animation, change)
@@ -678,32 +739,62 @@ struct BranchActivity<Content: View>: View {
 /// What the branch's row shows of git's activity, which follows it a step at
 /// a time.
 struct BranchActivityShown: Equatable {
+    /// The house of an undo, an abort or a rebase going on, which waddles
+    /// before the words after the branch.
     var house: HouseAnimation?
     /// These stay after they stop showing, so that they can close up.
     var words = ""
     var showsWords = false
+    /// The house of a push or a pull with its words, in the counts' place
+    /// beside Fetch.
+    var piece: HouseAndWords?
+}
 
-    /// The house of a push or a pull, which plays in the counts' place.
-    var houseByCounts: HouseAnimation? {
-        house.flatMap { $0.playsByTheCounts ? $0 : nil }
+/// The house of a push or a pull with its words, which come in and go out
+/// together beside Fetch, the way the commits go (decision 127).
+struct HouseAndWords: Equatable {
+    /// Which one this is, so that the next push or pull comes in afresh rather
+    /// than taking over one on its way out.
+    let id = UUID()
+    let house: HouseAnimation
+    var words: String
+    /// The words it came in with, which it keeps room for, so that it stays
+    /// as wide when they change to what happened, as from `Pushing…` to
+    /// `Pushed`.
+    let roomFor: String
+    /// Whether it's on its way out, the way it was going as it came in.
+    var isLeaving = false
+
+    init(house: HouseAnimation, words: String) {
+        self.house = house
+        self.words = words
+        roomFor = words
     }
 
-    /// The house of anything else, which plays before the words.
-    var houseByWords: HouseAnimation? {
-        house.flatMap { $0.playsByTheCounts ? nil : $0 }
+    /// Where it is across its room, from -1, wholly out to the left, through
+    /// 0, in place, to 1, wholly out to the right: out on the side it comes in
+    /// from until it has arrived, and on the other side once it leaves.
+    func place(hasArrived: Bool) -> Double {
+        let start: Double = house.comesInFrom == .trailing ? 1 : -1
+        if isLeaving { return -start }
+        return hasArrived ? 0 : start
     }
 }
 
 extension HouseAnimation {
-    /// Whether the house plays in the counts' place, before Fetch, rather than
-    /// before the words after the branch (decision 124). A push or a pull
-    /// talks to the remote, as Fetch does, and the counts start it. An undo,
-    /// an abort or a rebase going on is asked for from Undo or from what the
-    /// worktree is stuck partway through, after the branch.
-    var playsByTheCounts: Bool {
+    /// The side that the house of a push or a pull comes in from with its
+    /// words, in the counts' place beside Fetch, which is the way the commits
+    /// go, as the house's lean is (decision 127). A push comes in from the
+    /// left and goes on out to the right, and a pull comes in from the right
+    /// and goes out to the left. It's nil for an undo, an abort or a rebase
+    /// going on, whose house waddles before the words after the branch, where
+    /// Undo and what the worktree is stuck partway through ask for them
+    /// (decision 124).
+    var comesInFrom: HorizontalEdge? {
         switch self {
-        case .push, .heave, .tugOfWar: true
-        case .waddle, .run: false
+        case .push: .leading
+        case .heave, .tugOfWar: .trailing
+        case .waddle, .run: nil
         }
     }
 }
@@ -724,13 +815,20 @@ private enum ActivityMotion {
     /// How long the house gets to zoom in before the words start.
     static let zoomTime = Duration.milliseconds(160)
     static let words = Animation.snappy(duration: 0.3)
+    /// How quickly the counts fade as the house of a push or a pull comes in.
+    static let countsGo = Animation.easeOut(duration: 0.15)
+    /// How the house of a push or a pull and its words come in, once the
+    /// counts have mostly faded, slowing as they arrive.
+    static let arrive = Animation.smooth(duration: 0.4).delay(0.08)
+    /// How they go on out, gathering speed as they go.
+    static let leave = Animation.easeIn(duration: 0.3)
 }
 
 /// The part of git's activity that follows the branch: what the worktree is
 /// stuck partway through, then the waddle of an undo, an abort or a rebase
 /// going on in its place, then Roga's words and Undo. The words fade in where
-/// they'll stay, as the house that says which way the commits go is at the
-/// other end of the row.
+/// they'll stay. A push's or a pull's words are beside Fetch, with its house
+/// (decision 127).
 struct BranchWords: View {
     let branch: BranchModel
     let shown: BranchActivityShown
@@ -739,14 +837,14 @@ struct BranchWords: View {
         HStack(spacing: 0) {
             // A worktree that's stuck comes before anything else it could do,
             // and the house that aborts or goes on with it works in its place.
-            if let unfinished = branch.unfinished, shown.houseByWords == nil {
+            if let unfinished = branch.unfinished, shown.house == nil {
                 UnfinishedWorkControl(branch: branch, unfinished: unfinished)
                     .transition(roomOpening(keepsTrailingEnd: false))
             }
             // It takes no room without a house, and its room opens and closes
             // along with the zoom, so that the words never run into the house.
             ZStack {
-                if let house = shown.houseByWords {
+                if let house = shown.house {
                     HouseAnimationView(animation: house, height: 21)
                         .id(house)
                         .padding(.leading, 4)
@@ -776,9 +874,10 @@ struct BranchWords: View {
     }
 }
 
-/// `↓3` and `↑1`, before Fetch, or the house of a push or a pull in their
-/// place while git runs (decision 124). Undo is at the other end of the row,
-/// so a slip can't push the commit that was meant to be taken back.
+/// `↓3` and `↑1`, before Fetch, or the house of a push or a pull with its
+/// words in their place while git runs and just after (decisions 124 and
+/// 127). Undo is at the other end of the row, so a slip can't push the commit
+/// that was meant to be taken back.
 struct BranchCounts: View {
     let branch: BranchModel
     let shown: BranchActivityShown
@@ -786,9 +885,15 @@ struct BranchCounts: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // A worktree that's stuck says so after the branch instead, and
-            // during a rebase it isn't on a branch to have counts.
-            if shown.houseByCounts == nil, branch.unfinished == nil, let status = branch.status {
+            if let piece = shown.piece {
+                HouseAndWordsView(piece: piece)
+                    .id(piece.id)
+                    // It comes and goes by moving across its own room, which
+                    // shows nothing at either end.
+                    .transition(.identity)
+            } else if branch.unfinished == nil, let status = branch.status {
+                // A worktree that's stuck says so after the branch instead, and
+                // during a rebase it isn't on a branch to have counts.
                 HStack(spacing: 2) {
                     if status.behind > 0 {
                         pullCount(status)
@@ -800,16 +905,6 @@ struct BranchCounts: View {
                     }
                 }
                 .transition(roomOpening(keepsTrailingEnd: true))
-            }
-            ZStack {
-                if let house = shown.houseByCounts {
-                    HouseAnimationView(animation: house, height: 21)
-                        .id(house)
-                        .padding(.horizontal, 4)
-                        // From its trailing edge, beside Fetch, which stays
-                        // put while the room for it opens and closes.
-                        .transition(.scale(scale: 0.2, anchor: .trailing).combined(with: .opacity))
-                }
             }
         }
         .font(.system(size: 13))
@@ -861,6 +956,43 @@ struct BranchCounts: View {
         .fixedSize()
         .help(branch.pushHelp)
         .accessibilityLabel("Push for the First Time")
+    }
+}
+
+/// The house of a push or a pull with its words, in the counts' place beside
+/// Fetch (decision 127). It comes in from the side the commits come from as it
+/// appears, and goes on out the other side once it's told to leave, all inside
+/// its own room, which is as wide as the words it came in with and stays that
+/// wide while they change to what happened. Someone who asked for less motion
+/// sees it in place straight away.
+private struct HouseAndWordsView: View {
+    let piece: HouseAndWords
+    @State private var hasArrived = false
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var body: some View {
+        SlidingPart(place: piece.place(hasArrived: hasArrived || reducesMotion)) {
+            HStack(spacing: 0) {
+                HouseAnimationView(animation: piece.house, height: 21)
+                    .padding(.leading, 4)
+                ZStack(alignment: .leading) {
+                    Text(piece.roomFor)
+                        .hidden()
+                    Text(piece.words)
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.interpolate)
+                }
+                .padding(.leading, 5)
+                .padding(.trailing, 4)
+            }
+        }
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(piece.words)
+        .onAppear {
+            guard !reducesMotion else { return }
+            withAnimation(ActivityMotion.arrive) { hasArrived = true }
+        }
     }
 }
 
@@ -1048,6 +1180,34 @@ private struct PartWidth: Layout {
         subviews.first?.place(
             at: CGPoint(x: keepsTrailingEnd ? bounds.maxX : bounds.minX, y: bounds.midY),
             anchor: keepsTrailingEnd ? .trailing : .leading,
+            proposal: .unspecified
+        )
+    }
+}
+
+/// Takes up its content's whole width and sits the content across it, `place`
+/// widths from where it rests: -1 is wholly out to the left and 1 wholly out
+/// to the right. The place is animated by laying out again on every frame, as
+/// `PartWidth`'s part is.
+private struct SlidingPart: Layout {
+    var place: Double
+
+    var animatableData: Double {
+        get { place }
+        set { place = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+        // In whole points, as `PartWidth` is, so that what's beside it
+        // doesn't wobble.
+        return CGSize(width: size.width.rounded(.up), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: CGPoint(x: bounds.minX + bounds.width * place, y: bounds.midY),
+            anchor: .leading,
             proposal: .unspecified
         )
     }

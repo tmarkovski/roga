@@ -12,8 +12,9 @@ import SwiftUI
 /// (decision 105).
 ///
 /// After the branch, it says what the worktree's agent is doing, in two lines
-/// (decisions 100 and 119), except while Roga says what it's doing or just did,
-/// whose words come first.
+/// (decisions 100 and 119), except while Roga says what it's doing or just did
+/// there, whose words come first. A push's or a pull's words are beside Fetch,
+/// with its house, so the agent's line stays for those (decision 127).
 ///
 /// The branch and the agent's line are 36 points tall, as their two lines
 /// need, and so is a worktree stuck partway, which sits beside the branch
@@ -56,14 +57,16 @@ struct BranchBar: View {
     static let buttonSize = IconButtonStyle().size
 
     var body: some View {
-        BranchActivity(branch: model.branch, switchBranch: switchBranch) { words, counts in
-            row(words: words, counts: counts)
+        BranchActivity(branch: model.branch, switchBranch: switchBranch) { words, counts, speaks in
+            row(words: words, counts: counts, rogaIsSpeaking: speaks)
         }
     }
 
     /// The row, with Roga's words after the branch and the counts before Fetch
-    /// (decision 124).
-    private func row(words: BranchWords, counts: BranchCounts) -> some View {
+    /// (decision 124), where a push's or a pull's words go with its house
+    /// (decision 127). The agent's line gives way while Roga says something
+    /// after the branch.
+    private func row(words: BranchWords, counts: BranchCounts, rogaIsSpeaking: Bool) -> some View {
         let line = agentLine
         let showsLine = line != nil && !rogaIsSpeaking
         return HStack(spacing: 0) {
@@ -142,15 +145,6 @@ struct BranchBar: View {
     private var agentLine: AgentLine? {
         guard !worktree.isBare, let monitor = marks.monitor(monitor) else { return nil }
         return AgentLine(monitor.worktreeAgents(worktree.path, in: list))
-    }
-
-    /// Whether Roga says what git is doing or just did after the branch, as in
-    /// `Committed 9f2c1ab` with Undo, or `Pushing to origin…` while the house
-    /// works in the counts' place. A fetch says nothing there.
-    private var rogaIsSpeaking: Bool {
-        let branch = model.branch
-        if let action = branch.action, action != .fetching { return true }
-        return branch.finished != nil
     }
 }
 

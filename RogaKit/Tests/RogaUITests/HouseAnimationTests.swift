@@ -248,22 +248,48 @@ struct HouseAnimationTests {
         #expect(BranchModel.Action.fetching.timeToPlayHouse == .zero)
     }
 
-    @Test func aPushOrAPullPlaysInTheCountsPlaceAndAnUndoBeforeTheWords() {
-        let pushing = BranchActivityShown(house: BranchModel.Action.pushing.houseAnimation)
-        #expect(pushing.houseByCounts == .push)
-        #expect(pushing.houseByWords == nil)
-        let pulling = BranchActivityShown(house: BranchModel.Action.pulling.houseAnimation)
-        #expect(pulling.houseByCounts == .heave)
-        #expect(pulling.houseByWords == nil)
-        #expect(BranchActivityShown(house: BranchModel.Action.deletingFromRemote.houseAnimation).houseByCounts == .push)
+    @Test func aPushComesInFromTheLeftAPullFromTheRightAndAnUndoWaddlesAfterTheBranch() {
+        #expect(BranchModel.Action.pushing.houseAnimation?.comesInFrom == .leading)
+        #expect(BranchModel.Action.forcePushing.houseAnimation?.comesInFrom == .leading)
+        #expect(BranchModel.Action.deletingFromRemote.houseAnimation?.comesInFrom == .leading)
+        #expect(BranchModel.Action.pulling.houseAnimation?.comesInFrom == .trailing)
         for action in [BranchModel.Action.undoing, .aborting, .continuingRebase] {
-            let shown = BranchActivityShown(house: action.houseAnimation)
-            #expect(shown.houseByCounts == nil)
-            #expect(shown.houseByWords == .waddle)
+            #expect(action.houseAnimation?.comesInFrom == nil)
         }
-        let still = BranchActivityShown()
-        #expect(still.houseByCounts == nil)
-        #expect(still.houseByWords == nil)
+    }
+
+    @Test func aPushGoesOnOutToTheRightAndAPullToTheLeft() {
+        var pushing = HouseAndWords(house: .push, words: "Pushing…")
+        #expect(pushing.place(hasArrived: false) == -1)
+        #expect(pushing.place(hasArrived: true) == 0)
+        pushing.isLeaving = true
+        #expect(pushing.place(hasArrived: true) == 1)
+
+        var pulling = HouseAndWords(house: .heave, words: "Pulling…")
+        #expect(pulling.place(hasArrived: false) == 1)
+        #expect(pulling.place(hasArrived: true) == 0)
+        pulling.isLeaving = true
+        #expect(pulling.place(hasArrived: true) == -1)
+    }
+
+    @Test func theHouseAndItsWordsKeepRoomForWhatTheyCameInWith() {
+        var piece = HouseAndWords(house: .push, words: "Pushing…")
+        piece.words = "Pushed"
+        #expect(piece.roomFor == "Pushing…")
+        #expect(piece.words == "Pushed")
+        #expect(piece != HouseAndWords(house: .push, words: "Pushing…"))
+    }
+
+    @Test func pushedAndPulledStayForLessTimeThanOtherNotes() {
+        #expect(BranchModel.timeToShow(.pushedOrPulled) == .seconds(2))
+        #expect(BranchModel.timeToShow(.plain) == .seconds(3))
+        #expect(BranchModel.timeToShow(.lingering) == .seconds(8))
+        for action in [BranchModel.Action.pushing, .forcePushing, .deletingFromRemote, .pulling] {
+            #expect(action.isPushOrPull)
+        }
+        for action in [BranchModel.Action.fetching, .committing, .undoing, .merging] {
+            #expect(!action.isPushOrPull)
+        }
     }
 
     @Test func playingOnceTakesOneCycleAtTheSpeed() {

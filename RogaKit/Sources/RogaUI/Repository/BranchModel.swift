@@ -32,6 +32,17 @@ final class BranchModel {
         /// Checking out the commit that's recorded for a submodule (decision 75).
         case updatingSubmodule
 
+        /// Whether this sends commits to a remote or brings them from one, as
+        /// a push, a force push and deleting from a remote, which pushes too,
+        /// and a pull do. What they did stays in the branch's row for less
+        /// time than other notes (decision 127).
+        var isPushOrPull: Bool {
+            switch self {
+            case .pulling, .pushing, .forcePushing, .deletingFromRemote: true
+            default: false
+            }
+        }
+
         var title: String {
             switch self {
             case .pulling: "Pulling…"
@@ -311,9 +322,33 @@ final class BranchModel {
     private static let previewLimit = 1000
     /// How long what happened stays in the title row.
     private static let finishedDuration = Duration.seconds(3)
+    /// How long `Pushed` or `Pulled` stays, beside the house that's still
+    /// going, before the two go on out together (decision 127).
+    private static let pushedOrPulledDuration = Duration.seconds(2)
     /// How long it stays when it comes with a button for undoing it, which takes
     /// a moment to get to.
     private static let undoableDuration = Duration.seconds(8)
+
+    /// What kind of note says what just happened, which decides how long it
+    /// stays in the title row.
+    enum FinishedNote {
+        /// What a push or a pull did, as in `Pushed`.
+        case pushedOrPulled
+        /// Anything else that has no button, as in `Merged`.
+        case plain
+        /// One with a button for undoing it, or a sentence that takes a moment
+        /// to read.
+        case lingering
+    }
+
+    /// How long a note of this kind stays.
+    static func timeToShow(_ note: FinishedNote) -> Duration {
+        switch note {
+        case .pushedOrPulled: pushedOrPulledDuration
+        case .plain: finishedDuration
+        case .lingering: undoableDuration
+        }
+    }
 
     let session: RepositorySession
     /// The worktree's folder.
@@ -488,10 +523,10 @@ final class BranchModel {
     /// a setting changes.
     @ObservationIgnored var animatesHouse: () -> Bool = { UserDefaults.standard.animatesHouse }
     @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
-    /// How long what happened stays in the title row, given whether it can be
-    /// undone. Tests stretch it, so that a slow run doesn't see it go before
+    /// How long what happened stays in the title row, given what kind of note
+    /// it is. Tests stretch it, so that a slow run doesn't see it go before
     /// they look.
-    @ObservationIgnored var timeToShowFinished: (_ canUndo: Bool) -> Duration = { $0 ? BranchModel.undoableDuration : BranchModel.finishedDuration }
+    @ObservationIgnored var timeToShowFinished: (_ note: FinishedNote) -> Duration = { BranchModel.timeToShow($0) }
     @ObservationIgnored private(set) var running: Task<Void, Never>?
     /// Finding out what deleting a branch would come to.
     @ObservationIgnored private(set) var preparingDeletion: Task<Void, Never>?
@@ -1518,7 +1553,8 @@ final class BranchModel {
         finished = message
         finishedAction = action
         finishedNote?.cancel()
-        let duration = timeToShowFinished(undoFinished != nil || lingers)
+        let note: FinishedNote = if undoFinished != nil || lingers { .lingering } else if action?.isPushOrPull == true { .pushedOrPulled } else { .plain }
+        let duration = timeToShowFinished(note)
         finishedNote = Task {
             guard (try? await Task.sleep(for: duration)) != nil else { return }
             finished = nil
