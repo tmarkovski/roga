@@ -14,7 +14,7 @@ The sidebar's rows for repositories and worktrees selected their worktree as the
 
 **Rows that don't select stay as they were.** Add Repositories already opens its popover on the press. Settings and the row for a new version of Roga act as the button comes up, as a button with words does. So do the row for hidden worktrees and a group's label, which show or hide rows rather than select one.
 
-**`SidebarRow` takes the press with a drag gesture that starts at once,** attached with `gesture`, so that the row's own buttons, such as the chevron, take a press on them first. The arrow keys and VoiceOver's press select as before.
+**`SidebarRow` takes the press with a drag gesture that starts at once,** attached with `gesture`, so that the row's own buttons, such as the chevron, take a press on them first. The ⋯ isn't a SwiftUI button: it opens its menu through `RefMenuArea`'s AppKit view, and SwiftUI's gestures still see a press there, which at first selected the row as the menu opened. So the row's commands have a drag gesture of their own, which takes a press on them from the row's. The arrow keys and VoiceOver's press select as before.
 
 ## Consequences
 

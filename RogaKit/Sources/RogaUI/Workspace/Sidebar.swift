@@ -662,6 +662,11 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
                         }
                         if showsCommands {
                             HStack(spacing: 0) { commands }
+                                // A press on a command is the command's. The ⋯
+                                // opens its menu through an AppKit view, and
+                                // SwiftUI's gestures see a press there too, so
+                                // this one takes it from the row's (decision 128).
+                                .gesture(DragGesture(minimumDistance: 0), isEnabled: selectsOnPress)
                         }
                     }
                 }
