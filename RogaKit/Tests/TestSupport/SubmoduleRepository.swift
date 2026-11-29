@@ -65,7 +65,7 @@ public struct SubmoduleRepository: Sendable {
     /// first folder, which nothing here reads.
     public static func make() async throws -> SubmoduleRepository {
         let template = try await built.value
-        let root = try temporaryFolder() + "/repositories"
+        let root = try temporaryFolder(in: .forThisTest) + "/repositories"
         try FileManager.default.copyItem(atPath: template.root, toPath: root)
         let copy = SubmoduleRepository(root: root, commits: template.commits, forward: template.forward, back: template.back)
         for config in [copy.parent + "/.git/config", copy.parent + "/.git/modules/" + path + "/config"] {
@@ -78,7 +78,9 @@ public struct SubmoduleRepository: Sendable {
     private static let built = Task { try await build() }
 
     private static func build() async throws -> SubmoduleRepository {
-        let root = try temporaryFolder() + "/repositories"
+        // Every test copies the folders built here, so they go when the tests
+        // are done.
+        let root = try temporaryFolder(in: .forThisRun) + "/repositories"
         let origin = root + "/parser-origin"
         let parent = root + "/parent"
         let git = try await git()
@@ -129,15 +131,17 @@ public struct SubmoduleRepository: Sendable {
     }
 
     /// A new folder, by its real path, because git reports real paths and the
-    /// temporary folder is behind a symbolic link.
-    private static func temporaryFolder() throws -> String {
+    /// temporary folder is behind a symbolic link. It goes with `folders`.
+    private static func temporaryFolder(in folders: TemporaryFolders) throws -> String {
         let folder = FileManager.default.temporaryDirectory.appending(path: "roga-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         guard let resolved = realpath(folder.path(percentEncoded: false), nil) else {
             throw CocoaError(.fileNoSuchFile)
         }
         defer { free(resolved) }
-        return String(cString: resolved)
+        let path = String(cString: resolved)
+        folders.add(path)
+        return path
     }
 
     /// Runs git in one of the folders, with the git that built them.

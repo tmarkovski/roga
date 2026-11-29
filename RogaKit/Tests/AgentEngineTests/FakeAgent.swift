@@ -1,16 +1,20 @@
 import Foundation
 import GitRunner
+import TestSupport
 
 /// Fake `claude` and `codex` programs for the tests: shell scripts that print a
 /// version, record how they were run, fail, hang or crash. No test runs a real
 /// agent or touches the user's own agent settings.
 enum FakeAgent {
     /// A new, empty temporary folder, at its real path, because the temporary
-    /// folder is behind a symbolic link.
+    /// folder is behind a symbolic link. It's removed when the test ends or
+    /// when the tests are done.
     static func folder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "roga-agent-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return URL(filePath: ExecutableSearch.realPath(folder.path(percentEncoded: false)), directoryHint: .isDirectory)
+        let path = ExecutableSearch.realPath(folder.path(percentEncoded: false))
+        TemporaryFolders.forThisTest.add(path)
+        return URL(filePath: path, directoryHint: .isDirectory)
     }
 
     /// Writes an executable shell script called `name` in `folder` and returns

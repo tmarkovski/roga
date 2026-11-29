@@ -15,7 +15,9 @@ struct CloningTests {
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         let resolved = try #require(realpath(temporary.path(percentEncoded: false), nil))
         defer { free(resolved) }
-        folder = String(cString: resolved)
+        let path = String(cString: resolved)
+        TemporaryFolders.forThisTest.add(path)
+        folder = path
     }
 
     // MARK: The request
