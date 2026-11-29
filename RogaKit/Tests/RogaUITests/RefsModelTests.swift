@@ -228,6 +228,7 @@ struct RefsModelTests {
     @Test func aFilterOpensTheFoldersThatHaveMatchesAndShowsOnlyThose() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "roga-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        TemporaryFolders.forThisTest.add(folder.path(percentEncoded: false))
         let path = try #require(realpath(folder.path(percentEncoded: false), nil))
         let repository = String(cString: path) + "/work"
         free(path)
@@ -451,6 +452,7 @@ struct RefsModelTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "roga-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let repository = folder.path(percentEncoded: false)
+        TemporaryFolders.forThisTest.add(repository)
         let git = try await TestGit.make()
         try await git.run(GitCommand("init", "--quiet", in: repository))
         let session = try await RepositorySession.open(containing: repository, git: git)

@@ -1,6 +1,7 @@
 import Foundation
 import GitRunner
 import Synchronization
+import TestSupport
 import Testing
 @testable import AgentEngine
 
@@ -191,6 +192,7 @@ struct CommitMessageWriterTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "roga-writer-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let path = folder.path(percentEncoded: false)
+        TemporaryFolders.forThisTest.add(path)
         return path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 }

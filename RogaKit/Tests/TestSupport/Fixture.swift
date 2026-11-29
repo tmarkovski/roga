@@ -79,6 +79,8 @@ public enum Fixture {
         guard let resolved = realpath(parent.path(percentEncoded: false), nil) else {
             throw FixtureError(description: "Couldn't find the real path of \(parent.path(percentEncoded: false))")
         }
+        // Every test shares the fixture, so it goes when the tests are done.
+        TemporaryFolders.forThisRun.add(String(cString: resolved))
         let folder = String(cString: resolved) + "/" + name
         free(resolved)
 

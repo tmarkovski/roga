@@ -21,6 +21,21 @@
 <meta property="og:image:alt" content="The Roga house on chicken legs, above the Roga wordmark.">
 <meta name="twitter:card" content="summary_large_image">
 <style>
+  /* The headings are rounded, like the wordmark. Safari gets the Mac's
+     rounded system font through ui-rounded, and so do Macs with Apple's
+     developer fonts installed. Every other browser gets Nunito's ExtraBold,
+     the open font closest to SF Pro Rounded's bold, from this site. A browser
+     only downloads it when the fonts before it in the list are missing. Only
+     the Latin letters are here, which is all the headings use. */
+  @font-face {
+    font-family: Nunito;
+    font-style: normal;
+    font-weight: 800;
+    font-display: swap;
+    src: url("/fonts/nunito-800-latin.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+
   :root {
     color-scheme: light dark;
     --paper: #faf6ee;
@@ -302,7 +317,7 @@
 
   h1,
   h2 {
-    font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: ui-rounded, "SF Pro Rounded", Nunito, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-weight: 700;
     text-wrap: balance;
   }
@@ -327,7 +342,10 @@
     text-wrap: pretty;
   }
 
+  /* The screen's glow reaches past the sides of the window, and clipping it
+     here stops the page from scrolling sideways. */
   .hero {
+    overflow-x: clip;
     padding-block: clamp(3rem, 8vw, 5.5rem) 0;
   }
 
@@ -669,7 +687,7 @@
 
   .feature > .wide > p,
   .side p {
-    max-width: 36em;
+    max-width: 32em;
     color: var(--muted);
     font-size: 1.125rem;
   }
@@ -775,7 +793,7 @@
     justify-content: space-between;
     margin-top: 0.75rem;
     color: var(--muted);
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
   }
 
   .band {
@@ -786,7 +804,7 @@
   }
 
   .band p {
-    max-width: 36em;
+    max-width: 32em;
     color: var(--band-muted);
     font-size: 1.125rem;
   }
@@ -1003,12 +1021,18 @@
     position: relative;
     padding: 0 0 1.75rem 1.75rem;
     color: var(--muted);
+    font-size: 1.125rem;
     text-wrap: pretty;
   }
 
   .history strong {
     color: var(--ink);
     font-weight: 600;
+  }
+
+  /* Each link is a few words, and it reads better on one line. */
+  .history a {
+    white-space: nowrap;
   }
 
   .history li::before {
@@ -1035,8 +1059,6 @@
 
   .history li:last-child {
     padding-bottom: 0;
-    color: var(--ink);
-    font-weight: 600;
   }
 
   .history li:last-child::before {
@@ -1060,7 +1082,7 @@
     border-top: 1px solid var(--line);
     padding-block: 1.5rem 2rem;
     color: var(--muted);
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
   }
 
   @media (max-width: 44rem) {
@@ -1167,7 +1189,7 @@
           <span class="status" role="status"></span>
         </div>
       </div>
-      <p class="terms">Free and open source · Apache 2.0 · macOS 26 or later</p>
+      <p class="terms">Free and open source · Apache&nbsp;2.0 · macOS&nbsp;26&nbsp;or&nbsp;later</p>
       <p class="beta-note">Roga is in beta. Things may change or break between releases, so please <a href="https://github.com/tmarkovski/roga/issues">report what you find on GitHub</a>.</p>
     </div>
     <div class="desk">
@@ -1316,7 +1338,7 @@
         <li><strong>Built for large repositories.</strong> Roga loads visible history as needed. In our Linux kernel benchmark, branch checkout took about 0.4 seconds. <a href="https://github.com/tmarkovski/roga/blob/main/docs/performance/2026-11-03-actions-waiting-on-background-work.md">View the measurements.</a></li>
         <li><strong>Works with your Git setup.</strong> Roga uses your installed Git, configuration and repositories. Switch between Roga and the terminal as you work.</li>
         <li><strong>Free and open source.</strong> Available under Apache 2.0. <a href="https://github.com/tmarkovski/roga">View the source on GitHub.</a></li>
-        <li>Planned: file history, search and&nbsp;blame.</li>
+        <li><strong>Planned:</strong> file history, search and&nbsp;blame.</li>
       </ul>
     </div>
   </section>
@@ -1341,7 +1363,7 @@
   </section>
 </main>
 <footer>
-  <div class="wide">Roga is free and open source under the Apache License 2.0. <a href="https://github.com/tmarkovski/roga">GitHub</a></div>
+  <div class="wide">Roga is free and open source under the Apache&nbsp;License&nbsp;2.0. <a href="https://github.com/tmarkovski/roga">GitHub</a></div>
 </footer>
 </body>
 </html>

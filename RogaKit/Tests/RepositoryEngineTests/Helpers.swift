@@ -48,11 +48,14 @@ func copyRepository(_ repository: String) async throws -> String {
     return copy
 }
 
-/// Makes a new, empty folder for a test, and returns its real path.
+/// Makes a new, empty folder for a test, and returns its real path. It's
+/// removed when the test ends or when the tests are done.
 func makeTemporaryFolder() throws -> String {
     let folder = FileManager.default.temporaryDirectory.appending(path: "roga-tests-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let resolved = try #require(realpath(folder.path(percentEncoded: false), nil))
     defer { free(resolved) }
-    return String(cString: resolved)
+    let path = String(cString: resolved)
+    TemporaryFolders.forThisTest.add(path)
+    return path
 }

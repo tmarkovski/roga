@@ -69,8 +69,11 @@ Roga needs macOS 26 or later and Xcode 27.2, which is the first version to creat
 You can build and test the RogaKit package without the Xcode project:
 
 ```bash
+export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="$(sysctl -n hw.ncpu)"
 swift test --package-path RogaKit
 ```
+
+The first line has the tests run as many at a time as the Mac has cores, as CI runs them. Without it, Swift Testing starts every test in a target at once, and each test's time limit then covers the whole target, so hundreds of the RogaUI tests run out of time. The variable is Swift Testing's own and is still named experimental. Claude Code sessions in this repository get it from `.claude/settings.json`.
 
 ## License
 

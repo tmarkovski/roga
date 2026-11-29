@@ -162,43 +162,9 @@ enum AgentTestSupport {
     }
 }
 
-/// The folders `AgentTestSupport.folder()` made, to remove once nothing uses
-/// them, so that runs of the tests don't fill the temporary folder.
-nonisolated final class TemporaryFolders: Sendable {
-    private let paths = Mutex<[String]>([])
-
-    /// The folders of the test that's running, in a suite that removes them.
-    @TaskLocal static var current: TemporaryFolders?
-
-    /// The ones made outside such a suite, which go when the process exits,
-    /// since nothing says when their test ends.
-    private static let leftOver: TemporaryFolders = {
-        atexit { TemporaryFolders.leftOver.removeAll() }
-        return TemporaryFolders()
-    }()
-
-    /// Where a folder made now belongs.
-    static var forThisTest: TemporaryFolders { current ?? leftOver }
-
-    func add(_ path: String) {
-        paths.withLock { $0.append(path) }
-    }
-
-    /// Removes every folder added so far, with whatever is in it.
-    func removeAll() {
-        let removed = paths.withLock { paths in
-            defer { paths = [] }
-            return paths
-        }
-        for path in removed {
-            try? FileManager.default.removeItem(atPath: path)
-        }
-    }
-}
-
-/// Removes the folders each test made with `AgentTestSupport.folder()`, and
-/// so the defaults it kept in them, once the test has ended: after its
-/// `defer`s have stopped what it started.
+/// Removes the folders each test made with the test helpers, such as
+/// `AgentTestSupport.folder()`, and so the defaults it kept in them, once the
+/// test has ended: after its `defer`s have stopped what it started.
 nonisolated struct RemovesTemporaryFolders: SuiteTrait, TestTrait, TestScoping {
     var isRecursive: Bool { true }
 

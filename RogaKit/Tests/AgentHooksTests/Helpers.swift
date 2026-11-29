@@ -1,14 +1,17 @@
 import Darwin
 import Foundation
 import Synchronization
+import TestSupport
 @testable import AgentHooks
 
 /// A new, empty temporary folder at its real path. Its name is short,
-/// because a socket's whole path has to fit in 103 bytes.
+/// because a socket's whole path has to fit in 103 bytes. It's removed when
+/// the test ends or when the tests are done.
 func makeTemporaryFolder() throws -> URL {
     let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
     let folder = temporary.appending(path: "rh-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    TemporaryFolders.forThisTest.add(folder.path(percentEncoded: false))
     return folder
 }
 

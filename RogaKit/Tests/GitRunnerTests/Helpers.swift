@@ -1,12 +1,16 @@
 import Foundation
+import TestSupport
 @testable import GitRunner
 
 /// A new, empty temporary folder, at its real path. The temporary folder is
-/// behind a symbolic link, and git and `pwd` report real paths.
+/// behind a symbolic link, and git and `pwd` report real paths. It's removed
+/// when the test ends or when the tests are done.
 func makeTemporaryFolder() throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appending(path: "roga-tests-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    return URL(filePath: GitInstallation.realPath(folder.path(percentEncoded: false)), directoryHint: .isDirectory)
+    let path = GitInstallation.realPath(folder.path(percentEncoded: false))
+    TemporaryFolders.forThisTest.add(path)
+    return URL(filePath: path, directoryHint: .isDirectory)
 }
 
 extension URL {

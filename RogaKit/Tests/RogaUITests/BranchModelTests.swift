@@ -35,6 +35,7 @@ struct BranchModelTests {
         let path = try #require(realpath(folder.path(percentEncoded: false), nil))
         defer { free(path) }
         let root = String(cString: path)
+        TemporaryFolders.forThisTest.add(root)
         try await git("clone", "--quiet", "--bare", "--no-local", fixture, root + "/remote.git", in: fixture)
         try await git("clone", "--quiet", root + "/remote.git", root + "/work", in: root)
         try await git("clone", "--quiet", root + "/remote.git", root + "/other", in: root)
