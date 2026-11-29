@@ -1,0 +1,950 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T09:09:13+00:00",
+  "title": "Design System: Roga",
+  "extensions": {
+    "colorMeta": {
+      "ember-orange": {
+        "role": "primary",
+        "displayName": "Ember Orange",
+        "canonical": "#C94402",
+        "oklch": "oklch(56.8% 0.179 39.5)",
+        "tonalRamp": [
+          "#1E0100",
+          "#461000",
+          "#732403",
+          "#A63600",
+          "#D6521C",
+          "#F47F57",
+          "#FEB59C",
+          "#FFE9E2"
+        ]
+      },
+      "ember-orange-dark": {
+        "role": "primary",
+        "displayName": "Ember Orange, dark",
+        "canonical": "#F0813F",
+        "oklch": "oklch(71.6% 0.157 48.7)",
+        "tonalRamp": [
+          "#1A0400",
+          "#401700",
+          "#6C2D00",
+          "#9A4505",
+          "#CA5F14",
+          "#E88954",
+          "#FDB792",
+          "#FFEADF"
+        ]
+      },
+      "on-fill": {
+        "role": "neutral",
+        "displayName": "On Fill White",
+        "canonical": "#FFFFFF",
+        "oklch": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "agent-amber": {
+        "role": "secondary",
+        "displayName": "Agent Amber",
+        "canonical": "#9A5200",
+        "oklch": "oklch(51.5% 0.123 58.2)",
+        "tonalRamp": [
+          "#180600",
+          "#3B1C00",
+          "#643402",
+          "#8D4F15",
+          "#B86E2D",
+          "#D69460",
+          "#F5BC91",
+          "#FEEADC"
+        ]
+      },
+      "agent-amber-dark": {
+        "role": "secondary",
+        "displayName": "Agent Amber, dark",
+        "canonical": "#F0A54A",
+        "oklch": "oklch(77.9% 0.138 68.3)",
+        "tonalRamp": [
+          "#160700",
+          "#381E00",
+          "#5E3803",
+          "#885300",
+          "#B4710D",
+          "#D5964D",
+          "#F3BE83",
+          "#FFEBD6"
+        ]
+      },
+      "agent-blue": {
+        "role": "secondary",
+        "displayName": "Agent Blue",
+        "canonical": "#2F6DE1",
+        "oklch": "oklch(56.1% 0.188 261.5)",
+        "tonalRamp": [
+          "#000728",
+          "#032057",
+          "#133C89",
+          "#275BBD",
+          "#3D7CF0",
+          "#74A4FB",
+          "#ADCAFE",
+          "#E6EFFF"
+        ]
+      },
+      "agent-light": {
+        "role": "secondary",
+        "displayName": "Agent Light",
+        "canonical": "#E8590C",
+        "oklch": "oklch(64.4% 0.192 41.7)",
+        "tonalRamp": [
+          "#1D0200",
+          "#431400",
+          "#712702",
+          "#A13D0C",
+          "#D6520A",
+          "#F87D4B",
+          "#FFB599",
+          "#FFE9E1"
+        ]
+      },
+      "agent-light-dark": {
+        "role": "secondary",
+        "displayName": "Agent Light, dark",
+        "canonical": "#FFB27D",
+        "oklch": "oklch(82.6% 0.113 55.0)",
+        "tonalRamp": [
+          "#180600",
+          "#3C1B01",
+          "#62340F",
+          "#8B5023",
+          "#B56F3A",
+          "#D49569",
+          "#F3BC98",
+          "#FEEADD"
+        ]
+      },
+      "current-branch": {
+        "role": "tertiary",
+        "displayName": "Current Branch Green",
+        "canonical": "#547A02",
+        "oklch": "oklch(53.1% 0.138 128.1)",
+        "tonalRamp": [
+          "#060E00",
+          "#1B2B00",
+          "#324B00",
+          "#4D6D12",
+          "#6A912A",
+          "#8FB360",
+          "#B7D691",
+          "#E0F9C3"
+        ]
+      },
+      "current-branch-dark": {
+        "role": "tertiary",
+        "displayName": "Current Branch Green, dark",
+        "canonical": "#A6E22E",
+        "oklch": "oklch(84.1% 0.204 127.3)",
+        "tonalRamp": [
+          "#060E00",
+          "#1C2B00",
+          "#334B00",
+          "#4D6D07",
+          "#689201",
+          "#87B825",
+          "#AFDA6F",
+          "#DAFDAC"
+        ]
+      },
+      "other-branch": {
+        "role": "tertiary",
+        "displayName": "Other Branch Teal",
+        "canonical": "#00566E",
+        "oklch": "oklch(42.1% 0.080 224.9)",
+        "tonalRamp": [
+          "#000E15",
+          "#062935",
+          "#194859",
+          "#2F6A7F",
+          "#488CA6",
+          "#75AFC5",
+          "#A2D2E5",
+          "#D9F4FF"
+        ]
+      },
+      "other-branch-dark": {
+        "role": "tertiary",
+        "displayName": "Other Branch Teal, dark",
+        "canonical": "#66D9EF",
+        "oklch": "oklch(82.7% 0.108 212.0)",
+        "tonalRamp": [
+          "#000E12",
+          "#002B32",
+          "#064B56",
+          "#046E7D",
+          "#1692A6",
+          "#56B4C7",
+          "#8DD7E6",
+          "#D0F6FF"
+        ]
+      },
+      "added": {
+        "role": "tertiary",
+        "displayName": "Added Green",
+        "canonical": "#4D7000",
+        "oklch": "oklch(49.9% 0.131 128.0)",
+        "tonalRamp": [
+          "#060E00",
+          "#1B2B00",
+          "#334B06",
+          "#4E6D1A",
+          "#6C9032",
+          "#91B264",
+          "#B8D594",
+          "#E1F8C6"
+        ]
+      },
+      "added-dark": {
+        "role": "tertiary",
+        "displayName": "Added Green, dark",
+        "canonical": "#A6E22E",
+        "oklch": "oklch(84.1% 0.204 127.3)",
+        "tonalRamp": [
+          "#060E00",
+          "#1C2B00",
+          "#334B00",
+          "#4D6D07",
+          "#689201",
+          "#87B825",
+          "#AFDA6F",
+          "#DAFDAC"
+        ]
+      },
+      "removed": {
+        "role": "tertiary",
+        "displayName": "Removed Rose",
+        "canonical": "#CD1755",
+        "oklch": "oklch(54.9% 0.210 9.9)",
+        "tonalRamp": [
+          "#1F0006",
+          "#4B0019",
+          "#7E002F",
+          "#AF1949",
+          "#E13566",
+          "#FF6D8B",
+          "#FFB0BB",
+          "#FEE8EB"
+        ]
+      },
+      "removed-dark": {
+        "role": "tertiary",
+        "displayName": "Removed Rose, dark",
+        "canonical": "#FC5884",
+        "oklch": "oklch(69.0% 0.201 7.8)",
+        "tonalRamp": [
+          "#1F0006",
+          "#4B001B",
+          "#7B0833",
+          "#AC214E",
+          "#DD3B6C",
+          "#FB7091",
+          "#FFB0BE",
+          "#FEE8EB"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Window White",
+        "canonical": "#FFFFFF",
+        "oklch": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "Window White, dark",
+        "canonical": "#222222",
+        "oklch": "oklch(25.2% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "title-row": {
+        "role": "neutral",
+        "displayName": "Title Row Gray",
+        "canonical": "#F5F5F5",
+        "oklch": "oklch(97.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "title-row-dark": {
+        "role": "neutral",
+        "displayName": "Title Row Gray, dark",
+        "canonical": "#282828",
+        "oklch": "oklch(27.7% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "separator": {
+        "role": "neutral",
+        "displayName": "Separator Gray",
+        "canonical": "#E2E2E2",
+        "oklch": "oklch(91.3% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "separator-dark": {
+        "role": "neutral",
+        "displayName": "Separator Gray, dark",
+        "canonical": "#393939",
+        "oklch": "oklch(34.5% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#1A1A1A",
+        "oklch": "oklch(21.8% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Ink, dark",
+        "canonical": "#ECECEC",
+        "oklch": "oklch(94.3% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "on-ink-dark": {
+        "role": "neutral",
+        "displayName": "On Ink, dark",
+        "canonical": "#161616",
+        "oklch": "oklch(20.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "history-selection": {
+        "role": "neutral",
+        "displayName": "History Selection",
+        "canonical": "#E8E8E8",
+        "oklch": "oklch(93.1% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "history-selection-dark": {
+        "role": "neutral",
+        "displayName": "History Selection, dark",
+        "canonical": "#3E3E3E",
+        "oklch": "oklch(36.4% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "row-hover": {
+        "role": "neutral",
+        "displayName": "Row Hover",
+        "canonical": "rgba(0, 0, 0, 0.075)",
+        "note": "A translucent fill that darkens or lightens whatever is behind it, so it has no ramp."
+      },
+      "row-hover-dark": {
+        "role": "neutral",
+        "displayName": "Row Hover, dark",
+        "canonical": "rgba(255, 255, 255, 0.075)",
+        "note": "A translucent fill that darkens or lightens whatever is behind it, so it has no ramp."
+      },
+      "row-selection": {
+        "role": "neutral",
+        "displayName": "Row Selection",
+        "canonical": "rgba(0, 0, 0, 0.11)",
+        "note": "A translucent fill that darkens or lightens whatever is behind it, so it has no ramp."
+      },
+      "row-selection-dark": {
+        "role": "neutral",
+        "displayName": "Row Selection, dark",
+        "canonical": "rgba(255, 255, 255, 0.11)",
+        "note": "A translucent fill that darkens or lightens whatever is behind it, so it has no ramp."
+      },
+      "button-hover": {
+        "role": "neutral",
+        "displayName": "Button Hover",
+        "canonical": "rgba(0, 0, 0, 0.10)",
+        "note": "A translucent fill that darkens or lightens whatever is behind it, so it has no ramp."
+      },
+      "button-hover-dark": {
+        "role": "neutral",
+        "displayName": "Button Hover, dark",
+        "canonical": "rgba(255, 255, 255, 0.15)",
+        "note": "A translucent fill that darkens or lightens whatever is behind it, so it has no ramp."
+      },
+      "button-pressed": {
+        "role": "neutral",
+        "displayName": "Button Pressed",
+        "canonical": "rgba(0, 0, 0, 0.13)",
+        "note": "A translucent fill that darkens or lightens whatever is behind it, so it has no ramp."
+      },
+      "button-pressed-dark": {
+        "role": "neutral",
+        "displayName": "Button Pressed, dark",
+        "canonical": "rgba(255, 255, 255, 0.20)",
+        "note": "A translucent fill that darkens or lightens whatever is behind it, so it has no ramp."
+      },
+      "dialog-surface-dark": {
+        "role": "neutral",
+        "displayName": "Dialog Surface, dark",
+        "canonical": "#2A2A2A",
+        "oklch": "oklch(28.5% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "dialog-card": {
+        "role": "neutral",
+        "displayName": "Dialog Card",
+        "canonical": "#F2F2F2",
+        "oklch": "oklch(96.1% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "dialog-card-dark": {
+        "role": "neutral",
+        "displayName": "Dialog Card, dark",
+        "canonical": "#353535",
+        "oklch": "oklch(32.9% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "dialog-secondary": {
+        "role": "neutral",
+        "displayName": "Dialog Secondary",
+        "canonical": "#EFEFEF",
+        "oklch": "oklch(95.2% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "dialog-secondary-dark": {
+        "role": "neutral",
+        "displayName": "Dialog Secondary, dark",
+        "canonical": "#3B3B3B",
+        "oklch": "oklch(35.2% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "note-gray": {
+        "role": "neutral",
+        "displayName": "Note Gray",
+        "canonical": "#6B6B6B",
+        "oklch": "oklch(52.8% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "note-gray-dark": {
+        "role": "neutral",
+        "displayName": "Note Gray, dark",
+        "canonical": "#A9A9A9",
+        "oklch": "oklch(73.5% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "terminal": {
+        "role": "tertiary",
+        "displayName": "Terminal",
+        "canonical": "#272822",
+        "oklch": "oklch(27.4% 0.011 114.8)",
+        "tonalRamp": [
+          "#0B0B09",
+          "#252522",
+          "#42423E",
+          "#61625C",
+          "#82837C",
+          "#A5A69F",
+          "#C9CAC4",
+          "#EEEFEB"
+        ]
+      },
+      "terminal-dark": {
+        "role": "tertiary",
+        "displayName": "Terminal, dark",
+        "canonical": "#1A1B17",
+        "oklch": "oklch(22.0% 0.008 118.5)",
+        "tonalRamp": [
+          "#0B0B0A",
+          "#252523",
+          "#42423F",
+          "#61625D",
+          "#82837E",
+          "#A4A6A1",
+          "#C9CAC6",
+          "#EEEFEC"
+        ]
+      },
+      "logo-orange": {
+        "role": "brand",
+        "displayName": "Logo Orange",
+        "canonical": "#D54802",
+        "oklch": "oklch(59.3% 0.188 39.4)",
+        "tonalRamp": [
+          "#1E0100",
+          "#451000",
+          "#722504",
+          "#A63702",
+          "#D94E11",
+          "#F77D53",
+          "#FEB59C",
+          "#FFE9E2"
+        ]
+      },
+      "logo-ink": {
+        "role": "brand",
+        "displayName": "Logo Ink",
+        "canonical": "#16150E",
+        "oklch": "oklch(19.4% 0.014 100.8)",
+        "tonalRamp": [
+          "#0C0B09",
+          "#262521",
+          "#43423C",
+          "#62615A",
+          "#84837A",
+          "#A6A59D",
+          "#CAC9C2",
+          "#EFEFE9"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "A dialog's title, a Settings page's title and the Add Repositories heading."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Popover titles and Settings section headings."
+      },
+      "emphasis": {
+        "displayName": "Emphasis",
+        "purpose": "Panel titles, dialog buttons, segments and the repository's name in the title row."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "The base size for rows, tabs, commit subjects, menus, the branch name and dialog text."
+      },
+      "secondary": {
+        "displayName": "Secondary",
+        "purpose": "Secondary text, labels on outlined and hunk buttons, and menu details."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "The Commit and Generate buttons, contextual actions and small Settings buttons."
+      },
+      "note": {
+        "displayName": "Note",
+        "purpose": "Help and descriptions under settings and in dialogs, with 3 points of extra line spacing."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "The branch bar's second line and the agent's line of words."
+      },
+      "badge": {
+        "displayName": "Badge",
+        "purpose": "Text on history badges; bold on the current branch's badge, regular on marks."
+      },
+      "mono-id": {
+        "displayName": "Mono ID",
+        "purpose": "Short commit IDs in history and hashes on dialog cards."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Diff lines and command blocks; the size and family are the user's choice, 11 to 20 points."
+      }
+    },
+    "shadows": [
+      {
+        "name": "raised-control",
+        "value": "0 1px 1px rgba(0, 0, 0, 0.08)",
+        "purpose": "The selected segment in a segmented control."
+      },
+      {
+        "name": "knob",
+        "value": "0 1px 1px rgba(0, 0, 0, 0.25)",
+        "purpose": "A switch's knob; the slider's knob uses black at 30% with a 1.5-point blur."
+      },
+      {
+        "name": "selected-tab",
+        "value": "0 0 2px rgba(0, 0, 0, 0.12)",
+        "purpose": "The worktree tab that's showing; black at 40% in dark mode."
+      },
+      {
+        "name": "floating-pill",
+        "value": "0 2px 5px rgba(0, 0, 0, 0.12)",
+        "purpose": "The refs panel's pill for a branch scrolled out of view."
+      },
+      {
+        "name": "agent-glow",
+        "value": "0 0 3.5px rgba(232, 89, 12, 0.45)",
+        "purpose": "The glow around the front of an agent's light while it moves; rgba(255, 160, 100, 0.6) in dark mode. Never used to lift anything."
+      }
+    ],
+    "motion": [
+      {
+        "name": "fade-quick",
+        "value": "ease-out 0.12s",
+        "purpose": "A branch bar section's fill, and a pressed Setup button."
+      },
+      {
+        "name": "fade",
+        "value": "ease-out 0.15s",
+        "purpose": "A divider thickening, the refs pill, a tab lighting up, an agent's line changing color."
+      },
+      {
+        "name": "settle",
+        "value": "ease-out 0.2s",
+        "purpose": "The title row and branch bar changing, and the Reduce Motion fallback for larger arrivals."
+      },
+      {
+        "name": "chevron",
+        "value": "ease-in-out 0.18s",
+        "purpose": "A chevron turning as something folds or unfolds."
+      },
+      {
+        "name": "panel-resize",
+        "value": "ease-in-out 0.22s",
+        "purpose": "The panels for uncommitted changes changing their split."
+      },
+      {
+        "name": "arrival",
+        "value": "smooth 0.35s to 0.4s",
+        "purpose": "A sidebar row arriving or moving."
+      },
+      {
+        "name": "screen",
+        "value": "cubic-bezier(0.2, 0.8, 0.2, 1) 0.42s",
+        "purpose": "A Setup screen sliding 32 points into place."
+      },
+      {
+        "name": "agent-light-pass",
+        "value": "cubic-bezier(0.45, 0.05, 0.4, 0.95) 1.15s",
+        "purpose": "The light that runs once around an agent's line when the pointer arrives."
+      },
+      {
+        "name": "shimmer",
+        "value": "linear 2.4s, repeating",
+        "purpose": "The orange band across an agent's line of words while it works."
+      }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Run Button",
+      "kind": "button",
+      "refersTo": "button-run",
+      "description": "The next step in a panel header, filled with Ember Orange because a click runs it now.",
+      "html": "<button class=\"ds-btn-run\">Mark Resolved</button>",
+      "css": ".ds-btn-run { font: 500 12px/1 -apple-system, 'SF Pro Text', system-ui, sans-serif; color: #FFFFFF; background: #C94402; border: none; border-radius: 7px; height: 22px; padding: 0 8px; cursor: default; transition: box-shadow 0.15s ease-out; } .ds-btn-run:hover { box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.12); } .ds-btn-run:active { box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.22); } .ds-btn-run:focus-visible { outline: 1px solid AccentColor; outline-offset: 2px; }"
+    },
+    {
+      "name": "Commit Button",
+      "kind": "button",
+      "refersTo": "button-commit",
+      "description": "Commits the staged files; the largest orange button in the window.",
+      "html": "<button class=\"ds-btn-commit\">Commit 2 Files</button>",
+      "css": ".ds-btn-commit { font: 500 12px/1 -apple-system, 'SF Pro Text', system-ui, sans-serif; color: #FFFFFF; background: #C94402; border: none; border-radius: 7px; height: 26px; padding: 0 12px; cursor: default; } .ds-btn-commit:hover { box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.12); } .ds-btn-commit:active { opacity: 0.75; } .ds-btn-commit:focus-visible { outline: 1px solid AccentColor; outline-offset: 2px; }"
+    },
+    {
+      "name": "Dialog Primary Button",
+      "kind": "button",
+      "refersTo": "button-dialog-primary",
+      "description": "The main button in a dialog or Settings, filled with ink rather than color.",
+      "html": "<button class=\"ds-btn-ink\">Revert</button>",
+      "css": ".ds-btn-ink { font: 500 13px/1 -apple-system, 'SF Pro Text', system-ui, sans-serif; color: #FFFFFF; background: #1A1A1A; border: none; border-radius: 9px; height: 28px; padding: 0 12px; cursor: default; } .ds-btn-ink:active { opacity: 0.75; } .ds-btn-ink:focus-visible { outline: 1px solid AccentColor; outline-offset: 2px; } @media (prefers-color-scheme: dark) { .ds-btn-ink { color: #161616; background: #ECECEC; } }"
+    },
+    {
+      "name": "Dialog Secondary Button",
+      "kind": "button",
+      "refersTo": "button-dialog-secondary",
+      "description": "Any other button in a dialog, filled with a light gray.",
+      "html": "<button class=\"ds-btn-secondary\">Cancel</button>",
+      "css": ".ds-btn-secondary { font: 500 13px/1 -apple-system, 'SF Pro Text', system-ui, sans-serif; color: #1A1A1A; background: #EFEFEF; border: none; border-radius: 9px; height: 28px; padding: 0 12px; cursor: default; } .ds-btn-secondary:active { opacity: 0.75; } .ds-btn-secondary:focus-visible { outline: 1px solid AccentColor; outline-offset: 2px; } @media (prefers-color-scheme: dark) { .ds-btn-secondary { color: #ECECEC; background: #3B3B3B; } }"
+    },
+    {
+      "name": "Agent Button",
+      "kind": "button",
+      "refersTo": "button-dialog-secondary",
+      "description": "A command an agent carries out: words that name the agent and a still orange line at half strength that brightens under the pointer (decision 68).",
+      "html": "<button class=\"ds-btn-agent\">Generate with Claude</button>",
+      "css": ".ds-btn-agent { font: 500 12px/1 -apple-system, 'SF Pro Text', system-ui, sans-serif; color: #1A1A1A; background: #FFFFFF; border: 1px solid rgba(201, 68, 2, 0.42); border-radius: 7px; height: 26px; padding: 0 10px; cursor: default; transition: border-color 0.15s ease-out, box-shadow 0.15s ease-out; } .ds-btn-agent:hover { border-color: rgba(201, 68, 2, 0.85); box-shadow: 0 0 3.5px rgba(232, 89, 12, 0.45); } .ds-btn-agent:active { opacity: 0.7; } .ds-btn-agent:focus-visible { outline: 1px solid AccentColor; outline-offset: 2px; } @media (prefers-color-scheme: dark) { .ds-btn-agent { color: #ECECEC; background: #222222; border-color: rgba(240, 129, 63, 0.45); } .ds-btn-agent:hover { border-color: rgba(240, 129, 63, 0.9); box-shadow: 0 0 3.5px rgba(255, 160, 100, 0.6); } }"
+    },
+    {
+      "name": "Icon Button",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "A plain 32-point icon that gets a gray square under the pointer, used in panel headers, the sidebar and the title row.",
+      "html": "<button class=\"ds-btn-icon\" aria-label=\"Search\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/></svg></button>",
+      "css": ".ds-btn-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: none; border-radius: 8px; background: transparent; color: rgba(0, 0, 0, 0.5); cursor: default; } .ds-btn-icon:hover { background: rgba(0, 0, 0, 0.10); color: rgba(0, 0, 0, 0.85); } .ds-btn-icon:active { background: rgba(0, 0, 0, 0.13); } .ds-btn-icon:focus-visible { outline: 1px solid AccentColor; outline-offset: 2px; } @media (prefers-color-scheme: dark) { .ds-btn-icon { color: rgba(255, 255, 255, 0.55); } .ds-btn-icon:hover { background: rgba(255, 255, 255, 0.15); color: rgba(255, 255, 255, 0.85); } .ds-btn-icon:active { background: rgba(255, 255, 255, 0.20); } }"
+    },
+    {
+      "name": "History Badges",
+      "kind": "chip",
+      "refersTo": "badge-current",
+      "description": "Branch badges on a commit's row: the current branch filled with its theme green, other branches white with a gray edge, and a remote's name after a thin divider.",
+      "html": "<span class=\"ds-badges\"><span class=\"ds-badge ds-badge-current\">main</span><span class=\"ds-badge ds-badge-branch\">agent/tile-cache <svg width=\"10\" height=\"10\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\"/></svg></span><span class=\"ds-badge ds-badge-remote\">main<i></i>origin</span></span>",
+      "css": ".ds-badges { display: inline-flex; gap: 5px; align-items: center; } .ds-badge { display: inline-flex; align-items: center; gap: 3px; font: 500 11px/1 -apple-system, 'SF Pro Text', system-ui, sans-serif; height: 18px; padding: 0 6px; border-radius: 5px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #BDBDB8; } .ds-badge-current { background: #547A02; border-color: #547A02; color: #FFFFFF; font-weight: 700; } .ds-badge-branch { color: #00566E; } .ds-badge-remote { color: #55554F; } .ds-badge-remote i { width: 1px; height: 12px; margin: 0 4px; background: currentColor; opacity: 0.5; } .ds-badge:hover { border-color: currentColor; } .ds-badge-current:hover { border-color: #547A02; } @media (prefers-color-scheme: dark) { .ds-badge { background: #2A2A29; border-color: #62625C; } .ds-badge-current { background: #A6E22E; border-color: #A6E22E; color: #272822; } .ds-badge-branch { color: #66D9EF; } .ds-badge-remote { color: #C4C4BE; } }"
+    },
+    {
+      "name": "Sidebar Row",
+      "kind": "nav",
+      "refersTo": "row-sidebar",
+      "description": "A worktree's row in the sidebar, with a second line while there's something to say and the agent's mark at the right.",
+      "html": "<div class=\"ds-side\"><div class=\"ds-row ds-row-selected\"><span class=\"ds-row-name\">agent/storm-digest</span><span class=\"ds-dot\"></span><span class=\"ds-row-line\">The morning digest is done</span></div><div class=\"ds-row\"><span class=\"ds-row-name\">agent/offline-charts</span><span class=\"ds-count\">1</span><span class=\"ds-row-line ds-wait\">Needs your OK: Download the home region</span></div></div>",
+      "css": ".ds-side { width: 280px; padding: 6px; background: #F5F5F5; font: 400 13px/1.25 -apple-system, 'SF Pro Text', system-ui, sans-serif; color: #1A1A1A; } .ds-row { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; align-items: center; min-height: 32px; padding: 8px 10px; border-radius: 8px; box-sizing: border-box; transition: background 0.15s ease-out; } .ds-row:hover { background: rgba(0, 0, 0, 0.075); } .ds-row-selected, .ds-row-selected:hover { background: rgba(0, 0, 0, 0.11); } .ds-row-line { grid-column: 1 / -1; font-size: 12px; color: rgba(0, 0, 0, 0.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-wait { color: #9A5200; } .ds-dot { width: 7px; height: 7px; border-radius: 50%; background: #2F6DE1; justify-self: center; } .ds-count { font-variant-numeric: tabular-nums; font-size: 12px; color: #9A5200; } @media (prefers-color-scheme: dark) { .ds-side { background: #282828; color: #ECECEC; } .ds-row:hover { background: rgba(255, 255, 255, 0.075); } .ds-row-selected, .ds-row-selected:hover { background: rgba(255, 255, 255, 0.11); } .ds-row-line { color: rgba(255, 255, 255, 0.55); } .ds-wait, .ds-count { color: #F0A54A; } }"
+    },
+    {
+      "name": "Settings Field",
+      "kind": "input",
+      "refersTo": "field-settings",
+      "description": "The box shared by Settings fields and dropdowns: gray, borderless, with the system accent color only as a focus ring.",
+      "html": "<input class=\"ds-field\" type=\"text\" value=\"Jonah Okafor\" aria-label=\"Name\">",
+      "css": ".ds-field { font: 400 13px/1 -apple-system, 'SF Pro Text', system-ui, sans-serif; color: #1A1A1A; background: #F2F2F2; border: none; border-radius: 8px; height: 28px; padding: 0 10px; width: 240px; box-sizing: border-box; transition: background 0.15s ease-out; } .ds-field:hover { background: #ECECEC; } .ds-field:focus-visible { outline: 1px solid AccentColor; outline-offset: 2px; box-shadow: 0 0 0 5px color-mix(in srgb, AccentColor 13%, transparent); } @media (prefers-color-scheme: dark) { .ds-field { color: #ECECEC; background: #353535; } .ds-field:hover { background: #3B3B3B; } }"
+    },
+    {
+      "name": "Worktree Tabs",
+      "kind": "nav",
+      "refersTo": "tab-worktree-selected",
+      "description": "A repository's worktrees as 32-point tabs in the gray title row; the one showing is white with a hairline edge and a soft shadow.",
+      "html": "<div class=\"ds-tabs\"><button class=\"ds-tab ds-tab-on\">tideline</button><button class=\"ds-tab\">ingest-retries</button><button class=\"ds-tab\">offline-charts</button></div>",
+      "css": ".ds-tabs { display: flex; gap: 4px; align-items: center; height: 44px; padding: 0 6px; background: #F5F5F5; border-bottom: 1px solid #E2E2E2; box-sizing: border-box; } .ds-tab { font: 400 13px/1 -apple-system, 'SF Pro Text', system-ui, sans-serif; color: #1A1A1A; height: 32px; padding: 0 9px; border: 1px solid transparent; border-radius: 8px; background: transparent; cursor: default; transition: background 0.15s ease-out; } .ds-tab:hover { background: rgba(0, 0, 0, 0.075); } .ds-tab-on, .ds-tab-on:hover { background: #FFFFFF; border-color: #DEDEDE; box-shadow: 0 0 2px rgba(0, 0, 0, 0.12); } .ds-tab:focus-visible { outline: 1px solid AccentColor; outline-offset: 2px; } @media (prefers-color-scheme: dark) { .ds-tabs { background: #282828; border-bottom-color: #393939; } .ds-tab { color: #ECECEC; } .ds-tab:hover { background: rgba(255, 255, 255, 0.075); } .ds-tab-on, .ds-tab-on:hover { background: #3B3B3B; border-color: #4D4D4D; box-shadow: 0 0 2px rgba(0, 0, 0, 0.4); } }"
+    },
+    {
+      "name": "Command Block",
+      "kind": "custom",
+      "refersTo": "command-block",
+      "description": "The exact command along the bottom of every dialog, dark in both appearances and colored by the theme.",
+      "html": "<div class=\"ds-cmd\"><span class=\"ds-cmd-p\">$</span> <span class=\"ds-cmd-g\">git revert</span> <span class=\"ds-cmd-o\">--no-edit</span> <span class=\"ds-cmd-v\">be76a92e</span></div>",
+      "css": ".ds-cmd { font: 400 12px/1.6 'SF Mono', ui-monospace, Menlo, monospace; background: #272822; color: #F8F8F2; padding: 11px 18px 13px 18px; border-radius: 0 0 12px 12px; } .ds-cmd-p { color: #A59F85; } .ds-cmd-g { color: #F8F8F2; } .ds-cmd-o { color: #E6DB74; } .ds-cmd-v { color: #66D9EF; } @media (prefers-color-scheme: dark) { .ds-cmd { background: #1A1B17; } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Signal Box",
+    "overview": "Roga's window works like a signal box beside the tracks. The room itself is calm and gray, and the person in it reads the lines and pulls the levers. The commit graph's lanes are the lines, drawn in the colors of the chosen theme. Ember Orange is the lever: it appears only on what a click would run right now. Everything else, from the sidebar to the panels and dialogs, stays in neutral grays separated by one-point lines, so that history, branches and diffs are the loudest things on screen.\n\nThe mood is calm, exact and native. It is calm because gray carries the work and very little moves, and nothing moves at rest. It is exact because every color stands for something in Git, and the same thing is drawn the same way wherever it appears, as with the current branch's green or the orange line on an agent's button. It is native because Roga is built on SwiftUI and AppKit with the system font, standard menus and windows, and it follows the Mac's light and dark appearance, its Reduce Motion setting and its accent color for keyboard focus. Where Roga draws its own parts, such as the graph, the badges and the hunk bands, they still behave the way Mac controls do.\n\nThe house on chicken legs is the one character in the room. It pushes, heaves and drops on a thread while Git works, and its windows light up while an agent works. It stands still under Reduce Motion, and Settings can turn it off.",
+    "keyCharacteristics": [
+      "Neutral gray surfaces, one-point separator lines, and no shadows on anything that sits in the window.",
+      "One action color, Ember Orange, used only where a click runs something now.",
+      "Meaning colors for Git (lanes, branches, what was added or removed, conflict sides) come from the chosen theme, Monokai or Xcode, in both appearances.",
+      "The system font at explicit Mac point sizes, with 13 as the body size, and SF Mono for anything typed.",
+      "Controls stay quiet until the pointer reaches them, then answer with a gray fill.",
+      "Motion is short and eased out, and every animation has a Reduce Motion version."
+    ],
+    "rules": [
+      {
+        "name": "The Lever Rule",
+        "body": "Ember Orange means a click would run something right now. When a branch is both ahead and behind, its push arrow stays gray because Git would reject the push. Orange is never decoration, never a lane color, and never a way to highlight.",
+        "section": "colors"
+      },
+      {
+        "name": "The Soft Gray Selection Rule",
+        "body": "Selection is a soft gray, not the accent color. The system accent color appears only as a keyboard focus ring and as the outline of a history row whose menu is open.",
+        "section": "colors"
+      },
+      {
+        "name": "The Theme Owns Meaning Rule",
+        "body": "Any color that stands for something in Git comes from `ThemeColors`, so it follows both the chosen theme and the appearance. A view never hard-codes a lane, branch or diff color.",
+        "section": "colors"
+      },
+      {
+        "name": "The Digits Line Up Rule",
+        "body": "Every count uses monospaced digits, so numbers don't jump as they change.",
+        "section": "typography"
+      },
+      {
+        "name": "The Typed Words Are Mono Rule",
+        "body": "If a person could type it into a terminal, it's set in SF Mono. Everything else is SF Pro.",
+        "section": "typography"
+      },
+      {
+        "name": "The Hairline Rule",
+        "body": "Two things in the window are separated by a one-point line or a step of gray, never by a shadow.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Glow Is Not a Shadow Rule",
+        "body": "The soft glow around the front of an agent's light exists only while the light moves. It isn't used to lift anything.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Radius Follows Size Rule",
+        "body": "A larger thing gets a larger radius, from 3 points for a word to 12 for a card. A new control takes the radius of the existing control nearest its height.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do use Ember Orange (`#C94402`, or `#F0813F` for text and lines in dark mode) only for what a click would run right now, and fill run buttons with the light value in both appearances.",
+      "Do separate sections with a one-point Separator Gray line or a step of gray.",
+      "Do show hover and selection with the shared fills: 7.5% for a row under the pointer, 11% for a selected row, 10% (15% in dark) for a button under the pointer and 13% (20% in dark) for a pressed one.",
+      "Do take every color that means something in Git from the active theme through `ThemeColors`, and check it in Monokai and Xcode, in light and dark.",
+      "Do set type in the system font at explicit Mac point sizes, with 13 as the body size, and use monospaced digits for every count.",
+      "Do give a new control the corner radius of the existing control nearest its height, with continuous corners.",
+      "Do draw new icons from Lucide on the 24-point grid and add them as custom symbols, as `docs/design/README.md` describes.",
+      "Do give every animation a Reduce Motion version, and keep the house switchable off.",
+      "Do keep text at 4.5:1 and graph lanes at 3:1 against both a plain and a selected row, as the Xcode theme's light colors were tuned to."
+    ],
+    "donts": [
+      "Don't use Ember Orange for decoration, for status, or as a lane color, and don't use it on a count whose click Git would refuse.",
+      "Don't use the system accent color for selection. It's for keyboard focus and the history row whose menu is open.",
+      "Don't put shadows on panels, rows, cards or headers. Only popovers, the dropdown list, the refs pill and raised controls such as knobs, segments and the selected tab float.",
+      "Don't mark an agent's work with sparkles, a purple and pink gradient, or a glowing border that moves at rest. An agent's command gets the still orange line and its own words (decision 68).",
+      "Don't use web views, or glass buttons in the window's chrome. Icon buttons are plain icons that get a gray square under the pointer.",
+      "Don't use Logo Orange (`#D54802`) for interface controls. It belongs to the mark, the app icon and the house.",
+      "Don't hard-code a color in a view. Add it to `Palette`, `DialogColors`, `SettingsColors` or `AgentColors`, or to the theme if it means something in Git."
+    ]
+  }
+}
