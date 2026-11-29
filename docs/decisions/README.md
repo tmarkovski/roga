@@ -135,3 +135,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [125](0125-give-the-refs-panels-sections-the-headings-the-uncommitted-files-have.md) | Give the refs panel's sections the headings the uncommitted files have | Accepted |
 | [126](0126-give-the-branch-rows-buttons-a-headers-size.md) | Give the branch row's buttons a header's size | Accepted |
 | [127](0127-move-the-house-of-a-push-or-a-pull-in-and-out-with-its-words.md) | Move the house of a push or a pull in and out with its words | Accepted |
+| [128](0128-select-a-sidebar-row-on-the-press-as-a-list-does.md) | Select a sidebar row on the press, as a list does | Accepted |
