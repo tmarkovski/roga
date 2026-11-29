@@ -99,6 +99,7 @@ struct WorktreeTabStrip: View {
             isSelected: worktree.path == shown,
             help: WorktreeTabs.help(for: facts, repositoryName: worktree.isMain ? repository.name : nil, index: index, now: now),
             menu: menu,
+            agentAnimation: HouseWindowAnimation.forRepository(repository.name, on: now),
             // A branch the pointer rests on in the refs panel lights up the
             // tab of the worktree that has it, and the pointer on a tab lights
             // up its branch's row (decision 119).
@@ -297,6 +298,8 @@ private struct WorktreeTab: View {
     let isSelected: Bool
     let help: String
     let menu: [RefMenu.Entry]
+    /// The working mark's daily animation for this repository.
+    let agentAnimation: HouseWindowAnimation
     /// The color it glows in while a branch it has lights it up.
     var glow: Color?
     /// Says when the pointer comes onto the tab and leaves it.
@@ -338,7 +341,7 @@ private struct WorktreeTab: View {
             if canSelect { select() }
         } label: {
             HStack(spacing: 6) {
-                TabMark(mark: WorktreeTabs.mark(for: facts))
+                TabMark(mark: WorktreeTabs.mark(for: facts), animation: agentAnimation)
                 label
                     .opacity(worktree.isPrunable ? 0.6 : 1)
                 ZStack(alignment: .trailing) {
@@ -498,12 +501,13 @@ private struct SelectsOnPress: ButtonStyle {
 /// The mark before a tab's name, in an 18-point box.
 private struct TabMark: View {
     let mark: WorktreeTabs.Mark
+    let animation: HouseWindowAnimation
 
     var body: some View {
         Group {
             switch mark {
             case .agent(let state):
-                AgentMark(state: state, size: 16)
+                AgentMark(state: state, size: 16, animation: animation)
             case .conflicts:
                 Icon.warning.image
                     .foregroundStyle(Palette.red)

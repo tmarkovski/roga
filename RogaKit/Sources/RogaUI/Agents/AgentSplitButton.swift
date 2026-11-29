@@ -82,7 +82,7 @@ struct AgentSplitButton: View {
         .font(look == .dialog ? .system(size: 13, weight: .medium) : .system(size: 12))
         .lineLimit(1)
         .foregroundStyle(Color.primary)
-        .frame(height: look == .dialog ? 28 : 24)
+        .frame(height: 28)
         .background {
             if look == .dialog { shape.fill(DialogColors.secondaryButton) }
         }
@@ -97,7 +97,7 @@ struct AgentSplitButton: View {
     }
 
     private var cornerRadius: CGFloat {
-        look == .dialog ? 9 : 6
+        look == .dialog ? 9 : 7
     }
 
     /// Settings is a sheet on the window, which can't open over a dialog's, so

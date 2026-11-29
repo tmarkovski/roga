@@ -78,12 +78,23 @@ final class ConflictBar: NSView {
 
     override var isFlipped: Bool { true }
 
+    override var isHidden: Bool {
+        didSet {
+            if isHidden {
+                for button in buttons { button.resetHover() }
+            }
+        }
+    }
+
     /// Sets which conflict it's for, in the measures of the document's code font,
     /// and makes its buttons if they've changed.
     func show(_ band: ConflictBand, sides: ConflictSides, of count: Int, canResolve: Bool, metrics: DiffMetrics = .current) {
         let changed = sides != self.sides || band.isResolved != isResolved || band.showsSides != showsSides
             || canResolve != self.canResolve || (buttons.isEmpty && canResolve)
         if band.isResolved != isResolved { needsDisplay = true }
+        if band.conflict != conflict {
+            for button in buttons { button.resetHover() }
+        }
         conflict = band.conflict
         isResolved = band.isResolved
         showsSides = band.showsSides
@@ -279,6 +290,10 @@ private final class BarButton: NSButton {
     }
 
     override func mouseExited(with event: NSEvent) {
+        isHovering = false
+    }
+
+    func resetHover() {
         isHovering = false
     }
 

@@ -58,8 +58,10 @@ struct HouseWindowFigure: View {
                 let path = pane.path
                 let bounds = path.boundingRect
                 let pose = animation.pose(of: pane, at: time)
+                guard pose.opacity > 0 else { continue }
                 let transform = pose.transform(around: CGPoint(x: bounds.midX, y: bounds.midY))
                 var paneContext = context
+                paneContext.opacity = pose.opacity
                 if pose.glow > 0 {
                     paneContext.addFilter(.shadow(color: colors.halo, radius: pose.glow * scale))
                 }

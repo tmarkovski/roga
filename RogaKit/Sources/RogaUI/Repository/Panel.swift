@@ -401,10 +401,11 @@ private struct HoverOutline<Label: View>: View {
 
     /// On orange, gray wouldn't show, so white lightens it instead.
     private var fill: Color {
+        let isHovered = isHovering && isEnabled
         if style.isNext {
-            return isPressed ? .white.opacity(0.22) : isHovering ? .white.opacity(0.12) : .clear
+            return isPressed ? .white.opacity(0.22) : isHovered ? .white.opacity(0.12) : .clear
         }
-        return isPressed ? Palette.buttonPressed : isHovering ? Palette.buttonHover : .clear
+        return isPressed ? Palette.buttonPressed : isHovered ? Palette.buttonHover : .clear
     }
 
     var body: some View {
@@ -423,7 +424,7 @@ private struct HoverOutline<Label: View>: View {
             }
             .contentShape(Rectangle())
             .opacity(isEnabled ? 1 : 0.4)
-            .onHover { isHovering = $0 && isEnabled }
+            .onHover { isHovering = $0 }
             .fixedSize()
     }
 }
@@ -466,14 +467,15 @@ private struct HoverFill<Label: View>: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
+        let isHovered = isHovering && isEnabled
         label
             .background {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(isPressed ? Palette.buttonPressed : isHovering ? Palette.buttonHover : .clear)
+                    .fill(isPressed ? Palette.buttonPressed : isHovered ? Palette.buttonHover : .clear)
             }
             .contentShape(Rectangle())
             .opacity(isEnabled ? 1 : 0.4)
-            .onHover { isHovering = $0 && isEnabled }
+            .onHover { isHovering = $0 }
     }
 }
 
@@ -487,17 +489,18 @@ struct HoverIcon<Icon: View>: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
+        let isHovered = isHovering && isEnabled
         icon
             .font(.system(size: size >= 28 ? 16 : 12.5))
-            .foregroundStyle(isHovering || isPressed ? .primary : .secondary)
+            .foregroundStyle(isHovered || isPressed ? .primary : .secondary)
             .frame(width: size, height: size)
             .background {
                 RoundedRectangle(cornerRadius: size >= 28 ? 8 : 7, style: .continuous)
-                    .fill(isPressed ? Palette.buttonPressed : isHovering ? Palette.buttonHover : .clear)
+                    .fill(isPressed ? Palette.buttonPressed : isHovered ? Palette.buttonHover : .clear)
             }
             .contentShape(Rectangle())
             .opacity(isEnabled ? 1 : 0.4)
-            .onHover { isHovering = $0 && isEnabled }
+            .onHover { isHovering = $0 }
     }
 }
 
@@ -555,6 +558,7 @@ struct PanelSearchField: View {
             }
         }
         .padding(.leading, 8)
+        .padding(.trailing, text.isEmpty ? 8 : 0)
         .frame(height: 32)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay {

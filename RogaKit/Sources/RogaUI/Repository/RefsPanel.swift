@@ -71,6 +71,7 @@ struct RefsPanel: View {
                         isListFocused = true
                         step(by: 1)
                     },
+                    submit: { _ in selectFirstRef() },
                     close: closeFilter
                 )
             }
@@ -515,6 +516,17 @@ struct RefsPanel: View {
 
     private func checkOut(_ name: String) {
         model.checkOut(ref: name, showWorktree: showWorktree)
+    }
+
+    /// Selects the first matching ref and moves focus to the list, for Return
+    /// in the filter field.
+    private func selectFirstRef() {
+        guard let details = refs.shown(sort: sort), let branchRows = refs.branchRows(sort: sort, collapsed: closedFolders),
+              let first = selectableRows(details, branchRows).first
+        else { return }
+        isListFocused = true
+        refs.step(to: first.name)
+        model.select(commit: first.commit)
     }
 
     /// Moves the selection through the rows that show, skipping folders,
@@ -1269,7 +1281,8 @@ private struct SubmoduleCounts: View {
             AheadBehind(ahead: counts.ahead, behind: counts.behind)
             if counts.files > 0 {
                 Text(counts.files, format: .number)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
                     .foregroundStyle(Color.orange)
             }
         }

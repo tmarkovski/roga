@@ -1077,10 +1077,10 @@ private struct BranchCount: View {
         .frame(minWidth: BranchBar.buttonSize, minHeight: BranchBar.buttonSize)
         .background {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isHovering ? Palette.buttonHover : .clear)
+                .fill(isHovering && isEnabled ? Palette.buttonHover : .clear)
         }
         .contentShape(Rectangle())
-        .onHover { isHovering = $0 && isEnabled }
+        .onHover { isHovering = $0 }
     }
 }
 

@@ -236,7 +236,7 @@ struct Sidebar: View {
             // Its mark is then the most urgent of theirs, so that an agent
             // waiting in one still shows.
             let isSelected = showsWorktrees ? selection == home : selection?.repository == repository.path
-            let rowAgents = showsWorktrees ? agents(of: item) : agents(forWorktrees: repository.worktrees.map(\.path))
+            let rowAgents = showsWorktrees ? agents(of: item) : agents(forWorktrees: repository.worktrees.map(\.path), repositoryName: repository.name)
             RepositoryRow(repository: repository, list: list, title: title, detail: detail, standsForWorktrees: !showsWorktrees, isSelected: isSelected, isOpen: newWorktreeRow == home, agents: rowAgents) {
                 if showsWorktrees {
                     select(home)
@@ -317,13 +317,13 @@ struct Sidebar: View {
     /// Where a row finds what agents are doing in the worktrees it stands for,
     /// or nil while the marks are turned off.
     func agents(of item: SidebarItem) -> RowAgents? {
-        agents(forWorktrees: item.markedWorktrees)
+        agents(forWorktrees: item.markedWorktrees, repositoryName: item.repositoryName)
     }
 
     /// Where a row finds what agents are doing in these worktrees, by their
     /// folders, or nil while the marks are turned off.
-    private func agents(forWorktrees worktrees: [String]) -> RowAgents? {
-        marks.monitor(monitor).map { RowAgents(monitor: $0, list: list, worktrees: worktrees) }
+    private func agents(forWorktrees worktrees: [String], repositoryName: String? = nil) -> RowAgents? {
+        marks.monitor(monitor).map { RowAgents(monitor: $0, list: list, worktrees: worktrees, repositoryName: repositoryName) }
     }
 
     /// The row that shows a worktree: its own, or with worktrees hidden, its
@@ -509,7 +509,8 @@ struct GroupLabel: View {
             HStack(spacing: 6) {
                 rule
                 if let agent {
-                    SidebarMark(summary: agent)
+                    let repoName = agent.state == .working ? (agents?.activeRepositoryName(fallback: title) ?? title) : nil
+                    SidebarMark(summary: agent, repositoryName: repoName)
                         .frame(width: Self.markWidth)
                 }
             }
@@ -572,6 +573,8 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
     var canSelect = true
     /// What agents are doing in the row's worktrees, or nil for no mark.
     var agent: AgentSummary?
+    /// The repository's name, which picks the working mark's daily animation.
+    var repositoryName: String? = nil
     /// What the row's worktree stopped partway through, if it did.
     var unfinished: UnfinishedWork?
     /// What would go wrong with a commit because of who it goes out as, for a
@@ -603,6 +606,7 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
         isEnabled: Bool = true,
         canSelect: Bool = true,
         agent: AgentSummary?,
+        repositoryName: String? = nil,
         unfinished: UnfinishedWork? = nil,
         identityProblem: CommitIdentity.Problem? = nil,
         cloning: CloneLine? = nil,
@@ -616,6 +620,7 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
         self.isEnabled = isEnabled
         self.canSelect = canSelect
         self.agent = agent
+        self.repositoryName = repositoryName
         self.unfinished = unfinished
         self.identityProblem = identityProblem
         self.cloning = cloning
@@ -642,7 +647,7 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
                         Color.clear
                             .frame(width: Self.markWidth, height: 0)
                         if let agent {
-                            SidebarMark(summary: agent)
+                            SidebarMark(summary: agent, repositoryName: repositoryName)
                                 .frame(width: Self.markWidth)
                                 .opacity(showsCommands ? 0 : 1)
                         }
@@ -856,7 +861,7 @@ private struct RepositoryRow: View {
         let hasChevron = linkedWorktrees > 0 && !standsForWorktrees
         let identity = self.identity
         let cloning = repository.cloning.map(CloneLine.init(job:))
-        SidebarRow(isSelected: isSelected || isOpen, canSelect: cloning == nil, agent: agent, unfinished: unfinished, identityProblem: identity?.problem, cloning: cloning, action: select) {
+        SidebarRow(isSelected: isSelected || isOpen, canSelect: cloning == nil, agent: agent, repositoryName: repository.name, unfinished: unfinished, identityProblem: identity?.problem, cloning: cloning, action: select) {
             HStack(spacing: 3) {
                 FadingText(title)
                     .font(.system(size: 13))
@@ -1040,7 +1045,7 @@ private struct WorktreeRow: View {
 
     var body: some View {
         let agent = agents?.summary
-        SidebarRow(isSelected: isSelected || isOpen, isEnabled: !isDeleting, canSelect: canSelect, agent: agent, unfinished: unfinished, lineIndent: WorktreeConnector.textIndent, action: select) {
+        SidebarRow(isSelected: isSelected || isOpen, isEnabled: !isDeleting, canSelect: canSelect, agent: agent, repositoryName: agents?.repositoryName, unfinished: unfinished, lineIndent: WorktreeConnector.textIndent, action: select) {
             FadingText(worktree.title)
                 .font(.system(size: 13))
                 .opacity(worktree.isPrunable ? 0.6 : isLoading ? SidebarMotion.loadingOpacity : 1)
@@ -1110,7 +1115,7 @@ private struct HiddenWorktreesRow: View {
 
     var body: some View {
         let agent = agents?.summary
-        SidebarRow(agent: agent, lineIndent: WorktreeConnector.textIndent, action: show) {
+        SidebarRow(agent: agent, repositoryName: agents?.repositoryName, lineIndent: WorktreeConnector.textIndent, action: show) {
             FadingText(title)
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
@@ -1407,9 +1412,25 @@ struct RowAgents {
     let list: RepositoryList
     /// The folders of the worktrees the row stands for.
     let worktrees: [String]
+    /// The repository's name when the row belongs to a single repository.
+    var repositoryName: String? = nil
 
     var summary: AgentSummary? {
         monitor.summary(forWorktrees: worktrees, in: list)
+    }
+
+    /// The repository name to pick a working mark's daily animation from.
+    /// For a repository's own rows, that's its name; for a collapsed group,
+    /// the name of the hidden repository whose agent is working, or `fallback`.
+    func activeRepositoryName(fallback: String) -> String {
+        if let repositoryName { return repositoryName }
+        for path in worktrees {
+            if monitor.summary(forWorktree: path, in: list)?.state == .working,
+               let repo = list.repositories.first(where: { $0.worktrees.contains { $0.path == path } }) {
+                return repo.name
+            }
+        }
+        return fallback
     }
 }
 
@@ -1418,13 +1439,18 @@ struct RowAgents {
 /// minutes". It redraws as that reaches another minute, and not in between.
 struct SidebarMark: View {
     let summary: AgentSummary
+    /// The repository's name, which picks the working mark's daily animation.
+    var repositoryName: String? = nil
     @Environment(\.sidebarPictureDate) private var pictureDate
 
     var body: some View {
         TimelineView(minutes) { context in
             // The canvas draws marks 14 points wide, which is AgentMark's size.
-            AgentMark(state: summary.state)
-                .help(summary.help(now: pictureDate ?? context.date))
+            AgentMark(
+                state: summary.state,
+                animation: HouseWindowAnimation.forRepository(repositoryName ?? "", on: context.date)
+            )
+            .help(summary.help(now: pictureDate ?? context.date))
         }
     }
 

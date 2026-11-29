@@ -26,6 +26,7 @@ struct BranchAgentLine: View {
     let line: AgentLine
     let monitor: AgentMonitor
     let model: RepositoryModel
+    let repositoryName: String
     @State private var isHovering = false
     @State private var showsDetail = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -50,13 +51,14 @@ struct BranchAgentLine: View {
         TimelineView(WholeMinutes(of: [line.summary])) { context in
             let lines = line.lines(now: context.date)
             let help = line.help(now: context.date)
+            let animation = HouseWindowAnimation.forRepository(repositoryName, on: context.date)
             Button {
                 showsDetail.toggle()
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 0) {
                         if let mark = line.mark {
-                            AgentLineMark(mark: mark, size: 13)
+                            AgentLineMark(mark: mark, size: 13, animation: animation)
                                 .padding(.trailing, 6)
                                 .transition(.opacity)
                         }
@@ -112,7 +114,7 @@ struct BranchAgentLine: View {
             .accessibilityLabel(help)
             .accessibilityHint("Shows what each agent in this worktree is doing")
             .popover(isPresented: $showsDetail, arrowEdge: .bottom) {
-                AgentLinePopover(line: line, monitor: monitor, model: model) {
+                AgentLinePopover(line: line, monitor: monitor, model: model, repositoryName: repositoryName) {
                     showsDetail = false
                 }
             }
@@ -133,11 +135,12 @@ struct BranchAgentLine: View {
 struct AgentLineMark: View {
     let mark: AgentLine.Mark
     var size: CGFloat = 14
+    var animation: HouseWindowAnimation? = nil
 
     var body: some View {
         switch mark {
         case .agent(let state):
-            AgentMark(state: state, size: size)
+            AgentMark(state: state, size: size, animation: animation)
         case .finished:
             symbol(.check)
                 .foregroundStyle(.secondary)
@@ -167,6 +170,7 @@ struct AgentLinePopover: View {
     let line: AgentLine
     let monitor: AgentMonitor
     let model: RepositoryModel
+    let repositoryName: String
     let close: () -> Void
 
     static let width: CGFloat = 340
@@ -203,9 +207,10 @@ struct AgentLinePopover: View {
     private func section(_ agent: WorktreeAgent, now: Date) -> some View {
         let isWaiting = agent.phase.isWaitingForYou
         let subagents = monitor.subagents(of: agent.id)
+        let animation = HouseWindowAnimation.forRepository(repositoryName, on: now)
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
-                AgentLineMark(mark: AgentLine.mark(of: agent.phase))
+                AgentLineMark(mark: AgentLine.mark(of: agent.phase), animation: animation)
                 Text(agent.host.name)
                     .fontWeight(.semibold)
                     .fixedSize()

@@ -6,7 +6,7 @@ import Testing
 
 /// The window animations in layers, which mark an agent at work: they draw
 /// what the canvas draws, play only while someone can see them, play in step,
-/// and each launch of Roga picks a different one.
+/// and each repository gets a deterministic animation for the calendar day.
 @MainActor
 struct HouseWindowLayerViewTests {
     private static let side: CGFloat = 112
@@ -145,6 +145,7 @@ struct HouseWindowLayerViewTests {
                 let fill = try components(try #require(shown.fillColor))
                 let wanted = try components(colors.fill(warmth: pose.warmth).resolve(in: EnvironmentValues()).cgColor)
                 #expect(zip(fill, wanted).allSatisfy { abs($0 - $1) < 0.02 }, "\(animation) \(pane) at \(time): \(fill), not \(wanted)")
+                #expect(abs(Double(shown.opacity) - pose.opacity) < 0.02, "\(animation) \(pane) at \(time): opacity \(shown.opacity), not \(pose.opacity)")
 
                 let glow = pose.glow * Self.side / HouseWindowFigure.frame.width
                 #expect(abs(Double(shown.shadowRadius) - glow) < 0.05, "\(animation) \(pane) at \(time): glow \(shown.shadowRadius), not \(glow)")
@@ -200,39 +201,60 @@ struct HouseWindowLayerViewTests {
         #expect(HouseWindowLayerView.loop([], duration: 2.2, at: 1000) == nil)
     }
 
-    /// Each launch picks any animation but the one the last launch showed,
-    /// and keeps its pick for the next launch to avoid.
-    @Test func eachLaunchPicksADifferentAnimation() throws {
-        let suite = "HouseWindowLayerViewTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    /// The same repository on the same calendar day always gets the same
+    /// animation regardless of the time of day.
+    @Test func sameRepositoryAndCalendarDayAlwaysPickTheSameAnimation() throws {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try #require(TimeZone(secondsFromGMT: 0))
 
-        var last = HouseWindowAnimation.pickForLaunch(in: defaults)
-        var seen: Set<HouseWindowAnimation> = [last]
-        for _ in 0..<200 {
-            let picked = HouseWindowAnimation.pickForLaunch(in: defaults)
-            #expect(picked != last)
-            #expect(defaults.string(forKey: HouseWindowAnimation.lastLaunchKey) == picked.rawValue)
-            seen.insert(picked)
-            last = picked
+        let midnight = try #require(utc.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 0, minute: 0, second: 0)))
+        let midday = try #require(utc.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 12, minute: 34, second: 56)))
+        let beforeNextDay = try #require(utc.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 23, minute: 59, second: 59)))
+
+        for repo in ["roga", "api", "web", ""] {
+            let expected = HouseWindowAnimation.forRepository(repo, on: midnight, calendar: utc)
+            #expect(HouseWindowAnimation.forRepository(repo, on: midnight, calendar: utc) == expected)
+            #expect(HouseWindowAnimation.forRepository(repo, on: midday, calendar: utc) == expected)
+            #expect(HouseWindowAnimation.forRepository(repo, on: beforeNextDay, calendar: utc) == expected)
         }
-        #expect(seen == Set(HouseWindowAnimation.allCases))
     }
 
-    /// A stored name that isn't an animation, say from a later version that
-    /// added one, doesn't keep a launch from picking.
-    @Test func aNameItDoesntKnowLeavesEveryAnimationToPick() throws {
-        let suite = "HouseWindowLayerViewTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set("somethingNew", forKey: HouseWindowAnimation.lastLaunchKey)
+    /// Different days for one repository, and different repositories on one
+    /// day, spread across every animation.
+    @Test func selectionSpreadsAcrossDaysAndRepositories() throws {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let start = try #require(utc.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 9)))
 
-        var generator = SystemRandomNumberGenerator()
-        var seen: Set<HouseWindowAnimation> = []
-        for _ in 0..<200 {
-            seen.insert(HouseWindowAnimation.pick(after: nil, using: &generator))
+        var acrossDays: Set<HouseWindowAnimation> = []
+        for offset in 0..<180 {
+            let day = try #require(utc.date(byAdding: .day, value: offset, to: start))
+            acrossDays.insert(HouseWindowAnimation.forRepository("roga", on: day, calendar: utc))
         }
-        #expect(seen == Set(HouseWindowAnimation.allCases))
-        #expect(HouseWindowAnimation.allCases.contains(HouseWindowAnimation.pickForLaunch(in: defaults)))
+        #expect(acrossDays == Set(HouseWindowAnimation.allCases))
+
+        var acrossRepos: Set<HouseWindowAnimation> = []
+        for index in 0..<180 {
+            acrossRepos.insert(HouseWindowAnimation.forRepository("repo-\(index)", on: start, calendar: utc))
+        }
+        #expect(acrossRepos == Set(HouseWindowAnimation.allCases))
+    }
+
+    /// Selection uses the calendar's date components, so an instant that lands
+    /// on different calendar days in different time zones follows each zone's
+    /// local date.
+    @Test func selectionUsesTheCalendarsLocalDate() throws {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        var plusTwo = Calendar(identifier: .gregorian)
+        plusTwo.timeZone = try #require(TimeZone(secondsFromGMT: 2 * 3600))
+
+        let instant = try #require(utc.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 23, minute: 30)))
+        let nextDayNoonUTC = try #require(utc.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 12, minute: 0)))
+
+        #expect(
+            HouseWindowAnimation.forRepository("roga", on: instant, calendar: plusTwo)
+                == HouseWindowAnimation.forRepository("roga", on: nextDayNoonUTC, calendar: utc)
+        )
     }
 }

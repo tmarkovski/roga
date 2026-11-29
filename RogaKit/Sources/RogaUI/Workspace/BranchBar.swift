@@ -86,7 +86,7 @@ struct BranchBar: View {
                 .layoutPriority(1)
             }
             if showsLine, let line {
-                BranchAgentLine(line: line, monitor: monitor, model: model)
+                BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: repositoryName)
                     .padding(.leading, 6)
                     // Its words are the first to be cut short, and the space
                     // after them takes what's left.
