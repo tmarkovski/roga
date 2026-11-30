@@ -36,6 +36,10 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
         /// What right-clicking a row offers, given the badge under the pointer if
         /// there's one that names a ref (decision 65).
         public var menuEntries: (_ row: Int, _ badge: CommitRowContent.Badge?) -> [RefMenu.Entry] = { _, _ in [] }
+        /// Says which row the pointer is over, or nil when it's over none.
+        public var pointAtRow: (Int?) -> Void = { _ in }
+        /// Says that the user pressed Escape in the list.
+        public var cancel: () -> Void = {}
 
         public init(
             count: @escaping () -> Int,
@@ -72,6 +76,8 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
     private var isSettingSelection = false
     /// The badge the pointer is over, if double-clicking it would do something.
     private var hoveredBadge: BadgePlace?
+    /// The row the pointer is over.
+    private var hoveredRow: Int?
     /// Whether the selected row is waiting for the list to have a height before
     /// it's scrolled into view.
     private var needsToRevealSelection = false
@@ -109,6 +115,7 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
         tableView.pointerMoved = { [unowned self] in updateHoveredBadge(atWindowLocation: $0) }
         tableView.pressed = { [unowned self] in press($0) }
         tableView.menuForRow = { [unowned self] in menu(forRow: $0, at: $1) }
+        tableView.cancelled = { [unowned self] in self.source.cancel() }
 
         scrollView.documentView = tableView
         scrollView.drawsBackground = false
@@ -231,6 +238,9 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
     /// than when it comes up as AppKit does, which is about a tenth of a second
     /// sooner for a click (the table says which clicks).
     func press(_ event: NSEvent) {
+        // Before the row is selected, so that what the selection changes, such
+        // as the commit panel's files, already knows it has lost the keyboard.
+        tableView.takeKeyboard(onPress: event)
         rowSelectedByPress = nil
         guard let row = tableView.rowToSelect(onPress: event) else { return }
         rowSelectedByPress = row
@@ -285,9 +295,18 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
     /// the pointer has left the table.
     private func updateHoveredBadge(atWindowLocation location: NSPoint?) {
         var hovered: BadgePlace?
+        var row: Int?
         if let location {
             let point = tableView.convert(location, from: nil)
-            if tableView.visibleRect.contains(point) { hovered = badge(at: point) }
+            if tableView.visibleRect.contains(point) {
+                hovered = badge(at: point)
+                let index = tableView.row(at: point)
+                row = index >= 0 ? index : nil
+            }
+        }
+        if row != hoveredRow {
+            hoveredRow = row
+            source.pointAtRow(row)
         }
         guard hovered != hoveredBadge else { return }
         if let old = hoveredBadge { cell(atRow: old.row)?.hoveredBadge = nil }
@@ -382,6 +401,23 @@ final class CommitTableView: NSTableView {
     private var pressMonitor: Any?
     /// Makes the menu for right-clicking a row, if it has one.
     var menuForRow: (Int, NSPoint) -> NSMenu? = { _, _ in nil }
+    /// Says that Escape was pressed.
+    var cancelled: () -> Void = {}
+
+    // Escape is caught as a key, which is how it reaches the table, and as
+    // the command it can also arrive as.
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+            cancelled()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        cancelled()
+    }
+
     /// The row that last asked for a menu, which is the one to outline if it opens.
     private var rowOfMenu = -1
     /// The line around the row whose menu is open.
@@ -437,13 +473,32 @@ final class CommitTableView: NSTableView {
     func rowToSelect(onPress event: NSEvent) -> Int? {
         guard event.type == .leftMouseDown, event.clickCount == 1,
               event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-              let window, window.isKeyWindow, event.windowNumber == window.windowNumber,
-              let frameView = window.contentView?.superview ?? window.contentView,
-              let hit = frameView.hitTest(event.locationInWindow), hit.isDescendant(of: self)
+              isOnTable(event)
         else { return nil }
         let row = row(at: convert(event.locationInWindow, from: nil))
         guard row >= 0, selectedRowIndexes != IndexSet(integer: row) else { return nil }
         return row
+    }
+
+    /// Whether a press is on the table itself rather than on something over it,
+    /// in the table's window while that window is key.
+    func isOnTable(_ event: NSEvent) -> Bool {
+        guard let window, window.isKeyWindow, event.windowNumber == window.windowNumber,
+              let frameView = window.contentView?.superview ?? window.contentView,
+              let hit = frameView.hitTest(event.locationInWindow)
+        else { return false }
+        return hit.isDescendant(of: self)
+    }
+
+    /// Takes the keyboard for a press on the table, as a click on a list does in
+    /// any Mac app. The recognizers that handle clicks on a table select a row
+    /// without making the table the first responder, so the arrow keys and
+    /// Escape would otherwise stay with whatever had them, such as the commit
+    /// panel's files. A press with a modifier counts too, since it's about the
+    /// table as well.
+    func takeKeyboard(onPress event: NSEvent) {
+        guard event.type == .leftMouseDown, isOnTable(event), let window, window.firstResponder !== self else { return }
+        window.makeFirstResponder(self)
     }
 
     /// The table only draws its own outline, which has square corners, when it's

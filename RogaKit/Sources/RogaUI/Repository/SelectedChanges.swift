@@ -102,6 +102,10 @@ final class SelectedChanges {
         selectedFile.conflictResolution = conflicts
     }
 
+    /// The path of the file to select once the files are listed, rather than
+    /// the first, as while a file's history shows.
+    var preferredPath: String?
+
     /// Selects the row, and selects the first file once they're listed.
     func select() {
         guard !isSelected else { return }
@@ -788,6 +792,13 @@ final class SelectedChanges {
                 // exactly this patch later.
                 await selectedFile.loading?.value
                 hunkTakenFrom = nil
+                return
+            }
+            if selectingFirstFile, let preferredPath,
+               let group = Self.groups.first(where: { group in changes[group].contains { $0.path == preferredPath } }),
+               let file = changes[group].first(where: { $0.path == preferredPath })
+            {
+                selectedFile.show(file, from: source(group, changes))
                 return
             }
             // A filter that leaves none of them leaves the diff panel the first

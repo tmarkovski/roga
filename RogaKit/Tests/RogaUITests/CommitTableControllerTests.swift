@@ -52,6 +52,19 @@ struct CommitTableControllerTests {
         #expect(list.reported == [IndexSet(integer: 3), IndexSet()])
     }
 
+    @Test func saysWhenEscapeIsPressedAfterTheSourceChanges() throws {
+        let list = List(count: 3)
+        var cancels = 0
+        // As the window's list sets it, after the controller is made.
+        list.controller.source.cancel = { cancels += 1 }
+        let escape = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+        ))
+        list.table.keyDown(with: escape)
+        #expect(cancels == 1)
+    }
+
     @Test func reportsOnceTheRunLoopHasTurned() {
         let list = List(count: 10)
         list.table.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
@@ -232,6 +245,35 @@ struct CommitTablePressTests {
                 windowNumber: (window ?? self.window).windowNumber, context: nil, eventNumber: 0, clickCount: clickCount, pressure: 1
             )!
         }
+    }
+
+    @Test func aPressTakesTheKeyboard() {
+        let list = List()
+        // As when the commit panel's files had it.
+        list.window.makeFirstResponder(nil)
+        list.controller.press(list.press(row: 3))
+        #expect(list.window.firstResponder === list.table)
+    }
+
+    @Test func aPressOnTheSelectedRowOrWithAModifierTakesTheKeyboardToo() {
+        let list = List()
+        list.controller.press(list.press(row: 3))
+        list.window.makeFirstResponder(nil)
+        // The row is selected already, so the press doesn't select it again.
+        list.controller.press(list.press(row: 3))
+        #expect(list.window.firstResponder === list.table)
+        list.window.makeFirstResponder(nil)
+        list.controller.press(list.press(row: 5, modifiers: .command))
+        #expect(list.window.firstResponder === list.table)
+    }
+
+    @Test func aPressInAnotherWindowLeavesTheKeyboardAlone() {
+        let list = List()
+        list.window.makeFirstResponder(nil)
+        let other = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        list.controller.press(list.press(row: 3, in: other))
+        #expect(list.window.firstResponder !== list.table)
     }
 
     @Test func aPlainPressSelectsItsRow() {

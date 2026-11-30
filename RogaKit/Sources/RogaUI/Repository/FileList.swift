@@ -439,6 +439,7 @@ struct ChangedFileRow: View {
     /// What the button at the end of the row does, if it has one.
     var action: FileRowAction?
     let select: () -> Void
+    @Environment(\.fileMenu) private var fileMenu
 
     var body: some View {
         let discard = action?.discard?(file)
@@ -461,6 +462,11 @@ struct ChangedFileRow: View {
         .accessibilityLabel(description)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .background { FolderGuides(depth: depth) }
+        .overlay {
+            if let fileMenu {
+                RefMenuArea(entries: [], entriesOnOpen: { fileMenu(file) })
+            }
+        }
     }
 
     /// The button at the end of the row: the one every row of its list has, or

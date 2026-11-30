@@ -118,6 +118,10 @@ public struct CommitRowContent: Hashable {
     /// commit, which a pull would bring in. Its text and dot are faded, and its
     /// lines say so for themselves.
     public var isFaded: Bool
+    /// Whether the row is lit in its lane's color, because the pointer is over
+    /// something of the commit's elsewhere, such as a block of its lines in a
+    /// blame, as pointing at a branch lights its tab (decision 119).
+    public var isLit: Bool
 
     public init(
         shortID: String,
@@ -131,7 +135,8 @@ public struct CommitRowContent: Hashable {
         isWorkingTree: Bool = false,
         isWarning: Bool = false,
         isPreviewed: Bool = false,
-        isFaded: Bool = false
+        isFaded: Bool = false,
+        isLit: Bool = false
     ) {
         self.shortID = shortID
         self.badges = badges
@@ -145,6 +150,7 @@ public struct CommitRowContent: Hashable {
         self.isWarning = isWarning
         self.isPreviewed = isPreviewed
         self.isFaded = isFaded
+        self.isLit = isLit
     }
 
     /// Whether the worktree's `HEAD` is on this commit, which a ring around the

@@ -72,6 +72,12 @@ public struct LaneLayout: Sendable {
         /// straight ones first, from left to right.
         public var lines: [Line]
 
+        public init(column: Int, color: Int = 0, lines: [Line]) {
+            self.column = column
+            self.color = color
+            self.lines = lines
+        }
+
         /// The number of columns up to the rightmost line or dot.
         public var width: Int {
             var rightmost = column

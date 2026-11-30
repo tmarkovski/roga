@@ -20,6 +20,9 @@ struct DiffPanel: View {
     /// How much room the panels under history take, which the buttons at the
     /// right of the header change.
     @Binding var size: LowerPanelSize
+    /// Shows who last changed each line of the file, in its history, or nil
+    /// for a panel that has no Diff and Blame switch, as one tested on its own.
+    var blame: (() -> Void)?
     /// The agents, for asking the one Generate runs to resolve a file's
     /// conflicts (decision 60). A view that's tested on its own has none.
     @Environment(AgentProvider.self) private var agents: AgentProvider?
@@ -121,6 +124,10 @@ struct DiffPanel: View {
                     .buttonStyle(.diffHeader(isNext: isNext))
                     .help("\(group.stageTitle) (\(RepositoryCommands.stageShortcut.symbols))")
             }
+            if let blame, !selection.isFindShown || hasRoomForTitle {
+                DiffBlameSwitch(showing: .diff, canBlame: canBlame) { _ in blame() }
+                    .padding(.trailing, 4)
+            }
             if selection.isFindShown, hasRoomForMatchButtons {
                 Button("Previous Match", icon: .chevronUp, action: selection.findPrevious)
                     .labelStyle(.iconOnly)
@@ -209,6 +216,13 @@ struct DiffPanel: View {
         .onChange(of: layout, initial: true) {
             selection.followLayout()
         }
+    }
+
+    /// Whether the selected file has a history to blame: a commit's file or an
+    /// uncommitted one that git tracks, but not a submodule or a deleted file.
+    private var canBlame: Bool {
+        guard let file = selection.file, !file.isSubmodule else { return false }
+        return file.status != .deleted && file.status != .untracked
     }
 
     /// What asking an agent does, and the exact command, as decision 29 asks.
