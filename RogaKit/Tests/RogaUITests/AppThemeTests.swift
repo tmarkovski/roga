@@ -64,8 +64,8 @@ struct AppThemeTests {
     /// either (decision 73).
     @Test func settingsShowsTheCodeFontUnderThePreview() {
         #expect(SettingsItem.codeFont.title == "Code font")
-        // Its name says what it's for, so it has no gray help (decision 89).
-        #expect(SettingsItem.codeFont.help.isEmpty)
+        // It says where it's used, as every setting does (decision 129).
+        #expect(SettingsItem.codeFont.help == "Used for diffs and conflict resolution.")
         // Only Animate the house comes after it (decision 112).
         #expect(SettingsGroup.interface.items.suffix(2) == [.codeFont, .animatesHouse])
         for query in ["font", "monospaced", "SF Mono", "typeface", "diff", "font size", "text size", "points"] {

@@ -30,7 +30,7 @@ struct CommitSection: View {
     }
 
     var body: some View {
-        SettingsSection(title: SettingsGroup.generate.title) {
+        SettingsSection(title: SettingsGroup.generate.title, description: namesPage ? nil : SettingsGroup.generate.styledDescription) {
             if namesPage {
                 Text(SettingsPage.agents.title)
                     .foregroundStyle(SettingsColors.note)
@@ -50,20 +50,22 @@ struct CommitSection: View {
                     .toggleStyle(.settings)
             }
         case .instructions:
-            SettingsBlock {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    VStack(alignment: .leading, spacing: SettingsMetrics.helpSpacing) {
                         Text(item.title)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Restore Defaults") {
-                            storedInstructions = nil
-                        }
-                        .buttonStyle(SettingsLinkStyle())
-                        .disabled(storedInstructions == nil)
-                        .help("Restore the default commit message instructions")
+                        Text(item.help)
+                            .settingsHelpStyle()
                     }
-                    SettingsTextArea(text: instructions, label: item.title)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Restore Defaults") {
+                        storedInstructions = nil
+                    }
+                    .buttonStyle(SettingsLinkStyle())
+                    .disabled(storedInstructions == nil)
+                    .help("Restore the default commit message instructions")
                 }
+                SettingsTextArea(text: instructions, label: item.title)
             }
         default:
             EmptyView()

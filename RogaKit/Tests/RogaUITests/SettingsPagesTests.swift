@@ -139,16 +139,43 @@ struct SettingsPagesTests {
         #expect(AgentDetailPage.programDetail(.codex, lookup: nil, isChosen: false).sentence == "Searching…")
     }
 
-    @Test func theDescriptionsSayOnlyWhatTheTitlesDont() throws {
+    @Test func everySettingOnARowSaysWhatItDoes() throws {
         #expect(SettingsGroup.installation.description == "Requires Git \(SetupWords.minimumGit) or later.")
         #expect(SettingsGroup.agents.description == "Generate, Resolve and Fix use the default agent with tools turned off. Their input is sent to the agent's provider.")
         #expect(SettingsGroup.openIn.description == nil)
-        #expect(SettingsGroup.agentStatus.description == nil)
         let words = try #require(SettingsGroup.installation.styledDescription)
         #expect(words.runs.count == 1)
-        // Help that restated a title is gone.
-        for item in [SettingsItem.terminal, .codeFont, .fileLayout, .refsSort, .foldsDescriptions, .defaultAgent] {
-            #expect(item.help.isEmpty, "\(item.title) still has help")
+        // Each heading a page shows has words under it, and the others have
+        // none, since their settings lead groups of their own (decision 129).
+        for group in SettingsGroup.allCases {
+            #expect((group.description != nil) == group.showsHeading, "\(group.title)")
+        }
+        // Every setting has help, except Git's identity and signing, whose
+        // line says their key, and blocks that aren't rows.
+        let saysItsKey: Set<SettingsItem> = [.identityName, .identityEmail, .signsCommits, .signingFormat, .signingKey]
+        let blocks: Set<SettingsItem> = [.gitProgram, .agentList, .hooks, .marksLegend]
+        for item in SettingsItem.allCases where !saysItsKey.contains(item) && !blocks.contains(item) {
+            #expect(!item.help.isEmpty, "\(item.title) has no help")
+        }
+    }
+
+    /// A setting that depends on another, or that the same preview shows,
+    /// goes under it, and the rest each lead a group of their own
+    /// (decision 129).
+    @Test func settingsGoUnderTheOnesTheyDependOn() {
+        #expect(SettingsItem.downloadsUpdates.parent == .checksForUpdates)
+        #expect(SettingsItem.signingFormat.parent == .signsCommits)
+        #expect(SettingsItem.signingKey.parent == .signsCommits)
+        #expect(SettingsItem.codeFont.parent == .colors)
+        for item in [SettingsItem.terminal, .theme, .colors, .animatesHouse, .fileLayout, .refsSort, .foldsDescriptions, .checksSignatures, .fetchesByItself, .keepsCommitGraphCurrent] {
+            #expect(item.parent == nil, "\(item.title)")
+        }
+        // A parent is always on the same page, before what goes under it.
+        for item in SettingsItem.allCases {
+            guard let parent = item.parent else { continue }
+            #expect(parent.group.page == item.group.page)
+            #expect(SettingsItem.allCases.firstIndex(of: parent)! < SettingsItem.allCases.firstIndex(of: item)!)
+            #expect(!item.group.showsHeading)
         }
     }
 

@@ -55,27 +55,8 @@ struct IdentitySection: View {
     private var isSigning: Bool { group == .signing }
 
     var body: some View {
-        SettingsSection(
-            title: group.title,
-            description: namesPage ? nil : group.styledDescription
-        ) {
-            if namesPage {
-                Text(SettingsPage.git.title)
-                    .foregroundStyle(SettingsColors.note)
-            }
-        } content: {
-            ForEach(shownItems, id: \.self) { row($0) }
-            if let failure {
-                SettingsBlock {
-                    Text(failure)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(SettingsColors.danger)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .onAppear { load(keeping: nil) }
+        section
+            .onAppear { load(keeping: nil) }
         .onChange(of: list.defaultIdentity) { load(keeping: focus) }
         // The keys are listed only while the Key row shows, once for each
         // format (decision 106).
@@ -93,6 +74,42 @@ struct IdentitySection: View {
         // Leaving a field saves it, as Return does.
         .onChange(of: focus) { left, _ in
             if let left { save(left) }
+        }
+    }
+
+    /// Identity under its heading. Signing has none on its page: Sign
+    /// commits leads its format and key, and checking signatures is a group
+    /// of its own (decision 129). Search shows each under its heading.
+    @ViewBuilder private var section: some View {
+        if group.showsHeading || namesPage {
+            SettingsSection(
+                title: group.title,
+                description: namesPage ? nil : group.styledDescription
+            ) {
+                if namesPage {
+                    Text(SettingsPage.git.title)
+                        .foregroundStyle(SettingsColors.note)
+                }
+            } content: {
+                ForEach(shownItems, id: \.self) { row($0) }
+                failureText
+            }
+        } else {
+            VStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
+                SettingsLeadGroups(items: shownItems) { row($0) }
+                failureText
+            }
+        }
+    }
+
+    /// What git said when a change failed.
+    @ViewBuilder private var failureText: some View {
+        if let failure {
+            Text(failure)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(SettingsColors.danger)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -119,8 +136,8 @@ struct IdentitySection: View {
                 .toggleStyle(.settings)
             }
         case .signingFormat:
-            // The warning goes with the row, with no line between them.
-            VStack(alignment: .leading, spacing: 0) {
+            // The warning goes with the row, closer to it than the next row.
+            VStack(alignment: .leading, spacing: 8) {
                 settingRow(item, key: .signingFormat) {
                     SettingsSegments(selection: Binding {
                         identity.format
@@ -135,7 +152,6 @@ struct IdentitySection: View {
                         .font(.system(size: 12))
                         .foregroundStyle(AgentColors.warn)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, SettingsMetrics.rowPadding)
                 }
             }
         case .signingKey:
@@ -285,23 +301,18 @@ struct RepositoryOverridesPage: View {
         let rows = IdentityExceptionRow.rows(list.identityExceptions)
         VStack(alignment: .leading, spacing: 0) {
             Text(SettingsItem.identityRepositories.help)
-                .font(.system(size: 12.5))
-                .lineSpacing(3)
-                .foregroundStyle(SettingsColors.note)
-                .fixedSize(horizontal: false, vertical: true)
-            SettingsRows(lineAbove: true) {
+                .settingsHelpStyle()
+            SettingsRows {
                 if rows.isEmpty {
                     Text("All repositories use the global identity.")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(SettingsColors.note)
-                        .padding(.vertical, SettingsMetrics.rowPadding)
+                        .settingsHelpStyle()
                 } else {
                     ForEach(rows) { row in
                         IdentityExceptionRowView(row: row, list: list)
                     }
                 }
             }
-            .padding(.top, 10)
+            .padding(.top, SettingsMetrics.rowSpacing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -375,7 +386,7 @@ private struct IdentityExceptionRowView: View {
                     .font(.system(size: 13, weight: .medium))
                     .lineLimit(2)
                 Text(failure ?? line)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: SettingsMetrics.helpSize))
                     .foregroundStyle(failure != nil ? SettingsColors.danger : isProblem ? AgentColors.warn : SettingsColors.note)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -392,8 +403,6 @@ private struct IdentityExceptionRowView: View {
                     }
             }
         }
-        .padding(.vertical, SettingsMetrics.rowPadding)
-        .frame(minHeight: 60)
         .accessibilityElement(children: .combine)
     }
 

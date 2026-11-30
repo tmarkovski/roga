@@ -19,7 +19,8 @@ struct GitProgramSection: View {
     var body: some View {
         SettingsSection(
             title: SettingsGroup.installation.title,
-            description: namesPage ? nil : SettingsGroup.installation.styledDescription
+            description: namesPage ? nil : SettingsGroup.installation.styledDescription,
+            firstSpacing: SettingsMetrics.cardSpacing
         ) {
             if namesPage {
                 Text(SettingsPage.git.title)
@@ -41,19 +42,17 @@ struct GitProgramSection: View {
             }
         } content: {
             if items.contains(.gitProgram) {
-                SettingsBlock {
-                    VStack(alignment: .leading, spacing: 10) {
-                        SetupCard {
-                            ProgramRow(
-                                content: .git(state: gitProvider.state, survey: gitProvider.survey),
-                                picker: .git(gitProvider),
-                                choose: choose
-                            )
-                        }
-                        if let notice = Self.restartNotice(running: list.git?.installation, chosen: gitProvider.git?.installation) {
-                            SettingsNotice(text: notice) {
-                                EmptyView()
-                            }
+                VStack(alignment: .leading, spacing: 10) {
+                    SetupCard(isOutlined: true) {
+                        ProgramRow(
+                            content: .git(state: gitProvider.state, survey: gitProvider.survey),
+                            picker: .git(gitProvider),
+                            choose: choose
+                        )
+                    }
+                    if let notice = Self.restartNotice(running: list.git?.installation, chosen: gitProvider.git?.installation) {
+                        SettingsNotice(text: notice) {
+                            EmptyView()
                         }
                     }
                 }

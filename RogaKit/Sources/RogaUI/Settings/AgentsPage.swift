@@ -16,10 +16,13 @@ struct AgentsPage: View {
     @Environment(AgentProvider.self) private var agents
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-            // With agents off it's the page's only row, with no heading over
-            // it, and nothing else about agents shows.
-            UsesAgentsRow()
+        VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
+            // With agents off it's the page's only row, and nothing else
+            // about agents shows. It leads a group of its own, with no
+            // heading over it.
+            SettingsLeadGroup {
+                UsesAgentsRow()
+            }
             if agents.usesAgents {
                 AgentListSection(show: show)
                 CommitSection()
@@ -79,8 +82,18 @@ struct AgentListSection: View {
     @Environment(AgentProvider.self) private var agents
     @State private var isAdding = false
 
+    /// Whether the list of agents comes first under the heading, as it does
+    /// on the page, where Use agents is above the heading instead of under it.
+    private var startsWithList: Bool {
+        agents.usesAgents && items.contains(.agentList) && !(namesPage && items.contains(.usesAgents))
+    }
+
     var body: some View {
-        SettingsSection(title: SettingsGroup.agents.title, description: namesPage ? nil : SettingsGroup.agents.styledDescription) {
+        SettingsSection(
+            title: SettingsGroup.agents.title,
+            description: namesPage ? nil : SettingsGroup.agents.styledDescription,
+            firstSpacing: startsWithList ? SettingsMetrics.cardSpacing : SettingsMetrics.rowSpacing
+        ) {
             if namesPage {
                 Text(SettingsPage.agents.title)
                     .foregroundStyle(SettingsColors.note)
@@ -95,28 +108,26 @@ struct AgentListSection: View {
             }
             if agents.usesAgents {
                 if items.contains(.agentList) {
-                    SettingsBlock {
-                        // Add Custom Agent… is under the list at its right
-                        // edge, in the accent, as New SSH Key… is under the
-                        // Key field (decision 108).
-                        VStack(alignment: .trailing, spacing: 8) {
-                            SetupCard {
-                                ForEach(AgentKind.allCases) { kind in
-                                    AgentRow(kind: kind, show: show)
-                                }
-                                ForEach(agents.customAgents) { custom in
-                                    CustomAgentRow(custom: custom, show: show)
-                                }
+                    // Add Custom Agent… is under the list at its right
+                    // edge, in the accent, as New SSH Key… is under the
+                    // Key field (decision 108).
+                    VStack(alignment: .trailing, spacing: 8) {
+                        SetupCard(isOutlined: true) {
+                            ForEach(AgentKind.allCases) { kind in
+                                AgentRow(kind: kind, show: show)
                             }
-                            Button("Add Custom Agent…") { isAdding = true }
-                                .buttonStyle(.contextual)
-                                .fixedSize()
-                                .help("Add a command-line agent")
+                            ForEach(agents.customAgents) { custom in
+                                CustomAgentRow(custom: custom, show: show)
+                            }
                         }
+                        Button("Add Custom Agent…") { isAdding = true }
+                            .buttonStyle(.contextual)
+                            .fixedSize()
+                            .help("Add a command-line agent")
                     }
                 }
                 if items.contains(.defaultAgent) {
-                    SettingsRow(title: SettingsItem.defaultAgent.title, help: nil) {
+                    SettingsRow(title: SettingsItem.defaultAgent.title, help: SettingsItem.defaultAgent.help) {
                         SettingsSelect(
                             selection: Binding { agents.defaultAgent } set: { if let id = $0 { agents.setDefaultAgent(id) } },
                             options: AgentSummaries.defaultOptions(agents),
@@ -235,7 +246,11 @@ struct AgentStatusSection: View {
     @State private var places = HeardPlaces()
 
     var body: some View {
-        SettingsSection(title: SettingsGroup.agentStatus.title) {
+        SettingsSection(
+            title: SettingsGroup.agentStatus.title,
+            description: namesPage ? nil : SettingsGroup.agentStatus.styledDescription,
+            firstSpacing: items.first == .hooks ? SettingsMetrics.cardSpacing : SettingsMetrics.rowSpacing
+        ) {
             if namesPage {
                 Text(SettingsPage.agents.title)
                     .foregroundStyle(SettingsColors.note)
@@ -254,38 +269,32 @@ struct AgentStatusSection: View {
     @ViewBuilder private func row(_ item: SettingsItem) -> some View {
         switch item {
         case .hooks:
-            SettingsBlock {
-                // Update the relative activity time each minute.
-                // The time it gives is the minute's start, which would say a
-                // minute less, so the line asks for the time itself.
-                TimelineView(.everyMinute) { _ in
-                    SetupCard {
-                        ForEach(AgentKind.allCases) { kind in
-                            HookRow(
-                                kind: kind,
-                                line: AgentSummaries.hookLine(kind, agents: agents, heard: heard(kind), now: .now) {
-                                    places.place(of: $0, in: list)
-                                },
-                                open: open
-                            )
-                        }
+            // Update the relative activity time each minute.
+            // The time it gives is the minute's start, which would say a
+            // minute less, so the line asks for the time itself.
+            TimelineView(.everyMinute) { _ in
+                SetupCard(isOutlined: true) {
+                    ForEach(AgentKind.allCases) { kind in
+                        HookRow(
+                            kind: kind,
+                            line: AgentSummaries.hookLine(kind, agents: agents, heard: heard(kind), now: .now) {
+                                places.place(of: $0, in: list)
+                            },
+                            open: open
+                        )
                     }
                 }
             }
             if let notice = AgentSummaries.listeningNotice(monitor.listening) {
-                SettingsBlock {
-                    SettingsNotice(text: notice) {
-                        Button("Try Again") {
-                            monitor.start(agents: agents)
-                        }
-                        .buttonStyle(.settings(small: true))
+                SettingsNotice(text: notice) {
+                    Button("Try Again") {
+                        monitor.start(agents: agents)
                     }
+                    .buttonStyle(.settings(small: true))
                 }
             }
         case .marksLegend:
-            SettingsBlock {
-                MarksPreview()
-            }
+            MarksPreview()
         default:
             EmptyView()
         }
@@ -307,6 +316,7 @@ private struct HookRow: View {
     let kind: AgentKind
     let line: HookLine
     let open: (AgentKind, HooksDialog.Action) -> Void
+    @Environment(\.isOnGrayCard) private var isOnGrayCard
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -319,7 +329,7 @@ private struct HookRow: View {
                 Button(button.title) {
                     open(kind, button.action)
                 }
-                .buttonStyle(.settings(button.action == .install ? .primary : .secondary, small: true, onCard: true))
+                .buttonStyle(.settings(button.action == .install ? .primary : .secondary, small: true, onCard: isOnGrayCard))
                 .disabled(!button.isEnabled)
                 // The page has a button for each agent, so VoiceOver's list
                 // of buttons needs the agent's name in each.

@@ -20,21 +20,32 @@ struct GeneralSection: View {
     @State private var terminals = TerminalApp.installed
 
     var body: some View {
-        SettingsSection(title: group.title, description: group.styledDescription) {
-            if namesPage {
+        if namesPage {
+            SettingsSection(title: group.title, description: group.styledDescription) {
                 Text(SettingsPage.general.title)
                     .foregroundStyle(SettingsColors.note)
+            } content: {
+                ForEach(items, id: \.self) { row($0) }
+                notice
             }
-        } content: {
-            if group == .updates, updates?.canUpdate != true {
-                SettingsBlock {
-                    SettingsNotice(text: GeneralSection.cantUpdateNotice) {
-                        EmptyView()
-                    }
-                }
+        } else {
+            // On the page, Terminal leads a group of its own, and Check for
+            // updates leads Download updates, which depends on it
+            // (decision 129).
+            SettingsLeadGroup {
+                if let first = items.first { row(first) }
+            } rest: {
+                ForEach(items.dropFirst(), id: \.self) { row($0) }
+                notice
             }
-            ForEach(items, id: \.self) { item in
-                row(item)
+        }
+    }
+
+    /// Why the updates' switches are off, when they are.
+    @ViewBuilder private var notice: some View {
+        if group == .updates, updates?.canUpdate != true {
+            SettingsNotice(text: GeneralSection.cantUpdateNotice) {
+                EmptyView()
             }
         }
     }
