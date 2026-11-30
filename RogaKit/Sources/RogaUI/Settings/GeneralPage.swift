@@ -27,10 +27,8 @@ struct GeneralSection: View {
             }
         } content: {
             if group == .updates, updates?.canUpdate != true {
-                SettingsBlock {
-                    SettingsNotice(text: GeneralSection.cantUpdateNotice) {
-                        EmptyView()
-                    }
+                SettingsNotice(text: GeneralSection.cantUpdateNotice) {
+                    EmptyView()
                 }
             }
             ForEach(items, id: \.self) { item in

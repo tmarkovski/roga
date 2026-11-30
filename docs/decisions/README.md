@@ -117,7 +117,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [107](0107-trust-your-own-ssh-key-from-the-signature-line.md) | Trust your own SSH key from the Signature line | Accepted |
 | [108](0108-make-a-signing-key-and-say-which-signing-programs-are-here.md) | Make a signing key, and say which signing programs are here | Accepted |
 | [109](0109-keep-the-signature-line-in-place-and-let-checking-be-turned-off.md) | Keep the Signature line in place, and let checking be turned off | Partly superseded by [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) |
-| [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) | Line up Settings' rows on their middle, and give Git fewer sections | Accepted |
+| [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) | Line up Settings' rows on their middle, and give Git fewer sections | Its lines between rows and under headings, and the room around them, replaced by space by [129](0129-separate-settings-rows-and-sections-with-space-rather-than-lines.md) |
 | [111](0111-open-popovers-on-the-press-as-menus-do.md) | Open popovers on the press, as menus do | Accepted |
 | [112](0112-let-the-house-be-turned-off-in-settings.md) | Let the house be turned off in Settings | Its words moved after the branch, with the counts beside Fetch, by [124](0124-put-pull-and-push-beside-fetch.md) |
 | [113](0113-clone-from-a-url-in-add-repositories.md) | Clone from a URL in Add Repositories | Accepted |
@@ -136,3 +136,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [126](0126-give-the-branch-rows-buttons-a-headers-size.md) | Give the branch row's buttons a header's size | Accepted |
 | [127](0127-move-the-house-of-a-push-or-a-pull-in-and-out-with-its-words.md) | Move the house of a push or a pull in and out with its words | Accepted |
 | [128](0128-select-a-sidebar-row-on-the-press-as-a-list-does.md) | Select a sidebar row on the press, as a list does | Accepted |
+| [129](0129-separate-settings-rows-and-sections-with-space-rather-than-lines.md) | Separate Settings' rows and sections with space rather than lines | Accepted |

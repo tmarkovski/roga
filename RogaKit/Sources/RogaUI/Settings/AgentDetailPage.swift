@@ -35,9 +35,7 @@ struct AgentDetailPage: View {
             SettingsRow(title: "Reasoning effort", help: nil) {
                 AgentEffortControl(kind: kind)
             }
-            SettingsBlock {
-                AgentTestRow(test: test, name: kind.name, agent: agents.commitMessageAgent(kind), style: instructions)
-            }
+            AgentTestRow(test: test, name: kind.name, agent: agents.commitMessageAgent(kind), style: instructions)
         }
         .onDisappear { test.stop() }
     }
@@ -167,15 +165,11 @@ struct CustomAgentPage: View {
             SettingsRow(title: "Command", help: CustomAgentWords.commandHelp) {
                 SettingsTextField(text: field(\.command), placeholder: CustomAgentWords.commandPlaceholder, width: 260, isMonospaced: true)
             }
-            SettingsBlock {
-                AgentTestRow(test: test, name: custom.shownName, agent: custom.agent, style: instructions)
+            AgentTestRow(test: test, name: custom.shownName, agent: custom.agent, style: instructions)
+            Button("Delete Agent…") {
+                isDeleting = true
             }
-            SettingsBlock {
-                Button("Delete Agent…") {
-                    isDeleting = true
-                }
-                .buttonStyle(.settings(.destructive))
-            }
+            .buttonStyle(.settings(.destructive))
         }
         .onDisappear { test.stop() }
         .dialog {

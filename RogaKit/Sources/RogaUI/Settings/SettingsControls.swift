@@ -19,7 +19,8 @@ enum SettingsColors {
     static var danger: Color { DialogColors.danger }
     /// A switch that's off, and the line around a destructive button.
     static let line = Palette.gray(light: 0.839, dark: 0.29)
-    /// The lines between rows, and around the sidebar and the header.
+    /// The line beside the sidebar, and under the title bar while the page
+    /// is scrolled.
     static let hairline = Palette.gray(light: 0.918, dark: 0.224)
     /// Behind the sidebar, a shade off the page beside it.
     static let sidebar = Palette.gray(light: 0.965, dark: 0.141)
@@ -67,16 +68,43 @@ extension VerticalAlignment {
     static let settingsRowMiddle = VerticalAlignment(SettingsRowMiddle.self)
 }
 
-/// The spacing of Settings' pages.
+/// The spacing and the help's type on Settings' pages, which separate rows
+/// and sections with space rather than lines, measured from the settings of
+/// GitHub's Copilot app (decision 129).
 enum SettingsMetrics {
     /// Between one section and the heading of the next.
-    static let sectionSpacing: CGFloat = 40
-    /// Above and below a row's words and its control.
-    static let rowPadding: CGFloat = 12
+    static let sectionSpacing: CGFloat = 28
+    /// Between a heading, or the gray words under it, and its first row.
+    static let headingSpacing: CGFloat = 12
+    /// Between one row and the next.
+    static let rowSpacing: CGFloat = 16
+    /// Between a row's name and its help, and between a heading and the gray
+    /// words under it, which puts the two lines as far apart as the help's.
+    static let helpSpacing: CGFloat = 4
+    /// The help's size, which is the row's name's, with gray rather than a
+    /// smaller size setting it apart.
+    static let helpSize: CGFloat = 13
+    /// Between the help's lines, which puts them 19.5 points apart.
+    static let helpLineSpacing: CGFloat = 4
+    /// A heading's height: one line of its words. A button beside it, such
+    /// as Rescan, is taller and hangs over the space around it, so that every
+    /// heading is as far from its rows.
+    static let headingHeight: CGFloat = 16
 }
 
-/// A group of settings under a heading, with a thin line under the heading,
-/// a thin line between its rows, and no card around them.
+extension View {
+    /// Help under a setting or a heading: gray, as large as the setting's
+    /// name, and wrapping onto as many lines as it needs.
+    func settingsHelpStyle() -> some View {
+        font(.system(size: SettingsMetrics.helpSize))
+            .lineSpacing(SettingsMetrics.helpLineSpacing)
+            .foregroundStyle(SettingsColors.note)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A group of settings under a heading, with space rather than lines between
+/// its rows, and no card around them (decision 129).
 struct SettingsSection<Aside: View, Content: View>: View {
     let title: String
     /// Gray words under the heading that say what the whole group is about.
@@ -94,50 +122,29 @@ struct SettingsSection<Aside: View, Content: View>: View {
                     .accessibilityAddTraits(.isHeader)
                 aside
             }
-            .frame(minHeight: 26, alignment: .leading)
+            .frame(height: SettingsMetrics.headingHeight)
             if let description {
                 Text(description)
-                    .font(.system(size: 12.5))
-                    .lineSpacing(3)
-                    .foregroundStyle(SettingsColors.note)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
+                    .settingsHelpStyle()
+                    .padding(.top, SettingsMetrics.helpSpacing)
             }
-            SettingsRows(lineAbove: true) {
+            SettingsRows {
                 content
             }
-            .padding(.top, 10)
+            .padding(.top, SettingsMetrics.headingSpacing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Rows with a thin line between each, and above the first when they follow
-/// a heading.
+/// Rows with space between each rather than a line.
 struct SettingsRows<Content: View>: View {
-    var lineAbove = false
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Group(subviews: content) { rows in
-                ForEach(rows) { row in
-                    if lineAbove || row.id != rows.first?.id {
-                        SettingsHairline()
-                    }
-                    row
-                }
-            }
+        VStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
+            content
         }
-    }
-}
-
-/// The thin line between rows.
-struct SettingsHairline: View {
-    var body: some View {
-        Rectangle()
-            .fill(SettingsColors.hairline)
-            .frame(height: 1)
     }
 }
 
@@ -191,12 +198,6 @@ struct SettingsRow<Detail: View, Control: View>: View {
                     .fixedSize()
             }
         }
-        .padding(.vertical, SettingsMetrics.rowPadding)
-        .frame(minHeight: hasHelp ? 60 : 48)
-    }
-
-    private var hasHelp: Bool {
-        detail != nil || help?.isEmpty == false
     }
 
     /// What VoiceOver reads after the name when a detail shows: `help`,
@@ -209,20 +210,14 @@ struct SettingsRow<Detail: View, Control: View>: View {
 
     /// The name, and the help or the detail under it.
     private var words: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.helpSpacing) {
             Text(title)
             if let detail {
                 detail
-                    .font(.system(size: 12.5))
-                    .lineSpacing(3)
-                    .foregroundStyle(SettingsColors.note)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsHelpStyle()
             } else if let help, !help.isEmpty {
                 Text(help)
-                    .font(.system(size: 12.5))
-                    .lineSpacing(3)
-                    .foregroundStyle(SettingsColors.note)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsHelpStyle()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -253,14 +248,11 @@ struct SettingsLinkRow<Value: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: SettingsMetrics.helpSpacing) {
                     Text(title)
                     if let help, !help.isEmpty {
                         Text(help)
-                            .font(.system(size: 12.5))
-                            .lineSpacing(3)
-                            .foregroundStyle(SettingsColors.note)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .settingsHelpStyle()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -272,25 +264,12 @@ struct SettingsLinkRow<Value: View>: View {
                     .foregroundStyle(SettingsColors.note)
                     .frame(width: 20, height: 24)
             }
-            .padding(.vertical, SettingsMetrics.rowPadding)
-            .frame(minHeight: help?.isEmpty == false ? 60 : 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityValue(spokenValue)
         .accessibilityHint(help ?? "")
-    }
-}
-
-/// Something that isn't a setting, such as the house's animations, in the
-/// list of rows.
-struct SettingsBlock<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        content
-            .padding(.vertical, SettingsMetrics.rowPadding)
     }
 }
 
@@ -857,7 +836,7 @@ extension AttributedString {
         for name in names {
             var start = words.startIndex
             while let found = words[start...].range(of: name) {
-                words[found].font = .system(size: 12.5, design: .monospaced)
+                words[found].font = .system(size: SettingsMetrics.helpSize, design: .monospaced)
                 start = found.upperBound
             }
         }

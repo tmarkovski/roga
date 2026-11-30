@@ -50,20 +50,18 @@ struct CommitSection: View {
                     .toggleStyle(.settings)
             }
         case .instructions:
-            SettingsBlock {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(item.title)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Restore Defaults") {
-                            storedInstructions = nil
-                        }
-                        .buttonStyle(SettingsLinkStyle())
-                        .disabled(storedInstructions == nil)
-                        .help("Restore the default commit message instructions")
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(item.title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Restore Defaults") {
+                        storedInstructions = nil
                     }
-                    SettingsTextArea(text: instructions, label: item.title)
+                    .buttonStyle(SettingsLinkStyle())
+                    .disabled(storedInstructions == nil)
+                    .help("Restore the default commit message instructions")
                 }
+                SettingsTextArea(text: instructions, label: item.title)
             }
         default:
             EmptyView()

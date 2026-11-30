@@ -326,6 +326,9 @@ struct SettingsSheet: View {
     /// opened. Each check costs a run of each agent, and of `claude agents`
     /// after it, so it happens once a sheet rather than each time Agents shows.
     @State private var hasCheckedHooks = false
+    /// Whether the page has scrolled under the title bar, which then has a
+    /// line along its bottom, as a window's toolbar does (decision 129).
+    @State private var isScrolled = false
 
     @AppStorage(AppTheme.key) private var theme = AppTheme.system
     @AppStorage(ColorTheme.key) private var colorTheme = ColorTheme.monokai
@@ -365,9 +368,14 @@ struct SettingsSheet: View {
                 titleBar
                 ScrollView(.vertical) {
                     content
-                        .padding(EdgeInsets(top: 22, leading: 28, bottom: 28, trailing: 28))
+                        .padding(EdgeInsets(top: 16, leading: 28, bottom: 28, trailing: 28))
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top > 0
+                } action: { _, isScrolled in
+                    self.isScrolled = isScrolled
+                }
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
@@ -453,7 +461,7 @@ struct SettingsSheet: View {
                 .padding(.leading, -10)
             }
             Text(title)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
             Button {
@@ -473,6 +481,7 @@ struct SettingsSheet: View {
             Rectangle()
                 .fill(SettingsColors.hairline)
                 .frame(height: 1)
+                .opacity(isScrolled ? 1 : 0)
         }
     }
 
@@ -543,28 +552,19 @@ struct SettingsSheet: View {
                 }
             } content: {
                 if items.contains(.animationSpeed) {
-                    SettingsBlock {
-                        HouseAnimations()
-                    }
+                    HouseAnimations()
                 }
                 if group == .interface {
                     // The preview goes between the rows it shows: Theme and
-                    // Colors above it, and the code font below (decision 73).
-                    // Its border sets it apart from the row above, so no line
-                    // comes between them. The code font row is a row of the
-                    // section's own, with the usual line above it. Animate the
-                    // house comes after, below a line like any row, and a
-                    // search that finds only it leaves the preview out
-                    // (decision 112).
+                    // Colors above it, and the code font below (decision 73),
+                    // as far from each as one row is from the next. Animate
+                    // the house comes after, and a search that finds only it
+                    // leaves the preview out (decision 112).
                     let above = items.filter { $0 == .theme || $0 == .colors }
                     let showsCodeFont = items.contains(.codeFont)
-                    ForEach(above.dropLast(), id: \.self) { row($0) }
+                    ForEach(above, id: \.self) { row($0) }
                     if !above.isEmpty || showsCodeFont {
-                        VStack(spacing: 0) {
-                            if let last = above.last { row(last) }
-                            ThemePreview()
-                                .padding(EdgeInsets(top: above.isEmpty ? 8 : 4, leading: 0, bottom: 12, trailing: 0))
-                        }
+                        ThemePreview()
                     }
                     if showsCodeFont { codeFontRow }
                     ForEach(items.filter { $0 == .animatesHouse }, id: \.self) { row($0) }
@@ -696,11 +696,12 @@ private struct SettingsSidebar: View {
                 .padding(.bottom, 12)
             ForEach(Array(SettingsPage.groups.enumerated()), id: \.offset) { index, group in
                 if index > 0 {
-                    Rectangle()
-                        .fill(SettingsColors.hairline)
-                        .frame(height: 1)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
+                    // Space rather than a line between groups, which puts
+                    // them 16 points further apart than two pages in one
+                    // (decision 129).
+                    Color.clear
+                        .frame(height: 14)
+                        .accessibilityHidden(true)
                 }
                 ForEach(group) { item in
                     PageButton(page: item, isSelected: query.isEmpty && page == item) {

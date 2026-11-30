@@ -95,24 +95,22 @@ struct AgentListSection: View {
             }
             if agents.usesAgents {
                 if items.contains(.agentList) {
-                    SettingsBlock {
-                        // Add Custom Agent… is under the list at its right
-                        // edge, in the accent, as New SSH Key… is under the
-                        // Key field (decision 108).
-                        VStack(alignment: .trailing, spacing: 8) {
-                            SetupCard {
-                                ForEach(AgentKind.allCases) { kind in
-                                    AgentRow(kind: kind, show: show)
-                                }
-                                ForEach(agents.customAgents) { custom in
-                                    CustomAgentRow(custom: custom, show: show)
-                                }
+                    // Add Custom Agent… is under the list at its right
+                    // edge, in the accent, as New SSH Key… is under the
+                    // Key field (decision 108).
+                    VStack(alignment: .trailing, spacing: 8) {
+                        SetupCard {
+                            ForEach(AgentKind.allCases) { kind in
+                                AgentRow(kind: kind, show: show)
                             }
-                            Button("Add Custom Agent…") { isAdding = true }
-                                .buttonStyle(.contextual)
-                                .fixedSize()
-                                .help("Add a command-line agent")
+                            ForEach(agents.customAgents) { custom in
+                                CustomAgentRow(custom: custom, show: show)
+                            }
                         }
+                        Button("Add Custom Agent…") { isAdding = true }
+                            .buttonStyle(.contextual)
+                            .fixedSize()
+                            .help("Add a command-line agent")
                     }
                 }
                 if items.contains(.defaultAgent) {
@@ -254,38 +252,32 @@ struct AgentStatusSection: View {
     @ViewBuilder private func row(_ item: SettingsItem) -> some View {
         switch item {
         case .hooks:
-            SettingsBlock {
-                // Update the relative activity time each minute.
-                // The time it gives is the minute's start, which would say a
-                // minute less, so the line asks for the time itself.
-                TimelineView(.everyMinute) { _ in
-                    SetupCard {
-                        ForEach(AgentKind.allCases) { kind in
-                            HookRow(
-                                kind: kind,
-                                line: AgentSummaries.hookLine(kind, agents: agents, heard: heard(kind), now: .now) {
-                                    places.place(of: $0, in: list)
-                                },
-                                open: open
-                            )
-                        }
+            // Update the relative activity time each minute.
+            // The time it gives is the minute's start, which would say a
+            // minute less, so the line asks for the time itself.
+            TimelineView(.everyMinute) { _ in
+                SetupCard {
+                    ForEach(AgentKind.allCases) { kind in
+                        HookRow(
+                            kind: kind,
+                            line: AgentSummaries.hookLine(kind, agents: agents, heard: heard(kind), now: .now) {
+                                places.place(of: $0, in: list)
+                            },
+                            open: open
+                        )
                     }
                 }
             }
             if let notice = AgentSummaries.listeningNotice(monitor.listening) {
-                SettingsBlock {
-                    SettingsNotice(text: notice) {
-                        Button("Try Again") {
-                            monitor.start(agents: agents)
-                        }
-                        .buttonStyle(.settings(small: true))
+                SettingsNotice(text: notice) {
+                    Button("Try Again") {
+                        monitor.start(agents: agents)
                     }
+                    .buttonStyle(.settings(small: true))
                 }
             }
         case .marksLegend:
-            SettingsBlock {
-                MarksPreview()
-            }
+            MarksPreview()
         default:
             EmptyView()
         }
