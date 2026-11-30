@@ -66,6 +66,7 @@ struct RogaApplication: App {
         // Roga draws the row along the top itself (decision 96).
         .windowStyle(.hiddenTitleBar)
         .commands {
+            AboutCommands()
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesButton(updater: sparkle.updater)
             }
@@ -73,6 +74,22 @@ struct RogaApplication: App {
             SettingsCommands(request: settingsRequest)
             HelpCommands(request: issueReportRequest)
         }
+        // Roga's own About window, in place of the standard panel (decision
+        // 130). It opens from the app menu only, so it isn't listed in the
+        // Window menu.
+        Window("About Roga", id: AboutView.windowID) {
+            AboutView()
+                .environment(gitProvider)
+                .environment(updates)
+                .windowMinimizeBehavior(.disabled)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .windowBackgroundDragBehavior(.enabled)
+        .defaultPosition(.center)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
         #if DEBUG
         // For looking at the house's animations up close. It's listed in the
         // Window menu, in debug builds only.

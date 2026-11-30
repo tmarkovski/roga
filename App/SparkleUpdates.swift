@@ -61,6 +61,10 @@ final class SparkleUpdates: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverD
         updater.checkForUpdates()
     }
 
+    func checkForUpdates() {
+        updater.checkForUpdates()
+    }
+
     func installNow() {
         if let installsNow {
             installsNow()

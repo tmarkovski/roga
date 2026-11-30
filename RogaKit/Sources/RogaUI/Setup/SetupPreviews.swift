@@ -159,5 +159,6 @@ private final class PreviewUpdater: UpdaterControls {
     func setDownloadsAutomatically(_ downloads: Bool) {}
     func showUpdate() {}
     func installNow() {}
+    func checkForUpdates() {}
 }
 #endif

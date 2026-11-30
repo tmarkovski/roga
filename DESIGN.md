@@ -444,6 +444,8 @@ Every dialog follows one shape (decision 29). It's 520 points wide, with a 15-po
 
 The house is drawn from the mark's outline and two legs built from joints (decision 21). In the title row it pushes or heaves during a push or a pull and waddles during an undo, an abort or a rebase's next step, and during a fetch it drops through the Fetch button on a thread (decision 57). Its loops last between 0.36 and 2.8 seconds and play at 60 frames a second, or 30 below 28 points. Under Reduce Motion it holds a still pose, and with Animate the House turned off it doesn't appear at all, and words take its place.
 
+In the About window the house stands on a hill in the landing page's dusk, drawn in the near hill's color so that the sky shows through its windows (decision 130). Every 9 seconds while the window is in front, it either hops and turns around in the air or rocks over its toes, and a click turns it around. Under Reduce Motion, or with Animate the House turned off, it stands still there, and a click turns it without the hop. The window's other side uses the landing page's paper and ink rather than the interface's grays.
+
 ### Motion
 
 Motion is short and eased out. Fades and fills take 0.12 to 0.2 seconds, a chevron turns in 0.18 seconds, and panels resize in 0.22 seconds. Counts change with a snappy numeric transition. Larger arrivals, such as a sidebar row appearing or a Setup screen sliding in, use smooth curves of 0.35 to 0.6 seconds. Every animation has a Reduce Motion version: movement is removed or becomes a fade, and anything that loops holds a still frame.
