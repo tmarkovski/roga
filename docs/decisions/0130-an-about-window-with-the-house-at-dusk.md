@@ -14,9 +14,9 @@ Four directions were drawn on the About window page of the design canvas: the ho
 
 **About Roga opens a window of Roga's own,** 800 by 540 points, which can't be resized or minimized, isn't restored at launch, and isn't listed in the Window menu.
 
-**Its left side is the landing page's dusk,** with the landing page's sky, sun and hills. The house stands on the near hill in the near hill's color, so it's one shape against the sky, and the sky shows through its windows. Under it, in small italic words, is the line from the tale: "Little hut, little hut, turn your back to the forest and your front to me."
+**Its left side is the landing page's dusk,** with the landing page's sky, sun and hills. The house stands on the near hill in the near hill's color, so it's one shape against the sky, and the sky shows through its windows. Under it, in small italic words, is a warning: "Commit before dark, or I'll come and take your changes." South Slavic parents warn children that Baba Roga comes at night for those who misbehave, and this is that warning turned to git, without naming her.
 
-**The house moves now and then, not all the time.** 1.6 seconds after the window opens, and every 9 seconds after that while the window is in front, it either crouches, hops and turns around in the air, or rocks forward over its toes and back, taking turns. Clicking the house turns it around, as the hut in the tale turns when it's asked, and the next move then waits another 9 seconds. Both moves are built from the house's joints, as [decision 21](0021-draw-the-houses-animations-from-joints.md) has it. They start and end in the mark's stride, and they last 1.5 and 1.4 seconds.
+**The house moves now and then, not all the time.** 1.6 seconds after the window opens, and every 9 seconds after that while the window is in front, it either crouches, hops and turns around in the air, or rocks forward over its toes and back, taking turns. Clicking the house turns it around, and the next move then waits another 9 seconds. Both moves are built from the house's joints, as [decision 21](0021-draw-the-houses-animations-from-joints.md) has it. They start and end in the mark's stride, and they last 1.5 and 1.4 seconds.
 
 **Someone who asked for less motion, or who turned the house off in Settings** ([decision 112](0112-let-the-house-be-turned-off-in-settings.md)), sees it stand still, and a click turns it straight round without the hop.
 
@@ -31,6 +31,7 @@ Four directions were drawn on the About window page of the design canvas: the ho
 
 ## Alternatives considered
 
+- **A line from the tale under the house.** The chosen board had the words from the Russian tales that make the hut on chicken legs turn around, under the house. They were replaced, because Roga's name was chosen for its South Slavic origin, and the line would tie the window to the Russian tales instead.
 - **Keep the standard panel and give it a credits file.** It would show the version and the links, but not the house moving, and the git Roga runs would be words in a file rather than what Roga found.
 - **The departure board.** It ties in with the history replay, but it needs a new station for every release, and it's busier than an About window should be.
 - **The house on its thread.** It's the quietest and the most like the rest of the app, but it repeats what a fetch already shows.

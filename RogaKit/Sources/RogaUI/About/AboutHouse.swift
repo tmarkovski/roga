@@ -2,10 +2,9 @@ import CoreGraphics
 import Foundation
 
 /// What the house in the About window does now and then, and when it's
-/// clicked: a shuffle on the spot, or a hop that turns it around in the air,
-/// the way the hut in the tale turns its back to the forest and its front to
-/// whoever asks (decision 130). Each move starts and ends in the stride the
-/// mark is drawn in.
+/// clicked: a shuffle on the spot, or a hop that turns it around in the air
+/// (decision 130). Each move starts and ends in the stride the mark is drawn
+/// in.
 nonisolated enum AboutHouseMove: Equatable, Sendable {
     case shuffle
     case turn

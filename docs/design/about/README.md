@@ -12,12 +12,12 @@ All four are 800 by 540 points, a little smaller than Settings, and each plays i
 
 | Board | What it is |
 | --- | --- |
-| [A · Izbushka](boards/Ab-A-Izbushka.dc.html) | The house on a hill in the landing page's dusk, with what Roga is on paper beside it. It shuffles, or hops and turns around, and a click turns it around, as the hut in the tale does. It has a light and a dark side. |
+| [A · Izbushka](boards/Ab-A-Izbushka.dc.html) | The house on a hill in the landing page's dusk, with what Roga is on paper beside it. It shuffles, or hops and turns around, and a click turns it around. It has a light and a dark side. |
 | [B · Departures](boards/Ab-B-Departures.dc.html) | A split-flap board that flips the facts into place, with the releases as stations on a line under it. The house runs a lap of the line now and then while the board's status flips from Departed to Arriving to On Time. |
 | [C · On a Thread](boards/Ab-C-Thread.dc.html) | Settings' grays and cards, with the fetch house hanging from its thread. It swings and kicks its legs now and then, and a click drops it on the thread and reels it back up. |
 | [D · Lights On](boards/Ab-D-LightsOn.dc.html) | A large house leaning in from the left at night with its windows lit. Now and then they go dark one by one and blink R-O-G-A in Morse, with the code spelled out beside them. |
 
 ## Decided
 
-- **A, the house at dusk.** It's the only one that says where the mascot comes from, it keeps the landing page's look, and the turn is a small surprise for whoever clicks. Decided on November 30, 2026.
-- **The build differs from the board in a few places.** The shuffle rocks forward over the toes and back, the way setup's house rocks when it stops, rather than lifting off the ground, so that its toes never dip into the hill. The board's copyright line is left out, because the repository doesn't record a holder. Check for Updates… shows only in a copy of Roga that updates itself. The git row shows the git Roga found, where the board has a made-up one. The moves play only while the window is in front. Built on November 30, 2026.
+- **A, the house at dusk.** It keeps the landing page's look, and the turn is a small surprise for whoever clicks. Decided on November 30, 2026.
+- **The build differs from the board in a few places.** The shuffle rocks forward over the toes and back, the way setup's house rocks when it stops, rather than lifting off the ground, so that its toes never dip into the hill. The board's copyright line is left out, because the repository doesn't record a holder. The line from the Russian tale under the house is replaced by the warning South Slavic parents give about Baba Roga, turned to git: "Commit before dark, or I'll come and take your changes." Roga's name was chosen for its South Slavic origin. Check for Updates… shows only in a copy of Roga that updates itself. The git row shows the git Roga found, where the board has a made-up one. The moves play only while the window is in front. Built on November 30, 2026.

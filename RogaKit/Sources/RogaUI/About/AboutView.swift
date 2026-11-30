@@ -25,6 +25,12 @@ public struct AboutView: View {
     public static let windowID = "about"
     static let size = CGSize(width: 800, height: 540)
 
+    /// How tall the title bar is, which the window's top runs under.
+    static let titleBarHeight: CGFloat = {
+        let content = CGRect(origin: .zero, size: size)
+        return NSWindow.frameRect(forContentRect: content, styleMask: [.titled, .closable]).height - content.height
+    }()
+
     public init() {}
 
     public var body: some View {
@@ -39,6 +45,11 @@ public struct AboutView: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .background(AboutColors.paper)
         .ignoresSafeArea()
+        // SwiftUI makes the window as tall as this view plus the title bar,
+        // though the view runs under the title bar. Laid out as tall as the
+        // rest of the window, it fills the window, with nothing left over at
+        // the bottom.
+        .frame(height: Self.size.height - Self.titleBarHeight)
     }
 }
 
@@ -93,7 +104,10 @@ struct AboutStage: View {
             .offset(x: AboutScene.houseTarget.minX, y: AboutScene.houseTarget.minY)
             .accessibilityLabel("Turn the House Around")
 
-            Text("Little hut, little hut, turn your back to the forest and your front to me.")
+            // South Slavic parents warn children that Baba Roga comes at night
+            // for those who misbehave. This is that warning, turned to git,
+            // without naming her.
+            Text("Commit before dark,\nor I’ll come and take your changes.")
                 .font(.system(size: 11).italic())
                 .lineSpacing(2)
                 .foregroundStyle(AboutColors.caption)
@@ -487,7 +501,7 @@ enum AboutColors {
     static let middleHill = Color(nsColor: .srgb(0x943003))
     /// The near hill, which the house is drawn in too.
     static let nearHill = Color(nsColor: .srgb(0x5E1D04))
-    /// The tale's words, on the near hill.
+    /// The warning's words, on the near hill.
     static let caption = Color(nsColor: .srgb(0xF3D3B8))
 
     private static func color(light: Int, dark: Int) -> Color {
