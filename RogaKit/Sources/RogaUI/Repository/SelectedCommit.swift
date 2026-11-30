@@ -93,6 +93,24 @@ final class SelectedCommit {
     /// commit selects its first file, at the top of its message.
     private(set) var fileSteps = 0
 
+    /// The path of the file to select once a commit's files are listed, rather
+    /// than the first, as while a file's history shows. Setting it selects
+    /// that file among the files listed already, if they have it.
+    var preferredPath: String? {
+        didSet {
+            guard let preferredPath, preferredPath != oldValue, case .loaded(let groups) = files else { return }
+            if let (file, group) = Self.file(preferredPath, in: groups) { select(file, in: group) }
+        }
+    }
+
+    /// A file with a path among some groups of files, and the group it's in.
+    private static func file(_ path: String, in groups: [FileGroup]) -> (DiffFile, WorktreeChanges.Group?)? {
+        for group in groups {
+            if let file = group.files.first(where: { $0.path == path }) { return (file, group.group) }
+        }
+        return nil
+    }
+
     /// The load for what's selected, which selecting something else cancels.
     @ObservationIgnored private(set) var loading: Task<Void, Never>?
     /// What says the files are taking a while, which stops as soon as another
@@ -335,7 +353,9 @@ final class SelectedCommit {
             files = .loaded(groups)
             readSubmodules(in: groups)
             // A filter that leaves none of them leaves the diff panel its first.
-            if let row = rows(of: groups).firstFile, let file = row.file {
+            if let preferredPath, let (file, group) = Self.file(preferredPath, in: groups) {
+                select(file, in: group)
+            } else if let row = rows(of: groups).firstFile, let file = row.file {
                 select(file, in: row.group)
             } else if let first = groups.first(where: { !$0.files.isEmpty }) {
                 selectedFile.show(first.files[0], from: first.source)

@@ -56,6 +56,8 @@ struct CommitList: NSViewRepresentable {
             controller.source.menuEntries = { [unowned self] row, badge in
                 model.menuEntries(forRow: row, badge: badge) { [unowned self] in showWorktree($0, $1) }
             }
+            controller.source.pointAtRow = { row in model.pointAt(row: row) }
+            controller.source.cancel = { model.leaveFileScope() }
         }
 
         func show(_ version: Int, selecting rows: IndexSet) {

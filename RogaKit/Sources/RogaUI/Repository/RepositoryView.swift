@@ -63,6 +63,7 @@ struct RepositoryView: View {
             }
         case .ready:
             let showsChanges = model.selectedChanges.isSelected
+            let scope = model.fileScope
             PanelSplit(
                 lowerHeight: showsChanges ? $changesPanelHeight : $commitPanelHeight,
                 lowerSize: $lowerPanelSize,
@@ -70,21 +71,27 @@ struct RepositoryView: View {
             ) {
                 HistoryPanel(model: model, showWorktree: showWorktree)
             } lower: {
-                PanelColumns(leadingWidth: $commitPanelWidth) {
-                    if showsChanges {
-                        ChangesPanel(selection: model.selectedChanges, composer: model.composer, canStash: model.canStash, stash: model.stashChanges)
-                    } else {
-                        CommitPanel(model: model)
+                if let scope, scope.showing == .blame {
+                    BlamePanel(model: model, scope: scope, size: $lowerPanelSize)
+                } else {
+                    PanelColumns(leadingWidth: $commitPanelWidth) {
+                        if showsChanges {
+                            ChangesPanel(selection: model.selectedChanges, composer: model.composer, canStash: model.canStash, stash: model.stashChanges)
+                        } else {
+                            CommitPanel(model: model)
+                        }
+                    } trailing: {
+                        DiffPanel(
+                            selection: model.selectedFile,
+                            changes: showsChanges ? model.selectedChanges : nil,
+                            submoduleCommands: SubmoduleCommands(stage: model.stageSubmodule, update: model.updateSubmodule),
+                            size: $lowerPanelSize,
+                            blame: { [weak model] in model?.toggleBlame() }
+                        )
                     }
-                } trailing: {
-                    DiffPanel(
-                        selection: model.selectedFile,
-                        changes: showsChanges ? model.selectedChanges : nil,
-                        submoduleCommands: SubmoduleCommands(stage: model.stageSubmodule, update: model.updateSubmodule),
-                        size: $lowerPanelSize
-                    )
                 }
             }
+            .environment(\.fileMenu, { [weak model] file in model?.fileMenu(for: file) ?? [] })
         }
     }
 }
@@ -123,14 +130,19 @@ struct HistoryPanel: View {
 
     var body: some View {
         Group {
-            if let history = model.history, history.isComplete, history.rows.isEmpty, !model.hasWorkingTreeRow {
+            if let history = model.history, history.isComplete, history.rows.isEmpty, !model.hasWorkingTreeRow, model.fileScope == nil {
                 ContentUnavailableView {
                     Label("No Commits Yet", icon: .clock)
                 } description: {
                     Text("Commits appear here once there are some.")
                 }
             } else {
-                CommitList(model: model, version: model.historyVersion, selectedRows: model.selectedRows, showWorktree: showWorktree)
+                VStack(spacing: 0) {
+                    if let scope = model.fileScope {
+                        FileScopeBar(scope: scope, leave: model.leaveFileScope)
+                    }
+                    CommitList(model: model, version: model.historyVersion, selectedRows: model.selectedRows, showWorktree: showWorktree)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

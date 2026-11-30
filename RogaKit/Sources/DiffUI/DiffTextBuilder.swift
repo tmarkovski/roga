@@ -142,6 +142,9 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
     /// Whether this shows a file's conflicts rather than a patch.
     public var hasConflicts: Bool { conflicts != nil }
 
+    /// How many rows the text has.
+    public var rowCount: Int { lines.count }
+
     /// The band of the hunk that a row belongs to, or nil for a row past the end.
     func hunkBand(atRow row: Int) -> HunkBand? {
         bandIndex(atRow: row).map { hunkBands[$0] }

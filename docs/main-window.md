@@ -84,7 +84,8 @@ Nothing here adds a question to pull or push, and checkout only asks before it w
 - What Control-Tab does now that there are no tabs, such as going back to the worktree shown before.
 - Whether a worktree with uncommitted changes opens with their row selected.
 - Whether untracked files show how many lines they have, which takes reading each one.
-- Where file history appears, now that branch review and stashes are in the panels under history (decision 56).
+- Whether blame has options, such as ignoring whitespace, following lines moved from other files, and skipping the commits listed in `.git-blame-ignore-revs`, and whether a run's popover can show the history of its lines with `git log -L`.
+- Whether a folder has a history too, as the roadmap has it.
 - Whether a remote's branch can be reviewed too, and whether the refs panel's arrow keys go to stashes and submodules now that clicking one shows it.
 - Whether a submodule that isn't checked out gets a button that checks it out, which `git submodule update --init` would do, and which downloads it.
 - How wide the commit panel is by default, and whether it can be hidden.

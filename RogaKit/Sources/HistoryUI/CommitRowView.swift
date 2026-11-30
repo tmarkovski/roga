@@ -175,6 +175,18 @@ final class CommitCellView: NSView {
                 yRadius: CommitRowView.selectionRadius
             ).fill()
         }
+        if content.isLit {
+            // As a branch's tab is lit when the pointer is over the branch
+            // (decision 119): its color at 14%, inside a ring of it.
+            let color = GitColors.lanes[(content.lanes?.color ?? 0) % GitColors.lanes.count]
+            let frame = CommitRowView.selectionFrame(inRow: bounds).insetBy(dx: 0.75, dy: 0.75)
+            let path = NSBezierPath(roundedRect: frame, xRadius: CommitRowView.selectionRadius - 0.75, yRadius: CommitRowView.selectionRadius - 0.75)
+            color.withAlphaComponent(0.14).setFill()
+            path.fill()
+            color.setStroke()
+            path.lineWidth = 1.5
+            path.stroke()
+        }
         let layout = CommitRowLayout(content: content, size: bounds.size)
         if let lanes = content.lanes {
             LaneRenderer.draw(

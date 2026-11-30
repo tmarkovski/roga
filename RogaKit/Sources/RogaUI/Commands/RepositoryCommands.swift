@@ -71,6 +71,11 @@ public struct RepositoryCommands: Commands {
     /// Open in Terminal is GitHub Desktop's.
     static let newWorktreeShortcut = KeyboardShortcut("b", modifiers: [.shift, .option, .command])
     static let showInFinderShortcut = KeyboardShortcut("r", modifiers: [.option, .command])
+    /// The selected file's history, in place of all of history.
+    static let fileHistoryShortcut = KeyboardShortcut("h", modifiers: [.shift, .command])
+    /// Who last changed each line of the selected file. Option-Command-H would
+    /// be closer, but the Mac hides other apps with it.
+    static let blameShortcut = KeyboardShortcut("b", modifiers: [.option, .command])
     static let openInTerminalShortcut = KeyboardShortcut("`", modifiers: .control)
 
     /// Command-1 to Command-9 show the repository's first nine worktrees, in
@@ -288,6 +293,21 @@ public struct RepositoryCommands: Commands {
                     Text(layout.title).tag(layout)
                 }
             }
+            Divider()
+            Button("Show History of File") {
+                repository?.showHistoryOfSelectedFile()
+            }
+            .keyboardShortcut(Self.fileHistoryShortcut)
+            .disabled(repository?.fileWithHistory == nil)
+            Button(repository?.fileScope?.showing == .blame ? "Show Diff" : "Blame") {
+                repository?.toggleBlame()
+            }
+            .keyboardShortcut(Self.blameShortcut)
+            .disabled(repository?.fileWithHistory == nil && repository?.fileScope == nil)
+            Button("Show All History") {
+                repository?.leaveFileScope()
+            }
+            .disabled(repository?.fileScope == nil)
             Divider()
         }
         CommandMenu("Changes") {

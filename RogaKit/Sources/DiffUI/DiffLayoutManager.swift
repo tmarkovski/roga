@@ -11,6 +11,9 @@ nonisolated final class DiffLayoutManager: NSLayoutManager, @unchecked Sendable 
     var matches: [NSRange] = []
     /// Which of the matches the search is at.
     var currentMatch: Int?
+    /// A fill over a row's own background, such as for the lines of a block
+    /// in a blame that the pointer is over.
+    var rowFill: ((Int) -> NSColor?)?
 
     override func drawBackground(forGlyphRange glyphs: NSRange, at origin: NSPoint) {
         var bands: [HunkBand] = []
@@ -20,11 +23,17 @@ nonisolated final class DiffLayoutManager: NSLayoutManager, @unchecked Sendable 
                 if document.lines[row].kind == .hunkHeader, let band = document.hunkBand(atRow: row), bands.last != band {
                     bands.append(band)
                 }
-                guard let color = document.background(ofRow: row) else { return }
                 // A fragment is as wide as the text container, which is much
                 // wider than the view, and drawing stops at the view's edge.
-                context.setFillColor(color.cgColor)
-                context.fill(CGRect(x: 0, y: rect.minY + origin.y, width: rect.maxX + origin.x, height: rect.height))
+                let fill = CGRect(x: 0, y: rect.minY + origin.y, width: rect.maxX + origin.x, height: rect.height)
+                if let color = document.background(ofRow: row) {
+                    context.setFillColor(color.cgColor)
+                    context.fill(fill)
+                }
+                if let color = self.rowFill?(row) {
+                    context.setFillColor(color.cgColor)
+                    context.fill(fill)
+                }
             }
             drawChangedWords(of: document, forGlyphRange: glyphs, at: origin, in: context)
             enumerateRects(of: matches, forGlyphRange: glyphs, at: origin) { index, rect in
