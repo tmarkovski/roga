@@ -213,7 +213,7 @@ enum SidebarItem: Identifiable {
     }
 }
 
-/// Works out the rows that the sidebar's list shows (docs/main-window.md).
+/// Works out the rows that the sidebar's list shows (docs/main-window/sidebar.md).
 struct SidebarLayout {
     let groups: RepositoryGroups
     let arrangement: SidebarArrangement

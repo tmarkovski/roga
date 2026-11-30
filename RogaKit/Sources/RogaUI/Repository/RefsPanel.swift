@@ -5,7 +5,7 @@ import MenuUI
 import SwiftUI
 
 /// The panel on the right of the window, which lists the repository's branches,
-/// remotes, tags and stashes, and the worktree's submodules (docs/main-window.md).
+/// remotes, tags and stashes, and the worktree's submodules (docs/main-window/refs-panel.md).
 /// Clicking a ref selects its commit in history, and double-clicking a branch
 /// checks it out, as double-clicking its badge there does. Command-click and
 /// Shift-click pick several local branches, which their menu deletes together,
