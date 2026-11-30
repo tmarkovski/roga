@@ -26,14 +26,22 @@ struct AgentDetailPage: View {
         _program = AppStorage(AgentPreferences.programKey(kind))
     }
 
+    /// Each setting leads a group of its own, with no heading over them, and
+    /// the test comes after (decision 129).
     var body: some View {
-        SettingsSection("Configuration") {
-            programRow
-            SettingsRow(title: "Model", help: nil) {
-                AgentModelControl(kind: kind)
+        VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
+            SettingsLeadGroup {
+                programRow
             }
-            SettingsRow(title: "Reasoning effort", help: nil) {
-                AgentEffortControl(kind: kind)
+            SettingsLeadGroup {
+                SettingsRow(title: "Model", help: "Used whenever Roga runs \(kind.name). Also in the Generate popover.") {
+                    AgentModelControl(kind: kind)
+                }
+            }
+            SettingsLeadGroup {
+                SettingsRow(title: "Reasoning effort", help: "How much the model reasons before it answers. Also in the Generate popover.") {
+                    AgentEffortControl(kind: kind)
+                }
             }
             AgentTestRow(test: test, name: kind.name, agent: agents.commitMessageAgent(kind), style: instructions)
         }
@@ -157,19 +165,27 @@ struct CustomAgentPage: View {
     @State private var test = AgentTestRun()
     @State private var isDeleting = false
 
+    /// Each setting leads a group of its own, as on Claude Code's and Codex's
+    /// pages, then the test and Delete Agent… (decision 129).
     var body: some View {
-        SettingsSection("Configuration") {
-            SettingsRow(title: "Name", help: nil) {
-                SettingsTextField(text: field(\.name), width: 220)
+        VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
+            SettingsLeadGroup {
+                SettingsRow(title: "Name", help: CustomAgentWords.nameHelp) {
+                    SettingsTextField(text: field(\.name), width: 220)
+                }
             }
-            SettingsRow(title: "Command", help: CustomAgentWords.commandHelp) {
-                SettingsTextField(text: field(\.command), placeholder: CustomAgentWords.commandPlaceholder, width: 260, isMonospaced: true)
+            SettingsLeadGroup {
+                SettingsRow(title: "Command", help: CustomAgentWords.commandHelp) {
+                    SettingsTextField(text: field(\.command), placeholder: CustomAgentWords.commandPlaceholder, width: 260, isMonospaced: true)
+                }
             }
-            AgentTestRow(test: test, name: custom.shownName, agent: custom.agent, style: instructions)
-            Button("Delete Agent…") {
-                isDeleting = true
+            VStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
+                AgentTestRow(test: test, name: custom.shownName, agent: custom.agent, style: instructions)
+                Button("Delete Agent…") {
+                    isDeleting = true
+                }
+                .buttonStyle(.settings(.destructive))
             }
-            .buttonStyle(.settings(.destructive))
         }
         .onDisappear { test.stop() }
         .dialog {
@@ -272,6 +288,8 @@ enum CustomAgentWords {
     static let commandPlaceholder = "ollama run qwen2.5-coder:7b"
 
     static let commandHelp = "Reads the prompt from standard input and prints the response."
+
+    static let nameHelp = "Shown wherever Roga lists agents."
 
     static let addMessage = "A command that reads a prompt from standard input and prints a response, such as a local model. Custom agents don't show status in the sidebar."
 

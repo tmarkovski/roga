@@ -96,7 +96,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [86](0086-gray-the-words-of-the-uncommitted-row.md) | Gray the words of the uncommitted row | Accepted |
 | [87](0087-sort-refs-from-the-panels-menu.md) | Sort refs from the panel's menu | Accepted |
 | [88](0088-messages-dont-narrate-what-roga-did.md) | Messages don't narrate what Roga did | Accepted |
-| [89](0089-one-switch-for-agents.md) | One switch for agents, a default agent, and custom agents | Partly superseded by [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) |
+| [89](0089-one-switch-for-agents.md) | One switch for agents, a default agent, and custom agents | Partly superseded by [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md), and its rule that help says only what a name doesn't replaced by [129](0129-separate-settings-with-space-and-let-a-setting-lead-its-group.md) |
 | [90](0090-fold-advanced-into-git.md) | Fold Advanced into Git | Partly superseded by [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) |
 | [91](0091-one-agent-popover-for-every-agent-button.md) | One agent popover for every agent's button | Its popover used for programs' copies too, in place of setup's menus, by [101](0101-choose-a-programs-copy-in-a-popover-like-the-agents.md) |
 | [92](0092-say-when-git-cant-list-a-worktrees-uncommitted-files.md) | Say when git can't list a worktree's uncommitted files | Accepted |
@@ -117,7 +117,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [107](0107-trust-your-own-ssh-key-from-the-signature-line.md) | Trust your own SSH key from the Signature line | Accepted |
 | [108](0108-make-a-signing-key-and-say-which-signing-programs-are-here.md) | Make a signing key, and say which signing programs are here | Accepted |
 | [109](0109-keep-the-signature-line-in-place-and-let-checking-be-turned-off.md) | Keep the Signature line in place, and let checking be turned off | Partly superseded by [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) |
-| [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) | Line up Settings' rows on their middle, and give Git fewer sections | Its lines between rows and under headings, and the room around them, replaced by space by [129](0129-separate-settings-rows-and-sections-with-space-rather-than-lines.md) |
+| [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) | Line up Settings' rows on their middle, and give Git fewer sections | Its lines between rows and under headings, and the room around them, replaced by space, and most headings removed, by [129](0129-separate-settings-with-space-and-let-a-setting-lead-its-group.md) |
 | [111](0111-open-popovers-on-the-press-as-menus-do.md) | Open popovers on the press, as menus do | Accepted |
 | [112](0112-let-the-house-be-turned-off-in-settings.md) | Let the house be turned off in Settings | Its words moved after the branch, with the counts beside Fetch, by [124](0124-put-pull-and-push-beside-fetch.md) |
 | [113](0113-clone-from-a-url-in-add-repositories.md) | Clone from a URL in Add Repositories | Accepted |
@@ -136,4 +136,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [126](0126-give-the-branch-rows-buttons-a-headers-size.md) | Give the branch row's buttons a header's size | Accepted |
 | [127](0127-move-the-house-of-a-push-or-a-pull-in-and-out-with-its-words.md) | Move the house of a push or a pull in and out with its words | Accepted |
 | [128](0128-select-a-sidebar-row-on-the-press-as-a-list-does.md) | Select a sidebar row on the press, as a list does | Accepted |
-| [129](0129-separate-settings-rows-and-sections-with-space-rather-than-lines.md) | Separate Settings' rows and sections with space rather than lines | Accepted |
+| [129](0129-separate-settings-with-space-and-let-a-setting-lead-its-group.md) | Separate Settings with space, and let a setting lead its group | Accepted |

@@ -113,7 +113,7 @@ spacing:
   card: "14px"
   popover: "16px"
   dialog: "18px"
-  section: "28px"
+  section: "40px"
 components:
   button-run:
     backgroundColor: "{colors.ember-orange}"
@@ -298,7 +298,7 @@ These come from the color theme chosen in Settings › Appearance (decision 71).
 - **Ink** (`ink`, `ink-dark`, `on-ink-dark`): The strongest mark that isn't a color. It fills the main button in a dialog or Settings, outlines a picked card, and thickens a divider to two points while it's being dragged.
 - **Hover and selection fills** (`row-hover`, `row-selection`, `button-hover`, `button-pressed` and their dark tokens): Black in light mode and white in dark mode at low opacity, so they darken or lighten whatever is behind them. A row under the pointer takes 7.5%, a selected row 11%, a button under the pointer 10% in light and 15% in dark, and a pressed button 13% and 20%.
 - **History Selection** (`history-selection`, `history-selection-dark`): The opaque gray block behind selected commits. Neighboring selected rows merge into one block.
-- **Dialog grays** (`dialog-surface-dark`, `dialog-card`, `dialog-secondary`): A dialog's surface, the gray cards inside it, and the secondary button. Settings uses the same family, with a slightly darker sidebar, and space rather than lines between its rows and sections.
+- **Dialog grays** (`dialog-surface-dark`, `dialog-card`, `dialog-secondary`): A dialog's surface, the gray cards inside it, and the secondary button. Settings uses the same family, with a slightly darker sidebar, and space rather than lines between its settings.
 - **Note Gray** (`note-gray`, `note-gray-dark`): Help text under a setting and small words on a card, darker than the system's secondary label, which is too faint there. Elsewhere, secondary text uses the system's secondary label color.
 - **System Orange:** the system's orange marks counts of uncommitted files and tags. It is the system color rather than Ember Orange, and it doesn't mean a click runs anything.
 
@@ -323,12 +323,12 @@ Sizes are explicit points on the Mac scale, not text styles. The iPhone guidance
 ### Hierarchy
 
 - **Headline** (semibold, 15): A dialog's title and the Add Repositories heading.
-- **Title** (semibold, 13): Popover titles and Settings section headings. The sidebar's list header and a Settings page's title are a step larger at 14 semibold.
+- **Title** (semibold, 13): Popover titles, Settings headings, and the name of a setting that leads its group in Settings. The sidebar's list header and a Settings page's title are a step larger at 14 semibold.
 - **Emphasis** (medium, 13): Panel titles, dialog buttons, segments and the repository's name in the title row.
 - **Body** (regular, 13): The base size for rows, tabs, commit subjects, menus, the branch name and dialog text.
 - **Secondary** (regular, 12): Secondary text, labels on outlined buttons and hunk buttons, and menu details.
 - **Button** (medium, 12): The Commit and Generate buttons, contextual actions and small Settings buttons.
-- **Note** (regular, 12.5, with 3 points of extra line spacing): Descriptions in dialogs. Help under a setting or a Settings heading is 13, as large as the setting's name, with 4 points of extra line spacing, so its lines are 19.5 points apart, and gray sets it apart rather than size.
+- **Note** (regular, 12.5, with 3 points of extra line spacing): Descriptions in dialogs. Help under a setting or a Settings heading is 13, as large as the setting's name, with 4 points of extra line spacing, so its lines are 19.5 points apart, and gray sets it apart rather than size. Every setting on a row has help.
 - **Caption** (regular, 11): The second line under the branch in the branch bar, and the agent's line of words.
 - **Badge** (medium, 11): Text on history badges. The current branch's badge is bold, and marks are regular.
 - **Mono ID** (SF Mono regular, 11.5): Short commit IDs in history, in the tertiary label color, and hashes on dialog cards.
@@ -348,7 +348,7 @@ A 44-point title row runs along the top of the middle and right columns, holding
 
 Rows are dense and fixed in height. A history row is 28 points, a sidebar row 32 points, or 52 when it has a second line, a file row 24, a refs row 28, or 40 with a subtitle, and a menu command 28. A Settings row is as tall as its words or its control, whichever is taller.
 
-Spacing comes from a small set of steps: 2, 4, 6, 8, 10, 12, 14 and 16 points, with 8 the most common gap between items in a row and 0 between stacked sections that a line separates. Cards use 10 points above and below and 14 at the sides. Popovers are 280 to 400 points wide with a 16-point inset. Dialogs are 520 points wide, with 16 points above, 18 at the sides and 14 below. Settings is a sheet of 880 by 613 points that separates things with space and no lines (decision 129): 28 points between sections, 12 between a heading and its first row, 16 between rows, and 4 between a row's name and its help. Its sidebar puts 16 more points between groups of pages, and the line under the page's title shows only while the page is scrolled.
+Spacing comes from a small set of steps: 2, 4, 6, 8, 10, 12, 14 and 16 points, with 8 the most common gap between items in a row and 0 between stacked sections that a line separates. Cards use 10 points above and below and 14 at the sides. Popovers are 280 to 400 points wide with a 16-point inset. Dialogs are 520 points wide, with 16 points above, 18 at the sides and 14 below. Settings is a sheet of 880 by 613 points that separates things with space and no lines (decision 129). A setting that stands on its own leads a group with a semibold name, and the settings that go with it come under it with regular names. Groups are 40 points apart, the settings in a group and a heading and its first row 24, and help sits 4 points under a regular name and 6 under a semibold one. Its sidebar puts 16 more points between groups of pages, and the line under the page's title shows only while the page is scrolled.
 
 There are no breakpoints. The window resizes its columns and panels, the sidebar hides with the standard button and shortcut, and anything that doesn't fit fades at its edge rather than wrapping.
 
@@ -366,7 +366,7 @@ Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and th
 
 ### Named Rules
 
-**The Hairline Rule.** Two things in the window are separated by a one-point line or a step of gray, never by a shadow. Settings, which has room to spare, separates its rows and sections with space alone.
+**The Hairline Rule.** Two things in the window are separated by a one-point line or a step of gray, never by a shadow. Settings, which has room to spare, separates its settings with space alone.
 
 **The Glow Is Not a Shadow Rule.** The soft glow around the front of an agent's light exists only while the light moves. It isn't used to lift anything.
 

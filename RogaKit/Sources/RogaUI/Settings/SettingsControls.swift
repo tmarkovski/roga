@@ -68,19 +68,23 @@ extension VerticalAlignment {
     static let settingsRowMiddle = VerticalAlignment(SettingsRowMiddle.self)
 }
 
-/// The spacing and the help's type on Settings' pages, which separate rows
-/// and sections with space rather than lines, measured from the settings of
-/// GitHub's Copilot app (decision 129).
+/// The spacing and the help's type on Settings' pages, measured from the
+/// settings of GitHub's Copilot app (decision 129). Space rather than lines
+/// separates things: a lot of it between groups, and less between the
+/// settings in one.
 enum SettingsMetrics {
-    /// Between one section and the heading of the next.
-    static let sectionSpacing: CGFloat = 28
-    /// Between a heading, or the gray words under it, and its first row.
-    static let headingSpacing: CGFloat = 12
-    /// Between one row and the next.
-    static let rowSpacing: CGFloat = 16
-    /// Between a row's name and its help, and between a heading and the gray
-    /// words under it, which puts the two lines as far apart as the help's.
+    /// Between one group and the next: a setting on its own, a setting with
+    /// the ones under it, or a heading with its rows.
+    static let groupSpacing: CGFloat = 40
+    /// Between the settings in a group, and between a heading, or the gray
+    /// words under it, and its first row.
+    static let rowSpacing: CGFloat = 24
+    /// Between a regular name and its help, which puts the two lines as far
+    /// apart as the help's.
     static let helpSpacing: CGFloat = 4
+    /// Between a semibold name, a group's first setting's or a heading's,
+    /// and the gray words under it.
+    static let leadHelpSpacing: CGFloat = 6
     /// The help's size, which is the row's name's, with gray rather than a
     /// smaller size setting it apart.
     static let helpSize: CGFloat = 13
@@ -90,6 +94,41 @@ enum SettingsMetrics {
     /// as Rescan, is taller and hangs over the space around it, so that every
     /// heading is as far from its rows.
     static let headingHeight: CGFloat = 16
+}
+
+extension EnvironmentValues {
+    /// Whether a row is the first setting of its group, whose name is
+    /// semibold, as a heading's is (decision 129).
+    @Entry var leadsSettingsGroup = false
+}
+
+/// A setting on its own, or a setting with the ones that go with it under
+/// it, such as Sign commits with its format and key: the first one's name is
+/// semibold and stands for the group, and the rest are regular, closer
+/// together than one group is to the next (decision 129).
+struct SettingsLeadGroup<Lead: View, Rest: View>: View {
+    /// The first setting, and anything that goes with it, such as Colors'
+    /// preview.
+    @ViewBuilder var lead: Lead
+    /// The settings under it.
+    @ViewBuilder var rest: Rest
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
+            lead
+                .environment(\.leadsSettingsGroup, true)
+            rest
+                .environment(\.leadsSettingsGroup, false)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension SettingsLeadGroup where Rest == EmptyView {
+    /// A setting on its own.
+    init(@ViewBuilder lead: () -> Lead) {
+        self.init(lead: lead, rest: { EmptyView() })
+    }
 }
 
 extension View {
@@ -103,8 +142,37 @@ extension View {
     }
 }
 
-/// A group of settings under a heading, with space rather than lines between
-/// its rows, and no card around them (decision 129).
+/// Settings that each lead a group of their own, with the settings they're
+/// the `parent` of under them, 40 points from one group to the next
+/// (decision 129).
+struct SettingsLeadGroups<Row: View>: View {
+    let items: [SettingsItem]
+    @ViewBuilder var row: (SettingsItem) -> Row
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
+            ForEach(leads, id: \.self) { lead in
+                SettingsLeadGroup {
+                    row(lead)
+                } rest: {
+                    ForEach(items.filter { $0.parent == lead }, id: \.self) { row($0) }
+                }
+            }
+        }
+    }
+
+    /// The settings that lead a group: those without a parent, and those
+    /// whose parent isn't among them.
+    private var leads: [SettingsItem] {
+        items.filter { item in item.parent.map { !items.contains($0) } ?? true }
+    }
+}
+
+/// A group of settings under a heading, which stands for them as a group's
+/// first setting does elsewhere, with regular rows under it and no card or
+/// lines (decision 129). It's for a group whose heading says something its
+/// rows need, such as Identity's description, or carries a command, such as
+/// Rescan, and for what search found.
 struct SettingsSection<Aside: View, Content: View>: View {
     let title: String
     /// Gray words under the heading that say what the whole group is about.
@@ -126,18 +194,19 @@ struct SettingsSection<Aside: View, Content: View>: View {
             if let description {
                 Text(description)
                     .settingsHelpStyle()
-                    .padding(.top, SettingsMetrics.helpSpacing)
+                    .padding(.top, SettingsMetrics.leadHelpSpacing)
             }
             SettingsRows {
                 content
             }
-            .padding(.top, SettingsMetrics.headingSpacing)
+            .padding(.top, SettingsMetrics.rowSpacing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Rows with space between each rather than a line.
+/// Rows with space between each rather than a line, each with a regular
+/// name.
 struct SettingsRows<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -145,17 +214,13 @@ struct SettingsRows<Content: View>: View {
         VStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
             content
         }
-    }
-}
-
-extension SettingsSection where Aside == EmptyView {
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.init(title: title, aside: { EmptyView() }, content: content)
+        .environment(\.leadsSettingsGroup, false)
     }
 }
 
 /// One setting: its name and gray help on the left, and its control on the
-/// right, the two lined up on their middles. Help that's more than words,
+/// right, the two lined up on their middles. The name is semibold when the
+/// setting leads its group (decision 129). Help that's more than words,
 /// such as a program's path in the code font, goes in `detail`, and `help`
 /// then says all of it in words. VoiceOver
 /// reads the name and the detail as one element, with `help` as its value,
@@ -169,6 +234,7 @@ struct SettingsRow<Detail: View, Control: View>: View {
     let detail: Detail?
     var namesControl = true
     @ViewBuilder var control: Control
+    @Environment(\.leadsSettingsGroup) private var isLead
 
     init(title: String, help: String?, namesControl: Bool = true, @ViewBuilder detail: () -> Detail, @ViewBuilder control: () -> Control) {
         self.title = title
@@ -210,8 +276,9 @@ struct SettingsRow<Detail: View, Control: View>: View {
 
     /// The name, and the help or the detail under it.
     private var words: some View {
-        VStack(alignment: .leading, spacing: SettingsMetrics.helpSpacing) {
+        VStack(alignment: .leading, spacing: isLead ? SettingsMetrics.leadHelpSpacing : SettingsMetrics.helpSpacing) {
             Text(title)
+                .fontWeight(isLead ? .semibold : nil)
             if let detail {
                 detail
                     .settingsHelpStyle()
@@ -244,12 +311,14 @@ struct SettingsLinkRow<Value: View>: View {
     var spokenValue = ""
     let action: () -> Void
     @ViewBuilder var value: Value
+    @Environment(\.leadsSettingsGroup) private var isLead
 
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: SettingsMetrics.helpSpacing) {
+                VStack(alignment: .leading, spacing: isLead ? SettingsMetrics.leadHelpSpacing : SettingsMetrics.helpSpacing) {
                     Text(title)
+                        .fontWeight(isLead ? .semibold : nil)
                     if let help, !help.isEmpty {
                         Text(help)
                             .settingsHelpStyle()

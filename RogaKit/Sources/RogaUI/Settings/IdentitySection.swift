@@ -55,25 +55,8 @@ struct IdentitySection: View {
     private var isSigning: Bool { group == .signing }
 
     var body: some View {
-        SettingsSection(
-            title: group.title,
-            description: namesPage ? nil : group.styledDescription
-        ) {
-            if namesPage {
-                Text(SettingsPage.git.title)
-                    .foregroundStyle(SettingsColors.note)
-            }
-        } content: {
-            ForEach(shownItems, id: \.self) { row($0) }
-            if let failure {
-                Text(failure)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(SettingsColors.danger)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .onAppear { load(keeping: nil) }
+        section
+            .onAppear { load(keeping: nil) }
         .onChange(of: list.defaultIdentity) { load(keeping: focus) }
         // The keys are listed only while the Key row shows, once for each
         // format (decision 106).
@@ -91,6 +74,42 @@ struct IdentitySection: View {
         // Leaving a field saves it, as Return does.
         .onChange(of: focus) { left, _ in
             if let left { save(left) }
+        }
+    }
+
+    /// Identity under its heading. Signing has none on its page: Sign
+    /// commits leads its format and key, and checking signatures is a group
+    /// of its own (decision 129). Search shows each under its heading.
+    @ViewBuilder private var section: some View {
+        if group.showsHeading || namesPage {
+            SettingsSection(
+                title: group.title,
+                description: namesPage ? nil : group.styledDescription
+            ) {
+                if namesPage {
+                    Text(SettingsPage.git.title)
+                        .foregroundStyle(SettingsColors.note)
+                }
+            } content: {
+                ForEach(shownItems, id: \.self) { row($0) }
+                failureText
+            }
+        } else {
+            VStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
+                SettingsLeadGroups(items: shownItems) { row($0) }
+                failureText
+            }
+        }
+    }
+
+    /// What git said when a change failed.
+    @ViewBuilder private var failureText: some View {
+        if let failure {
+            Text(failure)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(SettingsColors.danger)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -293,7 +312,7 @@ struct RepositoryOverridesPage: View {
                     }
                 }
             }
-            .padding(.top, SettingsMetrics.headingSpacing)
+            .padding(.top, SettingsMetrics.rowSpacing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

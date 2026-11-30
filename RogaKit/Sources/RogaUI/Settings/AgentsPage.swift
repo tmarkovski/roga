@@ -16,10 +16,13 @@ struct AgentsPage: View {
     @Environment(AgentProvider.self) private var agents
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-            // With agents off it's the page's only row, with no heading over
-            // it, and nothing else about agents shows.
-            UsesAgentsRow()
+        VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
+            // With agents off it's the page's only row, and nothing else
+            // about agents shows. It leads a group of its own, with no
+            // heading over it.
+            SettingsLeadGroup {
+                UsesAgentsRow()
+            }
             if agents.usesAgents {
                 AgentListSection(show: show)
                 CommitSection()
@@ -114,7 +117,7 @@ struct AgentListSection: View {
                     }
                 }
                 if items.contains(.defaultAgent) {
-                    SettingsRow(title: SettingsItem.defaultAgent.title, help: nil) {
+                    SettingsRow(title: SettingsItem.defaultAgent.title, help: SettingsItem.defaultAgent.help) {
                         SettingsSelect(
                             selection: Binding { agents.defaultAgent } set: { if let id = $0 { agents.setDefaultAgent(id) } },
                             options: AgentSummaries.defaultOptions(agents),
@@ -233,7 +236,7 @@ struct AgentStatusSection: View {
     @State private var places = HeardPlaces()
 
     var body: some View {
-        SettingsSection(title: SettingsGroup.agentStatus.title) {
+        SettingsSection(title: SettingsGroup.agentStatus.title, description: namesPage ? nil : SettingsGroup.agentStatus.styledDescription) {
             if namesPage {
                 Text(SettingsPage.agents.title)
                     .foregroundStyle(SettingsColors.note)

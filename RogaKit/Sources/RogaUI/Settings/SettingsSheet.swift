@@ -104,8 +104,23 @@ enum SettingsGroup: CaseIterable {
             "Used by all repositories unless overridden. Saved in ~/.gitconfig."
         case .agents:
             "Generate, Resolve and Fix use the default agent with tools turned off. Their input is sent to the agent's provider."
+        case .generate:
+            "How Generate writes a commit message with the default agent."
+        case .agentStatus:
+            "Claude Code and Codex tell Roga what they're doing through hooks, for the marks in the sidebar."
         default:
             nil
+        }
+    }
+
+    /// Whether its page shows its heading, which it does when the heading
+    /// says something its rows need or carries a command. Elsewhere each
+    /// setting leads a group of its own, with the settings that go with it
+    /// under it, and search shows every group's heading (decision 129).
+    var showsHeading: Bool {
+        switch self {
+        case .installation, .identity, .agents, .generate, .agentStatus: true
+        case .openIn, .updates, .interface, .motion, .lists, .signing, .background: false
         }
     }
 
@@ -228,11 +243,27 @@ enum SettingsItem: CaseIterable {
         }
     }
 
-    /// The gray words under the name, which only a setting whose name
-    /// doesn't say it all has: a side effect, what's sent somewhere, or a
-    /// requirement that isn't plain (decision 89).
+    /// The gray words under the name, which every setting on a row has
+    /// (decision 129). Git's identity and signing say their key and where it
+    /// comes from instead, and blocks such as the agents' list have none.
     var help: String {
         switch self {
+        case .terminal:
+            "Default app for Open in Terminal."
+        case .theme:
+            "Use the Mac's appearance, or always light or dark."
+        case .codeFont:
+            "Used for diffs and conflict resolution."
+        case .fileLayout:
+            "How the commit and changes panels list files. Also in the View menu."
+        case .refsSort:
+            "How the refs panel orders branches. Also in its sort menu and the View menu."
+        case .foldsDescriptions:
+            "Show only a commit's subject until you click to expand its description."
+        case .defaultAgent:
+            "Generate, Resolve and Fix run this agent."
+        case .instructions:
+            "How the agent should write the message, sent with every request."
         case .checksForUpdates:
             "Check roga.sh daily and show available updates in the sidebar."
         case .downloadsUpdates:
@@ -255,10 +286,21 @@ enum SettingsItem: CaseIterable {
             "Use a coding agent to generate commit messages, resolve conflicts and fix Git errors. Agent status appears in the sidebar."
         case .keepsCommitGraphCurrent:
             "Runs git commit-graph write in the background, without changing Git configuration."
-        case .terminal, .theme, .codeFont, .fileLayout, .refsSort, .foldsDescriptions, .gitProgram,
-             .instructions, .agentList, .defaultAgent, .hooks, .marksLegend, .identityName, .identityEmail, .signsCommits,
+        case .gitProgram, .agentList, .hooks, .marksLegend, .identityName, .identityEmail, .signsCommits,
              .signingFormat, .signingKey:
             ""
+        }
+    }
+
+    /// The setting it goes with, under which its page shows it with a
+    /// regular name, or nil for one that leads a group of its own
+    /// (decision 129). Only settings outside a heading's section have one.
+    var parent: SettingsItem? {
+        switch self {
+        case .downloadsUpdates: .checksForUpdates
+        case .codeFont: .colors
+        case .signingFormat, .signingKey: .signsCommits
+        default: nil
         }
     }
 
@@ -505,7 +547,7 @@ struct SettingsSheet: View {
             case .subpage(.repositoryOverrides):
                 RepositoryOverridesPage()
             case .page(let page):
-                VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
                     ForEach(SettingsGroup.shown(usesAgents: agents.usesAgents).filter { $0.page == page }, id: \.self) { group in
                         section(group, items: group.items, namesPage: false)
                     }
@@ -518,7 +560,7 @@ struct SettingsSheet: View {
                     .foregroundStyle(SettingsColors.note)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
                     ForEach(found, id: \.group) { group, items in
                         section(group, items: items, namesPage: true)
                     }
@@ -545,33 +587,60 @@ struct SettingsSheet: View {
         case .agentStatus:
             AgentStatusSection(items: items, namesPage: namesPage)
         case .interface, .motion, .lists, .background:
-            SettingsSection(title: group.title) {
-                if namesPage {
+            if namesPage {
+                SettingsSection(title: group.title) {
                     Text(group.page.title)
                         .foregroundStyle(SettingsColors.note)
+                } content: {
+                    foundRows(group, items: items)
                 }
-            } content: {
-                if items.contains(.animationSpeed) {
-                    HouseAnimations()
-                }
-                if group == .interface {
-                    // The preview goes between the rows it shows: Theme and
-                    // Colors above it, and the code font below (decision 73),
-                    // as far from each as one row is from the next. Animate
-                    // the house comes after, and a search that finds only it
-                    // leaves the preview out (decision 112).
-                    let above = items.filter { $0 == .theme || $0 == .colors }
-                    let showsCodeFont = items.contains(.codeFont)
-                    ForEach(above, id: \.self) { row($0) }
-                    if !above.isEmpty || showsCodeFont {
-                        ThemePreview()
-                    }
-                    if showsCodeFont { codeFontRow }
-                    ForEach(items.filter { $0 == .animatesHouse }, id: \.self) { row($0) }
-                } else {
-                    ForEach(items, id: \.self) { row($0) }
-                }
+            } else {
+                // On its page, each setting leads a group of its own, and the
+                // code font goes under Colors, after the preview of both.
+                SettingsLeadGroups(items: items) { setting($0) }
             }
+        }
+    }
+
+    /// What search found in a group with no heading on its page, under the
+    /// group's heading.
+    @ViewBuilder private func foundRows(_ group: SettingsGroup, items: [SettingsItem]) -> some View {
+        if items.contains(.animationSpeed) {
+            HouseAnimations()
+        }
+        if group == .interface {
+            // The preview goes between the rows it shows: Theme and Colors
+            // above it, and the code font below (decision 73). Animate the
+            // house comes after, and a search that finds only it leaves the
+            // preview out (decision 112).
+            let above = items.filter { $0 == .theme || $0 == .colors }
+            let showsCodeFont = items.contains(.codeFont)
+            ForEach(above, id: \.self) { row($0) }
+            if !above.isEmpty || showsCodeFont {
+                ThemePreview()
+            }
+            if showsCodeFont { codeFontRow }
+            ForEach(items.filter { $0 == .animatesHouse }, id: \.self) { row($0) }
+        } else {
+            ForEach(items, id: \.self) { row($0) }
+        }
+    }
+
+    /// A setting on its page, with what goes with it: the preview after
+    /// Colors, which it shows with the code font under it (decision 73), and
+    /// the house's animations after their speed.
+    @ViewBuilder private func setting(_ item: SettingsItem) -> some View {
+        switch item {
+        case .colors:
+            row(item)
+            ThemePreview()
+        case .codeFont:
+            codeFontRow
+        case .animationSpeed:
+            row(item)
+            HouseAnimations()
+        default:
+            row(item)
         }
     }
 
