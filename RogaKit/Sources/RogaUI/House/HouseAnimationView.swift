@@ -147,9 +147,11 @@ struct HouseFigure: View {
         }
     }
 
-    /// Draws a pose in the coordinates of the mark.
-    static func draw(_ pose: HousePose, color: Color, thickness: CGFloat, in context: GraphicsContext) {
-        draw(pose.rearLeg, in: context, with: .color(color.mix(with: .black, by: 0.3)), thickness: thickness)
+    /// Draws a pose in the coordinates of the mark. The leg further back is
+    /// darker, unless `rearColor` says otherwise, as for the About window's
+    /// house, which is one shape against the sky.
+    static func draw(_ pose: HousePose, color: Color, rearColor: Color? = nil, thickness: CGFloat, in context: GraphicsContext) {
+        draw(pose.rearLeg, in: context, with: .color(rearColor ?? color.mix(with: .black, by: 0.3)), thickness: thickness)
         draw(pose.frontLeg, in: context, with: .color(color), thickness: thickness)
         context.fill(
             HouseOutline.body.applying(pose.body.transform),

@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>About Roga: Departures</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#A9A394}a:hover{color:#F5F0E6}
+.cell{position:relative;width:20px;height:28px;border-radius:3px;background:linear-gradient(#26251D 0 50%,#1E1D16 50% 100%);display:flex;align-items:center;justify-content:center;font:700 16px/1 "SF Mono",ui-monospace,Menlo,monospace;box-shadow:inset 0 -1px 0 rgb(0 0 0 / .45),0 1px 0 rgb(255 255 255 / .03)}
+.cell::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:#0D0C08}
+.cell.label{color:#A9A394}
+.cell.value{color:#F5F0E6}
+.cell.status{color:#F0A54A}
+.cell.gap{background:none;box-shadow:none}
+.cell.gap::after{display:none}
+.chip{height:26px;padding:0 11px;border:1px solid #3A372D;border-radius:7px;background:transparent;color:#F5F0E6;font:500 12px/24px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;cursor:pointer}
+.chip:hover{background:rgb(255 255 255 / .08)}
+.line{position:absolute;left:0;bottom:0;width:800px;height:170px;padding:0;margin:0;border:0;background:transparent;cursor:pointer;display:block}
+.line:focus-visible{outline:2px solid #0A84FF;outline-offset:-4px;border-radius:12px}
+.leg{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.bones{stroke-width:44}
+.toes{stroke-width:30}
+.stop{font:10px "SF Mono",ui-monospace,Menlo,monospace;fill:#8A8577}
+.stop.here{fill:#F5F0E6;font-weight:700}
+.stop.next{fill:#5A564A}
+</style>
+</helmet>
+<div style="position: relative; width: 800px; height: 540px; overflow: hidden; background: #16150E; color: #F5F0E6; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif">
+  <div aria-hidden="true" style="position: absolute; top: 18px; left: 18px; display: flex; gap: 8px">
+    <span style="width: 12px; height: 12px; border-radius: 50%; background: #FF5F57"></span>
+    <span style="width: 12px; height: 12px; border-radius: 50%; background: #3A372D"></span>
+    <span style="width: 12px; height: 12px; border-radius: 50%; background: #3A372D"></span>
+  </div>
+  <time style="position: absolute; top: 15px; right: 24px; font: 500 13px 'SF Mono', ui-monospace, Menlo, monospace; color: #A9A394; font-variant-numeric: tabular-nums">{{clock}}</time>
+
+  <div style="position: absolute; top: 50px; left: 44px; width: 712px; box-sizing: border-box; padding: 14px 16px 18px; border-radius: 12px; background: #1B1A13; box-shadow: inset 0 0 0 1px #2C2A21">
+    <div style="display: flex; justify-content: space-between; padding: 0 0 10px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.14em; color: #8A8577">
+      <span>DEPARTURES</span>
+      <span style="width: 196px">STATUS</span>
+    </div>
+    <div role="table" aria-label="About Roga" style="display: flex; flex-direction: column; gap: 6px">
+      <sc-for list="{{rows}}" as="row" hint-placeholder-count="5">
+        <div role="row" aria-label="{{row.spoken}}" style="display: flex; gap: 2px">
+          <sc-for list="{{row.cells}}" as="cell" hint-placeholder-count="31">
+            <span class="cell {{cell.kind}}" aria-hidden="true">{{cell.ch}}</span>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="position: absolute; top: 290px; left: 0; width: 800px; display: flex; flex-direction: column; align-items: center; gap: 14px">
+    <div style="display: flex; gap: 8px">
+      <button type="button" class="chip">Check for Updates…</button>
+      <button type="button" class="chip">Release Notes</button>
+      <button type="button" class="chip">GitHub</button>
+      <button type="button" class="chip">Acknowledgements</button>
+    </div>
+    <p style="margin: 0; font-size: 11px; color: #A9A394">Free and open source under the Apache License 2.0 · © 2026 Roga contributors</p>
+  </div>
+
+  <button type="button" class="line" onClick="{{lap}}" aria-label="Send the house round the release line">
+    <svg width="800" height="170" viewBox="0 0 800 170" aria-hidden="true" style="display: block">
+      <text x="40" y="58" class="stop" style="letter-spacing: 0.1em">LINE · main</text>
+      <line x1="40" y1="108" x2="640" y2="108" stroke="#A6E22E" stroke-width="6" stroke-linecap="round"></line>
+      <line x1="646" y1="108" x2="734" y2="108" stroke="#5A564A" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 9"></line>
+      <circle cx="740" cy="108" r="6" fill="#16150E" stroke="#5A564A" stroke-width="3"></circle>
+      <g fill="#16150E" stroke="#A6E22E" stroke-width="3">
+        <circle cx="56" cy="108" r="5"></circle>
+        <circle cx="120" cy="108" r="5"></circle>
+        <circle cx="184" cy="108" r="5"></circle>
+        <circle cx="248" cy="108" r="5"></circle>
+        <circle cx="312" cy="108" r="5"></circle>
+        <circle cx="376" cy="108" r="5"></circle>
+        <circle cx="440" cy="108" r="5"></circle>
+        <circle cx="504" cy="108" r="5"></circle>
+        <circle cx="568" cy="108" r="5"></circle>
+        <circle cx="632" cy="108" r="9"></circle>
+      </g>
+      <circle cx="632" cy="108" r="3.5" fill="#A6E22E"></circle>
+      <g text-anchor="middle">
+        <text x="56" y="136" class="stop">0.0.1</text>
+        <text x="120" y="136" class="stop">0.0.2</text>
+        <text x="184" y="136" class="stop">0.0.5</text>
+        <text x="248" y="136" class="stop">0.0.6</text>
+        <text x="312" y="136" class="stop">0.0.7</text>
+        <text x="376" y="136" class="stop">0.0.8</text>
+        <text x="440" y="136" class="stop">0.0.9</text>
+        <text x="504" y="136" class="stop">0.0.10</text>
+        <text x="568" y="136" class="stop">0.0.11</text>
+        <text x="632" y="140" class="stop here">0.0.12</text>
+        <text x="740" y="136" class="stop next">1.0.0</text>
+      </g>
+      <g transform="{{place}}">
+        <polyline class="leg bones" stroke="#953201" points="{{h.rb}}"></polyline>
+        <path class="leg toes" stroke="#953201" d="{{h.rt}}"></path>
+        <polyline class="leg bones" stroke="#D54802" points="{{h.fb}}"></polyline>
+        <path class="leg toes" stroke="#D54802" d="{{h.ft}}"></path>
+        <path transform="{{h.bt}}" fill="#D54802" fill-rule="evenodd" d="M 652.79 509.23 L 635.65 505.99 C 601.04 499.46 567.46 492.94 565.84 492.44 L 517.23 480.68 C 516.34 480.18 499.68 475.27 483.5 470.75 C 472.99 467.8 471.42 467.09 470.81 464.94 C 470.43 463.6 469.59 456.31 468.95 448.74 C 468.09 438.66 468.07 434.62 468.88 433.64 C 469.49 432.91 476.29 429.68 484 426.47 C 497.91 420.66 498 420.61 498 417.39 C 498 414.55 497.61 414.08 494.75 413.5 C 483.43 411.18 470.31 407.65 469.24 406.62 C 468.43 405.84 467.63 399.89 466.99 389.95 C 465.71 369.9 465.16 370.75 482.6 365.96 L 495.5 362.41 495.32 358.46 C 495.23 356.28 494.85 350.55 494.48 345.71 C 493.91 338.18 493.58 336.99 492.16 337.41 C 491.25 337.67 476.1 340.2 458.5 343.02 C 440.9 345.85 424.69 348.49 422.48 348.9 C 420.27 349.32 417.89 349.46 417.2 349.23 C 415.62 348.71 408.75 335.26 409.76 334.68 C 410.17 334.45 415.9 332.13 422.5 329.53 C 429.1 326.93 443.5 320.39 454.5 315 C 529.53 278.21 595.37 224.72 645.04 160.17 L 651.44 151.84 653.43 156.17 C 664.03 179.23 673.9 196.9 685.45 213.47 C 696.98 230 718.81 257.27 720.1 256.76 C 720.46 256.62 723.06 253.8 725.87 250.5 L 730.98 244.5 730.99 233.23 L 731 221.96 735.48 213.04 L 739.96 204.13 734.44 202.06 C 731.41 200.93 728.56 200 728.12 200 C 726.69 200 724 196.4 724 194.49 C 724 192.34 733.68 167.11 735.21 165.25 C 735.78 164.56 737.3 164 738.59 164 C 739.87 164 755.58 169.47 773.48 176.15 C 802.33 186.91 806.1 188.57 806.64 190.7 C 807.05 192.34 805.51 197.49 801.83 206.8 C 795.66 222.39 794.61 223.38 786.54 221.22 C 784.1 220.57 781.63 219.92 781.03 219.77 C 780.44 219.62 778.45 222.91 776.62 227.08 C 773.97 233.12 772.94 237.48 771.56 248.49 C 770.21 259.2 769.29 263.16 767.5 266 C 766.22 268.02 762.2 275 758.56 281.51 L 751.93 293.35 768.22 309.42 C 790.47 331.38 814.56 352.03 836.64 368.07 C 842.06 372.01 846.45 375.81 846.38 376.51 C 846.31 377.21 843.2 381.43 839.47 385.89 C 834.9 391.35 832 393.99 830.59 393.97 C 829.44 393.96 817.26 389.47 803.52 384 C 789.79 378.53 778.25 374.38 777.88 374.78 C 776.56 376.21 767.07 400.3 767.53 401.04 C 767.79 401.47 772.29 404.22 777.54 407.16 C 783.69 410.6 787.26 413.24 787.6 414.57 C 787.9 415.76 785.96 422.51 783.06 430.33 C 780.28 437.85 778 444.44 778 444.98 C 778 445.52 776.85 446.71 775.44 447.63 C 773.24 449.07 770.97 449.22 759.1 448.71 L 745.31 448.12 743.66 451.6 C 742.75 453.51 742 455.46 742 455.94 C 742 456.42 743.96 458.31 746.35 460.15 C 758.96 469.84 764 474.35 764 475.95 C 764 478.79 748.21 510.99 746.79 511.06 C 746.08 511.09 736.61 511.06 725.75 511 C 714.89 510.94 706 511.14 706 511.44 Z M 682.6 431.1 C 688.36 428.48 690.37 424.45 693.39 409.5 C 696.67 393.23 696.66 391.75 693.25 388.03 C 690.66 385.21 689.36 384.83 670.74 381.5 C 652.21 378.18 650.79 378.06 647.95 379.53 C 646.28 380.39 644.49 382.09 643.97 383.3 C 642.15 387.55 636.27 416.97 636.74 419.45 C 637.63 424.1 641.5 426.74 649.31 428.03 C 653.26 428.69 660.77 430.03 666 431.01 C 678.11 433.29 677.76 433.29 682.6 431.1 Z M 618.07 417.15 C 620.19 414.86 621.19 411.59 623.82 398.44 C 625.57 389.67 627 381.52 627 380.33 C 627 376.82 622.49 372.31 618.26 371.58 C 616.19 371.22 607.21 369.5 598.31 367.75 C 583.02 364.75 581.93 364.66 578.8 366.16 C 574.38 368.26 573.61 370.07 570.09 386.61 C 567.7 397.8 567.28 401.44 568.05 404.23 C 569.21 408.41 573.29 412.78 576.91 413.7 C 587.44 416.4 610.96 420.75 613 420.38 C 614.38 420.13 616.66 418.68 618.07 417.15 Z M 699.23 366.03 C 702.36 363.57 703.39 360.93 705.95 348.77 C 708.52 336.56 708.54 331.4 706.04 327.3 C 702.96 322.25 699.74 320.82 684.65 317.84 C 667.51 314.45 663.15 314.31 659.71 317.02 C 656.61 319.46 655.75 321.93 652.51 337.89 C 647.92 360.54 647.64 360.13 670.58 364.56 C 690.9 368.48 695.8 368.74 699.23 366.03 Z M 631.34 352 C 633.11 349.9 634.43 345.42 636.88 333.16 C 639.78 318.6 639.95 316.81 638.65 314.28 C 636.05 309.27 633.95 308.35 618.5 305.48 C 600.63 302.16 596.86 302.16 591.83 305.5 C 586.76 308.85 585.7 311.26 582.5 326.75 C 579.37 341.88 579.81 345.04 585.41 347.59 C 589.28 349.36 624.88 355.84 627.26 355.22 C 628.23 354.97 630.07 353.52 631.34 352 Z"></path>
+      </g>
+    </svg>
+  </button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"every":{"editor":"range","default":14,"min":6,"max":40,"step":1,"unit":"s","section":"Motion"},"reduceMotion":{"editor":"boolean","default":false,"section":"Motion"},"$preview":{"width":800,"height":540}}'>
+var PIV = { x: 620, y: 500 };
+var FLOOR = 690;
+var REAR_HIP = { x: 560, y: 462 };
+var FRONT_HIP = { x: 680, y: 470 };
+function mix(a, b, t) { return a + (b - a) * t; }
+function mixP(a, b, t) { return { x: mix(a.x, b.x, t), y: mix(a.y, b.y, t) }; }
+function clamp01(t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
+function smooth(t) { t = clamp01(t); return t * t * (3 - 2 * t); }
+function arc(t) { return Math.sin(Math.PI * clamp01(t)); }
+function through(a, m, b, t) { return t < 0.5 ? mix(a, m, smooth(t * 2)) : mix(m, b, smooth(t * 2 - 1)); }
+function place(body, p) {
+  var r = body.lean * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  var dx = p.x - PIV.x, dy = p.y - PIV.y;
+  return { x: PIV.x + dx * c - dy * s + body.dx, y: PIV.y + dx * s + dy * c + body.dy };
+}
+var SPREAD = [[-14, 80], [22, 92], [148, 56]];
+var CURLED = [[58, 62], [96, 66], [150, 56]];
+function foot(x, lift, pitch, curl) {
+  var toes = SPREAD.map(function (s, i) {
+    return { a: mix(s[0], CURLED[i][0], curl) + pitch * (1 - curl * 0.5), l: mix(s[1], CURLED[i][1], curl) };
+  });
+  var lowest = Math.max.apply(null, toes.map(function (t) { return t.l * Math.sin(t.a * Math.PI / 180); }));
+  var ankle = { x: x, y: FLOOR - 15 - lowest - lift };
+  return { ankle: ankle, curl: curl, toes: toes.map(function (t) {
+    var r = t.a * Math.PI / 180;
+    return { x: ankle.x + t.l * Math.cos(r), y: ankle.y + t.l * Math.sin(r) };
+  }) };
+}
+function leg(hip, f, length, fold) {
+  var a = f.ankle, rx = a.x - hip.x, ry = a.y - hip.y;
+  var d = Math.sqrt(rx * rx + ry * ry) || 1;
+  var ax = rx / d, ay = ry / d, cx = -ay, cy = ax;
+  var depth = -fold * Math.sqrt(Math.max(0, length * length - d * d));
+  return {
+    hip: hip,
+    knee: { x: hip.x + ax * d * 0.36 + cx * depth, y: hip.y + ay * d * 0.36 + cy * depth },
+    hock: { x: hip.x + ax * d * 0.7 - cx * depth * 0.85, y: hip.y + ay * d * 0.7 - cy * depth * 0.85 },
+    ankle: a, toes: f.toes
+  };
+}
+function mixLeg(a, b, t) {
+  return { hip: mixP(a.hip, b.hip, t), knee: mixP(a.knee, b.knee, t), hock: mixP(a.hock, b.hock, t),
+    ankle: mixP(a.ankle, b.ankle, t), toes: a.toes.map(function (p, i) { return mixP(p, b.toes[i], t); }) };
+}
+function mixPose(a, b, t) {
+  return { body: { lean: mix(a.body.lean, b.body.lean, t), dx: mix(a.body.dx, b.body.dx, t), dy: mix(a.body.dy, b.body.dy, t) },
+    rear: mixLeg(a.rear, b.rear, t), front: mixLeg(a.front, b.front, t) };
+}
+function pt(p) { return p.x.toFixed(1) + ' ' + p.y.toFixed(1); }
+function drawPose(pose) {
+  function bones(l) { return [l.hip, l.knee, l.hock, l.ankle].map(pt).join(' '); }
+  function toes(l) { return l.toes.map(function (t) { return 'M' + pt(l.ankle) + 'L' + pt(t); }).join(''); }
+  var b = pose.body;
+  return { rb: bones(pose.rear), rt: toes(pose.rear), fb: bones(pose.front), ft: toes(pose.front),
+    bt: 'translate(' + (PIV.x + b.dx).toFixed(2) + ' ' + (PIV.y + b.dy).toFixed(2) + ') rotate(' + b.lean.toFixed(2) + ') translate(-620 -500)' };
+}
+var MARK = {
+  body: { lean: 0, dx: 0, dy: 0 },
+  rear: { hip: { x: 552, y: 470 }, knee: { x: 495, y: 541 }, hock: { x: 423, y: 497 }, ankle: { x: 392, y: 548 },
+    toes: [{ x: 380, y: 605 }, { x: 342, y: 572 }, { x: 350, y: 520 }] },
+  front: { hip: { x: 680, y: 480 }, knee: { x: 706, y: 548 }, hock: { x: 728, y: 590 }, ankle: { x: 742, y: 632 },
+    toes: [{ x: 825, y: 607 }, { x: 838, y: 668 }, { x: 690, y: 668 }] }
+};
+var MARK_DRAWN = drawPose(MARK);
+
+// The app's own run (StrideMotion.run), driven by distance rather than time.
+var RUN = {
+  timeDown: 0.34, lean: 7, odx: 0, ody: 8, stepHeight: 64,
+  pitchLanding: -8, pitchLeaving: 40, pitchInAir: 44, rock: { dx: 5, dy: 11, lean: 2.5 }, rockDelay: 0.17,
+  rear: { hip: REAR_HIP, touchdown: 100, liftoff: -175, length: 268, phase: 0 },
+  front: { hip: FRONT_HIP, touchdown: 100, liftoff: -175, length: 250, phase: 0.5 }
+};
+var RUN_CYCLE = (RUN.rear.touchdown - RUN.rear.liftoff) / RUN.timeDown;
+function stridePose(m, phase) {
+  var steps = 2 * Math.PI * 2 * (phase - m.rockDelay);
+  var wave = Math.sin(steps + 0.5), dip = Math.cos(steps);
+  var body = { lean: m.lean + m.rock.lean * wave, dx: m.odx + m.rock.dx * wave, dy: m.ody + m.rock.dy * dip };
+  var steady = { lean: m.lean, dx: m.odx, dy: m.ody };
+  function oneLeg(l) {
+    var p = (phase + l.phase) % 1, hipX = place(steady, l.hip).x, f;
+    if (p < m.timeDown) {
+      var a = p / m.timeDown;
+      f = foot(hipX + mix(l.touchdown, l.liftoff, a), 0, mix(m.pitchLanding, m.pitchLeaving, a * a), 0);
+    } else {
+      var b = (p - m.timeDown) / (1 - m.timeDown);
+      f = foot(hipX + mix(l.liftoff, l.touchdown, smooth(b)), m.stepHeight * arc(b), through(m.pitchLeaving, m.pitchInAir, m.pitchLanding, b), arc(b));
+    }
+    return leg(place(body, l.hip), f, l.length, 0.14 + 0.16 * f.curl);
+  }
+  return { body: body, rear: oneLeg(m.rear), front: oneLeg(m.front) };
+}
+
+var SCALE = 0.112;
+var HOME = 632;
+var TRACK = 102;
+var WIDTH = 800;
+var MARGIN = 70;
+var LAP_MS = 3800;
+var ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.';
+var BOARD = [
+  ['ROGA', '0.0.12 BETA', 'ON TIME'],
+  ['GIT', '2.50.1', ''],
+  ['REQUIRES', 'MACOS 26', ''],
+  ['LICENSE', 'APACHE 2.0', ''],
+  ['HOME', 'ROGA.SH', '']
+];
+var WIDTHS = [8, 12, 9];
+function padded(text, n) { var s = text.toUpperCase(); while (s.length < n) s += ' '; return s.slice(0, n); }
+
+class Component extends DCLogic {
+  componentDidMount() {
+    this.alive = true;
+    this.houseX = HOME;
+    this.pose = null;
+    this.run = null;
+    var now = performance.now();
+    this.cells = BOARD.map((row, r) => {
+      var cells = [];
+      row.forEach((text, part) => {
+        if (part > 0) cells.push({ kind: 'gap', cur: ' ', target: ' ', flips: 0, next: 0 });
+        var kind = ['label', 'value', 'status'][part];
+        padded(text, WIDTHS[part]).split('').forEach((ch, i) => {
+          var col = cells.length;
+          cells.push({ kind: kind, cur: ' ', target: ch, flips: ch === ' ' ? 0 : 3 + Math.floor(Math.random() * 6), next: now + 250 + r * 110 + col * 22 });
+        });
+      });
+      return cells;
+    });
+    this.ensureLoop();
+    this.clock = setInterval(() => this.forceUpdate(), 20000);
+    this.schedule(4200);
+  }
+  componentWillUnmount() {
+    this.alive = false;
+    clearTimeout(this.timer);
+    clearInterval(this.clock);
+    cancelAnimationFrame(this.raf);
+  }
+  every() { return Math.max(6, Number(this.props.every ?? 14)) * 1000; }
+  schedule(ms) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      if (!this.alive) return;
+      this.startLap();
+      this.schedule(this.every());
+    }, ms);
+  }
+  setStatus(text) {
+    if (!this.cells) return;
+    var now = performance.now(), row = this.cells[0], start = row.length - WIDTHS[2];
+    padded(text, WIDTHS[2]).split('').forEach((ch, i) => {
+      var cell = row[start + i];
+      if (cell.target === ch && cell.cur === ch) return;
+      cell.target = ch;
+      cell.flips = 3 + Math.floor(Math.random() * 4);
+      cell.next = now + i * 35;
+    });
+    this.ensureLoop();
+  }
+  startLap() {
+    if (this.run || this.props.reduceMotion) return;
+    this.run = { start: performance.now(), s: 0, phase: 0, wrapped: false };
+    this.setStatus('DEPARTED');
+    this.ensureLoop();
+  }
+  ensureLoop() {
+    if (this.raf || !this.alive) return;
+    this.raf = requestAnimationFrame((now) => this.tick(now));
+  }
+  tick(now) {
+    this.raf = null;
+    if (!this.alive) return;
+    var active = false;
+    this.cells.forEach((row) => row.forEach((cell) => {
+      if (cell.cur === cell.target && cell.flips === 0) return;
+      active = true;
+      if (now < cell.next) return;
+      if (cell.flips > 0) {
+        cell.cur = ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+        cell.flips -= 1;
+        cell.next = now + 55;
+      } else {
+        cell.cur = cell.target;
+      }
+    }));
+    var run = this.run;
+    if (run) {
+      active = true;
+      var u = (now - run.start) / LAP_MS;
+      if (u >= 1) {
+        this.run = null;
+        this.houseX = HOME;
+        this.pose = null;
+        this.setStatus('ON TIME');
+      } else {
+        var distance = (WIDTH + 2 * MARGIN) * smooth(u);
+        var moved = distance - run.s;
+        run.s = distance;
+        run.phase = (run.phase + moved / SCALE / RUN_CYCLE) % 1;
+        var x = HOME + distance;
+        if (x > WIDTH + MARGIN) {
+          x -= WIDTH + 2 * MARGIN;
+          if (!run.wrapped) { run.wrapped = true; this.setStatus('ARRIVING'); }
+        }
+        var speed = (WIDTH + 2 * MARGIN) * 6 * u * (1 - u) / (LAP_MS / 1000);
+        this.houseX = x;
+        this.pose = mixPose(MARK, stridePose(RUN, run.phase), smooth(Math.min(1, speed / 150)));
+      }
+    }
+    this.forceUpdate();
+    if (active) this.ensureLoop();
+  }
+  renderVals() {
+    var cells = this.cells || BOARD.map(() => []);
+    var date = new Date();
+    var hh = String(date.getHours()).padStart(2, '0'), mm = String(date.getMinutes()).padStart(2, '0');
+    var x = this.houseX ?? HOME;
+    return {
+      clock: hh + ':' + mm,
+      rows: cells.map((row, r) => ({
+        spoken: BOARD[r].filter(Boolean).join(', '),
+        cells: row.map((cell) => ({ kind: cell.kind, ch: cell.cur }))
+      })),
+      h: this.pose ? drawPose(this.pose) : MARK_DRAWN,
+      place: 'translate(' + x.toFixed(1) + ' ' + TRACK + ') scale(' + SCALE + ') translate(-615 -690)',
+      lap: () => { this.startLap(); this.schedule(this.every()); }
+    };
+  }
+}
+</script>
+</body>
+</html>

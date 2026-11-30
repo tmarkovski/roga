@@ -162,6 +162,7 @@ roga/
 │   │   │   ├── ConflictBar.swift       what a conflict's band says and its buttons, and the box for writing what resolves it
 │   │   │   └── ChangedWords.swift      which words of changed lines differ
 │   │   ├── RogaUI/                     SwiftUI
+│   │   │   ├── About/                  the About window, its dusk, and the house's moves there (decision 130)
 │   │   │   ├── Agents/                 finding agents, the marks, and what each worktree's agents are doing
 │   │   │   ├── Workspace/              windows, finding git, the sidebar, the saved list of repositories and the update notice
 │   │   │   ├── Repository/             the repository model, panels, the refs panel, commit details

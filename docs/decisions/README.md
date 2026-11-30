@@ -137,3 +137,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [127](0127-move-the-house-of-a-push-or-a-pull-in-and-out-with-its-words.md) | Move the house of a push or a pull in and out with its words | Accepted |
 | [128](0128-select-a-sidebar-row-on-the-press-as-a-list-does.md) | Select a sidebar row on the press, as a list does | Accepted |
 | [129](0129-separate-settings-with-space-and-let-a-setting-lead-its-group.md) | Separate Settings with space, and let a setting lead its group | Accepted |
+| [130](0130-an-about-window-with-the-house-at-dusk.md) | An About window with the house at dusk | Accepted |

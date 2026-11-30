@@ -10,6 +10,9 @@ public protocol UpdaterControls: AnyObject {
     func showUpdate()
     /// Installs the update that was downloaded, and relaunches Roga.
     func installNow()
+    /// Looks for a new version now, as Check for Updates… does, in Sparkle's
+    /// window.
+    func checkForUpdates()
 }
 
 /// New versions of Roga, as the windows and Settings see them. Sparkle finds
@@ -78,5 +81,10 @@ public protocol UpdaterControls: AnyObject {
         case .downloaded: controls?.installNow()
         case nil: break
         }
+    }
+
+    /// Looks for a new version now, from the About window.
+    func checkForUpdates() {
+        controls?.checkForUpdates()
     }
 }

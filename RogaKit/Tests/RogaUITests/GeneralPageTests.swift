@@ -14,6 +14,7 @@ struct GeneralPageTests {
         func setDownloadsAutomatically(_ downloads: Bool) { asked.append("downloads \(downloads)") }
         func showUpdate() { asked.append("show") }
         func installNow() { asked.append("install") }
+        func checkForUpdates() { asked.append("check") }
     }
 
     @Test func generalComesFirstBesideAppearance() {
