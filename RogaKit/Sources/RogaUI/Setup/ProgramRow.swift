@@ -35,6 +35,7 @@ struct ProgramRow: View {
     var picker: ProgramPicker?
     /// What Choose… does, for a program Roga didn't find.
     var choose: () -> Void = {}
+    @Environment(\.isOnGrayCard) private var isOnGrayCard
 
     var body: some View {
         HStack(spacing: 14) {
@@ -108,23 +109,33 @@ struct ProgramRow: View {
             EmptyView()
         case .menu(let title):
             if let picker {
-                ProgramSelect(title: title, picker: picker, isOnCard: true)
+                ProgramSelect(title: title, picker: picker, isOnCard: isOnGrayCard)
             }
         case .choose:
             Button("Choose…", action: choose)
-                .buttonStyle(ProgramSelectStyle(isOpen: false, hasChevrons: false, isOnCard: true))
+                .buttonStyle(ProgramSelectStyle(isOpen: false, hasChevrons: false, isOnCard: isOnGrayCard))
                 .accessibilityLabel("Choose \(content.name)…")
         }
     }
 }
 
-/// A gray card of rows with a line between each, for what Roga found on the
-/// Mac: the programs it will run, in setup and in Settings, and the agents and
+extension EnvironmentValues {
+    /// Whether rows sit on a gray card, where a dropdown or a button is a
+    /// step stronger so that it shows. On an outlined card, which is the
+    /// page's own color, they're as they are anywhere else.
+    @Entry var isOnGrayCard = false
+}
+
+/// A card of rows with a line between each, for what Roga found on the Mac:
+/// the programs it will run, in setup and in Settings, and the agents and
 /// their plugins on the Agents page. The settings about them sit on the page
-/// with no card. `clips` rounds what reaches the card's edges, for a card that
-/// ends in a command block.
+/// with no card. In setup it's gray. In Settings it's `isOutlined`: the
+/// page's own color with a line around it, which suits the open rows around
+/// it (decision 129). `clips` rounds what reaches the card's edges, for a
+/// card that ends in a command block.
 struct SetupCard<Content: View>: View {
     var clips = false
+    var isOutlined = false
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -134,15 +145,21 @@ struct SetupCard<Content: View>: View {
                 ForEach(rows) { row in
                     if row.id != rows.first?.id {
                         Rectangle()
-                            .fill(SetupColors.rule)
+                            .fill(isOutlined ? SettingsColors.cardLine : SetupColors.rule)
                             .frame(height: 1)
                     }
                     row
                 }
             }
         }
+        .environment(\.isOnGrayCard, !isOutlined)
         .frame(maxWidth: .infinity)
-        .background(SetupColors.card, in: shape)
+        .background(isOutlined ? Color.clear : SetupColors.card, in: shape)
+        .overlay {
+            if isOutlined {
+                shape.strokeBorder(SettingsColors.cardLine, lineWidth: 1)
+            }
+        }
         if clips {
             rows.clipShape(shape)
         } else {

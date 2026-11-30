@@ -34,13 +34,16 @@ Every other setting outside a heading's section leads a group of its own, such a
 
 **The sidebar's groups are 16 points further apart than its pages,** with no line between them.
 
-**Controls stay as they were,** including the dropdowns, switches, segments, fields, buttons, the cards for git and the agents, and the hooks' rows.
+**The cards that list what Roga found are outlined rather than gray.** The git Roga runs, the agents and their hooks sit on the page's own color with a one-point line around them and between their rows, so that they look like part of the open page rather than a block on it. Each sits 12 points under its heading's words rather than a row's 24, since it belongs to the heading more closely than a setting does. A dropdown or a button on such a card is the gray it is anywhere else. Setup keeps its gray cards.
+
+**Controls stay as they were,** including the dropdowns, switches, segments, fields, buttons, and the rows in the cards.
 
 ## Consequences
 
 - Each setting reads on its own, with its name and what it does, as in Copilot's settings.
 - Pages with many settings that stand alone, such as Appearance and Git, are longer, since 40 points separate each.
 - Some help says again a little of what the name says, which decision 89 avoided.
+- `SetupCard(isOutlined:)` draws the outlined cards, and tells its rows through the environment whether they're on gray.
 - `SettingsItem.parent` says which setting another goes under, and `SettingsGroup.showsHeading` which groups keep their heading. `SettingsLeadGroup` draws a group whose first setting leads it, and `SettingsMetrics` holds the spacing and the help's type. `SettingsBlock` and `SettingsHairline` are gone.
 - The Settings boards on the design canvas still draw the lines and the old headings.
 

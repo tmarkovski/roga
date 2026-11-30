@@ -19,6 +19,9 @@ enum SettingsColors {
     static var danger: Color { DialogColors.danger }
     /// A switch that's off, and the line around a destructive button.
     static let line = Palette.gray(light: 0.839, dark: 0.29)
+    /// The line around a card in Settings, such as the agents' list, and
+    /// between its rows.
+    static let cardLine = Palette.gray(light: 0.86, dark: 0.263)
     /// The line beside the sidebar, and under the title bar while the page
     /// is scrolled.
     static let hairline = Palette.gray(light: 0.918, dark: 0.224)
@@ -79,6 +82,9 @@ enum SettingsMetrics {
     /// Between the settings in a group, and between a heading, or the gray
     /// words under it, and its first row.
     static let rowSpacing: CGFloat = 24
+    /// Between a heading's words and a card right under them, such as the
+    /// agents' list, which belongs to the heading more closely than a row.
+    static let cardSpacing: CGFloat = 12
     /// Between a regular name and its help, which puts the two lines as far
     /// apart as the help's.
     static let helpSpacing: CGFloat = 4
@@ -177,6 +183,9 @@ struct SettingsSection<Aside: View, Content: View>: View {
     let title: String
     /// Gray words under the heading that say what the whole group is about.
     var description: AttributedString?
+    /// Between the heading, or its words, and what comes first under it:
+    /// a row's 24 points, or a card's 12.
+    var firstSpacing = SettingsMetrics.rowSpacing
     @ViewBuilder var aside: Aside
     @ViewBuilder var content: Content
 
@@ -199,7 +208,7 @@ struct SettingsSection<Aside: View, Content: View>: View {
             SettingsRows {
                 content
             }
-            .padding(.top, SettingsMetrics.rowSpacing)
+            .padding(.top, firstSpacing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

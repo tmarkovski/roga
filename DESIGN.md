@@ -405,9 +405,9 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 ### Cards / Containers
 
 - **Corner Style:** 12 points for cards, notices and the dropdown list, and 10 for picker cards in popovers.
-- **Background:** Dialog Card gray inside dialogs and Settings. Picker cards in popovers take a light hover fill (black at 5%, or white at 7% in dark mode).
+- **Background:** Dialog Card gray inside dialogs, in setup, and for Settings' notices. The cards in Settings that list what Roga found, the git it runs, the agents and their hooks, are the page's own color with a one-point line around them and between their rows (decision 129). Picker cards in popovers take a light hover fill (black at 5%, or white at 7% in dark mode).
 - **Shadow Strategy:** none, as the Hairline Rule says.
-- **Border:** none on dialog and Settings cards. Picker cards have a one-point line, which becomes two points of ink when the card is picked.
+- **Border:** none on dialog cards and Settings' notices. Settings' lists of programs and agents have a one-point line, 12 points under their heading's words. Picker cards have a one-point line, which becomes two points of ink when the card is picked.
 - **Internal Padding:** 10 points above and below and 14 at the sides, with 6 points between rows. Hashes and names on a card are SF Mono at 11.5 and 12.
 
 ### Inputs / Fields

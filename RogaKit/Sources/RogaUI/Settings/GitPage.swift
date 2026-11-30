@@ -19,7 +19,8 @@ struct GitProgramSection: View {
     var body: some View {
         SettingsSection(
             title: SettingsGroup.installation.title,
-            description: namesPage ? nil : SettingsGroup.installation.styledDescription
+            description: namesPage ? nil : SettingsGroup.installation.styledDescription,
+            firstSpacing: SettingsMetrics.cardSpacing
         ) {
             if namesPage {
                 Text(SettingsPage.git.title)
@@ -42,7 +43,7 @@ struct GitProgramSection: View {
         } content: {
             if items.contains(.gitProgram) {
                 VStack(alignment: .leading, spacing: 10) {
-                    SetupCard {
+                    SetupCard(isOutlined: true) {
                         ProgramRow(
                             content: .git(state: gitProvider.state, survey: gitProvider.survey),
                             picker: .git(gitProvider),
