@@ -40,6 +40,8 @@ final class SelectedChanges {
     private(set) var discards: [Discard] = []
     /// A discard that's waiting for someone to agree to it.
     var pendingDiscard: PendingDiscard?
+    /// A path waiting for someone to pick a rule for it and agree (decision 131).
+    var pendingIgnore: PendingIgnore?
 
     /// Says what's uncommitted, whenever the files have been listed.
     @ObservationIgnored var onLoad: ((WorktreeChanges) -> Void)?
@@ -47,6 +49,8 @@ final class SelectedChanges {
     @ObservationIgnored var onFailure: ((_ title: String, _ error: any Error) -> Void)?
     /// Says that a discard is done, or that one came back, and whether it can be undone.
     @ObservationIgnored var onDiscard: ((_ words: String, _ canUndo: Bool) -> Void)?
+    /// Says that a path is ignored now.
+    @ObservationIgnored var onIgnore: ((_ words: String) -> Void)?
     /// Whether everything can go now, which it can't while something else is running
     /// or the worktree is stuck partway, since `git reset --hard` would end a merge.
     @ObservationIgnored var canDiscardEverything: () -> Bool = { true }
@@ -71,6 +75,8 @@ final class SelectedChanges {
     @ObservationIgnored private(set) var waitingToStage: Task<Void, Never>?
     /// Finding out what's uncommitted before asking whether all of it should go.
     @ObservationIgnored private(set) var preparingDiscard: Task<Void, Never>?
+    /// Finding out what ignoring a path would take, before asking.
+    @ObservationIgnored private(set) var preparingIgnore: Task<Void, Never>?
     /// The patch that a hunk was last taken from, because its button stays until the
     /// new one is read, and the same hunk can't come out twice.
     @ObservationIgnored private var hunkTakenFrom: [UInt8]?
@@ -585,6 +591,56 @@ final class SelectedChanges {
         }
     }
 
+    // MARK: Ignoring
+
+    /// Whether a file of a group can be ignored from its row (decision 131). A
+    /// conflict has to be resolved first, and taking a submodule out of the
+    /// index would leave its entry in `.gitmodules` behind.
+    static func canIgnore(_ file: DiffFile, in group: WorktreeChanges.Group) -> Bool {
+        group != .conflicted && !file.isSubmodule
+    }
+
+    /// Whether the file selected can be ignored.
+    var canIgnoreSelectedFile: Bool {
+        guard isSelected, let file = selectedFile.file, let group = selectedFile.group else { return false }
+        return Self.canIgnore(file, in: group)
+    }
+
+    func ignoreSelectedFile() {
+        guard canIgnoreSelectedFile, let file = selectedFile.file else { return }
+        // A repository inside the worktree is listed as a folder, ending with a slash.
+        askToIgnore(file.path, isFolder: file.path.hasSuffix("/"))
+    }
+
+    /// Finds out what ignoring a path would take, from what git says now, and asks.
+    ///
+    /// - Parameter path: A file's or a folder's, from the top of the worktree.
+    func askToIgnore(_ path: String, isFolder: Bool) {
+        // An answer for an earlier path mustn't open its dialog after this one.
+        preparingIgnore?.cancel()
+        preparingIgnore = Task {
+            do {
+                let ignoring = try await session.prepareToIgnore(path, isFolder: isFolder, in: worktree)
+                try Task.checkCancellation()
+                pendingIgnore = PendingIgnore(ignoring)
+            } catch is CancellationError {
+            } catch {
+                let name = path.split(separator: "/").last.map(String.init) ?? path
+                onFailure?("Can't ignore \(name)", error)
+            }
+        }
+    }
+
+    /// Goes ahead with the rule that's picked. It goes to git behind the other
+    /// changes to the index, since it takes files out of it, and the list
+    /// changes when git's new one comes.
+    func confirmIgnore() {
+        guard let pending = pendingIgnore, pending.pattern != nil || pending.ignoring.existingRule != nil else { return }
+        pendingIgnore = nil
+        indexChanges.append(.ignore(pending))
+        startApplyingIndexChanges()
+    }
+
     /// What takes a hunk of the diff out of the file, by the index of its header among
     /// the patch's lines, or nil when the hunks showing can't be taken out on their own.
     var hunkDiscard: ((Int) -> Void)? {
@@ -749,6 +805,10 @@ final class SelectedChanges {
             hunkTakenFrom = nil
             onDiscard?(discard.broughtBackWords, false)
             showChanges()
+        case .ignore(let pending):
+            let ignoring = pending.ignoring
+            try await session.ignore(ignoring, with: pending.pattern, writingTo: pending.destination, in: worktree)
+            onIgnore?(ignoring.tracked.isEmpty ? "Ignored \(ignoring.name)" : "Stopped tracking and ignored \(ignoring.name)")
         }
     }
 
@@ -858,6 +918,9 @@ private enum IndexChange {
     case unstageHunk(HunkPatch, of: DiffFile, isLast: Bool)
     case discardEverything(trashing: [DiffFile])
     case bringBack(SelectedChanges.Discard)
+    /// Takes a path's tracked files out of the index and adds a rule for it
+    /// (decision 131).
+    case ignore(PendingIgnore)
 
     /// The files that leave their list, which the selection can't stay on.
     var files: [DiffFile] {
@@ -865,13 +928,13 @@ private enum IndexChange {
         case .stage(let files), .unstage(let files), .discard(let files, _): files
         case .discardHunk(_, let file, let isLast), .stageHunk(_, let file, let isLast), .unstageHunk(_, let file, let isLast):
             isLast ? [file] : []
-        case .discardEverything, .bringBack: []
+        case .discardEverything, .bringBack, .ignore: []
         }
     }
 
     var isDiscard: Bool {
         switch self {
-        case .stage, .unstage, .stageHunk, .unstageHunk: false
+        case .stage, .unstage, .stageHunk, .unstageHunk, .ignore: false
         case .discard, .discardHunk, .discardEverything, .bringBack: true
         }
     }
@@ -890,6 +953,7 @@ private enum IndexChange {
         case .unstageHunk(_, let file, _): "Can't unstage the hunk of \(file.name)"
         case .discardEverything: "Can't discard the changes"
         case .bringBack: "Can't undo the discard"
+        case .ignore(let pending): "Can't ignore \(pending.ignoring.name)"
         }
     }
 
@@ -920,8 +984,11 @@ private enum IndexChange {
         // the moved one went.
         case .stageHunk(_, let file, let isLast): isLast ? changes.staging([file]) : changes
         case .unstageHunk(_, let file, let isLast): isLast ? changes.unstaging([file]) : changes
+        // Ignoring nearly always leaves .gitignore changed, so the list waits for
+        // git's. Taking the path's files out first could leave it empty, which
+        // would take away the row for uncommitted changes until then.
         case .discardEverything: changes.discardingEverything()
-        case .bringBack: changes
+        case .bringBack, .ignore: changes
         }
     }
 }

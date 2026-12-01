@@ -2,6 +2,7 @@ import AppKit
 import DiffUI
 import GitCore
 import IconUI
+import MenuUI
 import RepositoryEngine
 import SwiftUI
 
@@ -26,6 +27,9 @@ struct ChangesPanel: View {
     /// view. Only the headings read it, so scrolling draws nothing else again.
     @State private var headings = StuckHeadings()
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    /// What every file's row offers when it's right-clicked, which this panel's
+    /// rows add to.
+    @Environment(\.fileMenu) private var fileMenu
 
     /// The room under the last row of a list.
     private static let listEnd = 6.0
@@ -193,6 +197,23 @@ struct ChangesPanel: View {
         } toggleFolder: { path in
             isFocused = true
             fileList.toggleFolder(path, in: group)
+        }
+        .environment(\.fileMenu, { [fileMenu] file in
+            let entries = fileMenu?(file) ?? []
+            guard SelectedChanges.canIgnore(file, in: group) else { return entries }
+            return entries + [.divider, ignoreEntry(file.path, isFolder: file.path.hasSuffix("/"), in: group, shortcut: RefMenu.Shortcut("i", modifiers: [.option, .command]))]
+        })
+        .environment(\.folderMenu, group == .conflicted ? nil : { path in
+            [.header(RefMenu.Title(path)), ignoreEntry(path, isFolder: true, in: group)]
+        })
+    }
+
+    /// What a row's menu offers for ignoring a file or a folder (decision 131).
+    /// What's under Staged or Unstaged is tracked. A folder under Untracked can
+    /// have tracked files in it too, which the dialog says.
+    private func ignoreEntry(_ path: String, isFolder: Bool, in group: WorktreeChanges.Group, shortcut: RefMenu.Shortcut? = nil) -> RefMenu.Entry {
+        .command(group == .untracked ? "Ignore…" : "Stop tracking and ignore…", shortcut: shortcut) {
+            selection.askToIgnore(path, isFolder: isFolder)
         }
     }
 

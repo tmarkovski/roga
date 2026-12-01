@@ -97,14 +97,28 @@ struct ResetChoiceSheet: View {
     }
 
     private func row(_ mode: ResetMode) -> some View {
-        let isPicked = choice.mode == mode
-        return Button {
+        DialogChoiceRow(summary: mode.summary, isPicked: choice.mode == mode) {
             model.pendingReset?.mode = mode
-        } label: {
+        } title: {
+            Text(mode.title)
+                .fontWeight(.medium)
+        }
+    }
+}
+
+/// One of the ways a dialog offers, of which one is picked, as Reset's and
+/// Ignore's are: a title over what it does, outlined in ink while it's picked.
+struct DialogChoiceRow<Title: View>: View {
+    let summary: String
+    let isPicked: Bool
+    let pick: () -> Void
+    @ViewBuilder var title: Title
+
+    var body: some View {
+        Button(action: pick) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(mode.title)
-                    .fontWeight(.medium)
-                Text(mode.summary)
+                title
+                Text(summary)
                     .font(.system(size: 12.5))
                     .foregroundStyle(DialogColors.note)
                     .fixedSize(horizontal: false, vertical: true)

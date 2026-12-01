@@ -392,6 +392,7 @@ struct FolderRow: View {
     var performAction: ((String) -> Void)?
     var discard: RowDiscard?
     let toggle: () -> Void
+    @Environment(\.folderMenu) private var folderMenu
 
     var body: some View {
         FileRowButton(
@@ -425,6 +426,11 @@ struct FolderRow: View {
         .accessibilityLabel(path)
         .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
         .background { FolderGuides(depth: depth) }
+        .overlay {
+            if let folderMenu {
+                RefMenuArea(entries: [], entriesOnOpen: { folderMenu(path) })
+            }
+        }
     }
 }
 
