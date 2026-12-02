@@ -1061,6 +1061,34 @@ public actor RepositorySession {
         try await DiscardCommands.discardEverything(trashing: files, in: worktree, git: git, trash: trash)
     }
 
+    /// Finds out what ignoring a path in a worktree would take: the rules that
+    /// can be picked, and the tracked files that would leave the index (decision
+    /// 131). It changes nothing.
+    ///
+    /// - Throws: `PathIgnoring.Refusal` for a submodule, a conflict or a name
+    ///   with a line break, or `GitError`.
+    @concurrent
+    public nonisolated func prepareToIgnore(_ path: String, isFolder: Bool, in worktree: String) async throws -> PathIgnoring {
+        try await PathIgnoring.prepare(path, isFolder: isFolder, in: worktree, git: git)
+    }
+
+    /// Takes a path's tracked files out of a worktree's index, leaving them on
+    /// disk, and adds a rule that ignores it.
+    ///
+    /// - Parameter pattern: One of the ignoring's patterns, or nil when a rule
+    ///   already ignores the path.
+    /// - Throws: `GitError` when git refuses, which changes nothing, or a file
+    ///   error from writing the rule.
+    @concurrent
+    public nonisolated func ignore(
+        _ ignoring: PathIgnoring,
+        with pattern: PathIgnoring.Pattern?,
+        writingTo destination: PathIgnoring.Destination,
+        in worktree: String
+    ) async throws {
+        try await ignoring.run(pattern, writingTo: destination, in: worktree, git: git)
+    }
+
     /// Brings back what a discard took.
     ///
     /// - Throws: `GitError` when the file has changed where the lines would go, or a

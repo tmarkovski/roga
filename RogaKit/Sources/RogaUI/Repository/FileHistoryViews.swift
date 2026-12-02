@@ -523,4 +523,7 @@ extension RepositoryModel {
 extension EnvironmentValues {
     /// What right-clicking a file's row in the panels offers, or nil for no menu.
     @Entry var fileMenu: ((DiffFile) -> [RefMenu.Entry])? = nil
+    /// What right-clicking a folder's row offers, by the folder's path, or nil
+    /// for no menu, as in a commit's files.
+    @Entry var folderMenu: ((String) -> [RefMenu.Entry])? = nil
 }

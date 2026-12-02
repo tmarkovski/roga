@@ -16,13 +16,12 @@ import SwiftUI
 /// there, whose words come first. A push's or a pull's words are beside Fetch,
 /// with its house, so the agent's line stays for those (decision 127).
 ///
-/// The branch and the agent's line are 36 points tall, as their two lines
-/// need, and so is a worktree stuck partway, which sits beside the branch
-/// (decision 120). The buttons at the right end are as big as a panel header's
-/// icon buttons (decision 126). When the row is short of room, the agent's words are
-/// cut short first, and its first line gives way to its name, which stays
-/// whole, then the line under the branch's name is cut short, and then the
-/// name. The counts, Fetch and New Branch stay.
+/// The branch, a worktree stuck partway and the agent's line are as tall as the
+/// row, with a line after each (decision 132). The buttons at the right end are
+/// as big as a panel header's icon buttons (decision 126). When the row is short
+/// of room, the agent's words get narrower first, and its first line gives way
+/// to its name, which stays whole, then the line under the branch's name is cut
+/// short, and then the name. The counts, Fetch and New Branch stay.
 struct BranchBar: View {
     let model: RepositoryModel
     let worktree: Worktree
@@ -47,10 +46,15 @@ struct BranchBar: View {
     /// How tall the line after the branch's buttons is, about as tall as their
     /// icons.
     private static let lineHeight = 18.0
-    /// How tall the branch, the agent's line and a worktree stuck partway are,
-    /// as their two lines need, which leaves 4 points above and below each in
-    /// the row's 44 (decision 120).
-    static let sectionHeight: CGFloat = 36
+    /// How tall the branch, the agent's line and a worktree stuck partway are:
+    /// as tall as the row, so that the gray under the pointer fills it from top
+    /// to bottom (decision 132).
+    static let sectionHeight = PanelSplitLayout.headerHeight
+    /// The space before the words of the first part, which lines them up with
+    /// history's graph and the panels' titles.
+    static let leadingPadding: CGFloat = 13
+    /// The space between a part's words and the line before or after it.
+    static let sectionPadding: CGFloat = 12
     /// How big the counts, Fetch, New Branch and the order are: as big as the
     /// icon buttons in a panel's header, since they're buttons of the same
     /// kind (decision 126).
@@ -75,11 +79,12 @@ struct BranchBar: View {
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .padding(.leading, 5)
+                    .padding(.leading, Self.leadingPadding)
             } else {
-                HStack(spacing: 2) {
+                HStack(spacing: 0) {
                     BranchControl(branch: model.branch, worktree: worktree, repositoryName: repositoryName, switchBranch: switchBranch, unlock: unlock)
                         .layoutPriority(1)
+                    BranchBarDivider()
                     // Roga's words stay whole, and the branch's name is cut
                     // short for them.
                     words
@@ -89,12 +94,14 @@ struct BranchBar: View {
                 .layoutPriority(1)
             }
             if showsLine, let line {
-                BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: repositoryName)
-                    .padding(.leading, 6)
-                    // Its words are the first to be cut short, and the space
-                    // after them takes what's left.
-                    .layoutPriority(-1)
-                    .transition(.opacity)
+                HStack(spacing: 0) {
+                    BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: repositoryName)
+                    BranchBarDivider()
+                }
+                // Its words are the first to be cut short, and the space after
+                // them takes what's left.
+                .layoutPriority(-1)
+                .transition(.opacity)
             }
             Spacer(minLength: 12)
                 .layoutPriority(-2)
@@ -127,7 +134,6 @@ struct BranchBar: View {
             }
         }
         .lineLimit(1)
-        .padding(.leading, 6)
         .padding(.trailing, 6)
         .frame(height: PanelSplitLayout.headerHeight)
         .frame(maxWidth: .infinity)
@@ -148,12 +154,25 @@ struct BranchBar: View {
     }
 }
 
+/// The line after a part of the branch's row that's as tall as the row, where
+/// the gray that fills the part ends (decision 132).
+struct BranchBarDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Palette.separator)
+            .frame(width: 1, height: BranchBar.sectionHeight)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The gray behind a part of the branch's row that opens a popover about it,
-/// as the branch and the agent's line do. A click there only shows more, so it
-/// takes a row's lighter gray under the pointer rather than a button's, and a
-/// selected row's while its popover is open, which says where the popover came
-/// from. It fades in and out, so that moving the pointer along the row doesn't
-/// flash it, except for someone who asked for less motion.
+/// as the branch and the agent's line do. It fills the part from the row's top
+/// to its bottom and from line to line, with square corners (decision 132). A
+/// click there only shows more, so it takes a row's lighter gray under the
+/// pointer rather than a button's, and a selected row's while its popover is
+/// open, which says where the popover came from. It fades in and out, so that
+/// moving the pointer along the row doesn't flash it, except for someone who
+/// asked for less motion.
 struct PopoverSectionFill: View {
     let isHovering: Bool
     let isOpen: Bool
@@ -162,7 +181,7 @@ struct PopoverSectionFill: View {
     static let fade = Animation.easeOut(duration: 0.12)
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Rectangle()
             .fill(isOpen ? Palette.selection : isHovering ? Palette.hover : .clear)
             .animation(reducesMotion ? nil : Self.fade, value: [isHovering, isOpen])
     }

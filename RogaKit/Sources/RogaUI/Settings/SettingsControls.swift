@@ -880,23 +880,26 @@ extension SettingsCardRow where Value == Text {
 }
 
 /// Something worth knowing about a page, on a gray card with an icon, such as
-/// why the sidebar can't show marks.
+/// why the sidebar can't show marks. The icon lines up with the first line of
+/// the words, and the actions are in the middle of them, however many lines
+/// they take.
 struct SettingsNotice<Actions: View>: View {
     let text: String
     @ViewBuilder var actions: Actions
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Icon.info.image
-                .font(.system(size: 11.5))
-                .foregroundStyle(SettingsColors.note)
-                .padding(.top, 2)
-            Text(text)
-                .font(.system(size: 12.5))
-                .lineSpacing(3)
-                .foregroundStyle(SettingsColors.note)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Icon.info.image
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(SettingsColors.note)
+                Text(text)
+                    .font(.system(size: 12.5))
+                    .lineSpacing(3)
+                    .foregroundStyle(SettingsColors.note)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             actions
         }
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))

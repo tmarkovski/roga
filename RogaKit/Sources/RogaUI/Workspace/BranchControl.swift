@@ -30,7 +30,7 @@ struct BranchControl: View {
     @State private var showsDetail = false
 
     /// How wide it gets, so that a long name leaves the agent room.
-    private static let widest: CGFloat = 300
+    private static let widest: CGFloat = 309
 
     var body: some View {
         // Often enough to keep `fetched 4 min ago` right, for the main branch.
@@ -69,8 +69,8 @@ struct BranchControl: View {
                 }
                 .lineLimit(1)
                 .accessibilityElement(children: .ignore)
-                .padding(.leading, 7)
-                .padding(.trailing, 9)
+                .padding(.leading, BranchBar.leadingPadding)
+                .padding(.trailing, BranchBar.sectionPadding)
                 .modifier(WidthCap(width: Self.widest))
                 .frame(height: BranchBar.sectionHeight)
                 .background { PopoverSectionFill(isHovering: isHovering, isOpen: showsDetail) }
@@ -838,9 +838,15 @@ struct BranchWords: View {
             // A worktree that's stuck comes before anything else it could do,
             // and the house that aborts or goes on with it works in its place.
             if let unfinished = branch.unfinished, shown.house == nil {
-                UnfinishedWorkControl(branch: branch, unfinished: unfinished)
-                    .transition(roomOpening(keepsTrailingEnd: false))
+                HStack(spacing: 0) {
+                    UnfinishedWorkControl(branch: branch, unfinished: unfinished)
+                    BranchBarDivider()
+                }
+                .transition(roomOpening(keepsTrailingEnd: false))
             }
+            // Room after the line before them, while there's anything to say.
+            Color.clear
+                .frame(width: shown.house != nil || shown.showsWords ? 6 : 0, height: 1)
             // It takes no room without a house, and its room opens and closes
             // along with the zoom, so that the words never run into the house.
             ZStack {
@@ -1043,10 +1049,10 @@ private struct UnfinishedWorkControl: View {
             }
             .accessibilityElement(children: .ignore)
             .foregroundStyle(unfinished.hasConflicts ? AnyShapeStyle(Palette.red) : AnyShapeStyle(.secondary))
-            .padding(.horizontal, 6)
+            .padding(.horizontal, BranchBar.sectionPadding)
             .frame(minHeight: BranchBar.sectionHeight)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                Rectangle()
                     .fill(isHovering ? Palette.buttonHover : .clear)
             }
             .contentShape(Rectangle())
@@ -1089,7 +1095,7 @@ private struct RoomOpening: ViewModifier {
 /// Keeps its content no wider than `width`, while letting it be as narrow as
 /// it is. A frame's `maxWidth` would stretch it to that width whenever there's
 /// room, and take the room from the agent's words.
-private struct WidthCap: ViewModifier {
+struct WidthCap: ViewModifier {
     let width: CGFloat
 
     func body(content: Content) -> some View {

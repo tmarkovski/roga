@@ -295,6 +295,7 @@ final class RepositoryModel {
         }
         selectedChanges.lookAgain = { [weak self] in self?.lookAgain() }
         selectedChanges.onLeftOut = { [weak branch] words in branch?.announce(words, undo: nil, lingers: true) }
+        selectedChanges.onIgnore = { [weak branch] words in branch?.announce(words, undo: nil) }
         selectedChanges.runSubmoduleUpdate = { [weak self] file in self?.updateSubmodule(file) }
         refs.onSubmodules = { [weak self] submodules, isRead in self?.selectedCommit.follow(submodules, isRead: isRead) }
         gitFix.lookAgain = { [weak self] in self?.lookAgain() }

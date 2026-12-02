@@ -154,6 +154,31 @@ struct AgentMarkTests {
         #expect(!view.isShimmering)
     }
 
+    /// The light fades out with the words it runs through when they don't fit,
+    /// and runs to the last letter of words that do.
+    @Test func theLightFadesOutWithWordsThatDontFit() throws {
+        /// How opaque the mask is at its most opaque in a point-wide column.
+        func opacity(of text: String, width: CGFloat, at x: CGFloat) throws -> Double {
+            let view = TextShimmerView(frame: CGRect(x: 0, y: 0, width: width, height: 14))
+            view.words = TextShimmerView.Words(text: text, font: .systemFont(ofSize: 11))
+            view.layoutSubtreeIfNeeded()
+            let mask = try #require(view.layer?.sublayers?.first?.mask)
+            let image = NSBitmapImageRep(cgImage: try #require(mask.contents as! CGImage?))
+            let scale = CGFloat(image.pixelsWide) / width
+            let columns = Int(x * scale)..<Int((x + 1) * scale)
+            return columns.flatMap { column in
+                (0..<image.pixelsHigh).map { Double(image.colorAt(x: column, y: $0)?.alphaComponent ?? 0) }
+            }.max() ?? 0
+        }
+        // A line of dashes has ink in every column.
+        let dashes = String(repeating: "\u{2014}", count: 40)
+        #expect(try opacity(of: dashes, width: 100, at: 60) > 0.9)
+        #expect(try opacity(of: dashes, width: 100, at: 90) < 0.7)
+        #expect(try opacity(of: dashes, width: 100, at: 99) < 0.1)
+        let whole = ceil((dashes as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width)
+        #expect(try opacity(of: dashes, width: whole, at: whole - 6) > 0.9)
+    }
+
     /// Each pass crosses the words in about two and a half seconds and goes on
     /// forever.
     @Test func theLightCrossesTheWordsOverAndOver() {

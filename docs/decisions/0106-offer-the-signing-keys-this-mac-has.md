@@ -1,6 +1,6 @@
 # 106. Offer the signing keys this Mac has
 
-Accepted on 2026-11-25. This turns the Key field of the identity popover and of Settings › Git, from [decision 103](0103-show-who-commits-go-out-as-from-git-config.md), into a field that offers the keys this Mac can sign with. It's [issue 117](https://github.com/tmarkovski/roga/issues/117). [Decision 108](0108-make-a-signing-key-and-say-which-signing-programs-are-here.md) adds New SSH Key… and New OpenPGP Key…, at the end of the field's label in the identity popover and of the line under the field in Settings. Amended in place on 2026-11-25: the keys open as cards with a radio rather than in a menu, which has room for each key's fingerprint.
+Accepted on 2026-11-25. This turns the Key field of the identity popover and of Settings › Git, from [decision 103](0103-show-who-commits-go-out-as-from-git-config.md), into a field that offers the keys this Mac can sign with. It's [issue 117](https://github.com/tmarkovski/roga/issues/117). [Decision 108](0108-make-a-signing-key-and-say-which-signing-programs-are-here.md) adds New SSH Key… and New OpenPGP Key…, at the end of the field's label in the identity popover and of the line under the field in Settings. Amended in place on 2026-11-25: the keys open as cards with a radio rather than in a menu, which has room for each key's fingerprint. Amended in place on 2026-12-02: the keys are rows in one card, with a line between them, rather than a card each, as [decision 131](0131-ignore-a-file-or-folder-from-its-row-and-stop-tracking-what-it-holds.md)'s rules are, because it's one choice and a Mac can have a dozen keys.
 
 ## Context
 
@@ -10,7 +10,7 @@ Listing a key that git then can't sign with would be worse than listing nothing,
 
 ## Decision
 
-**The Key field opens the keys from a chevron at its end,** inside the field's right edge, which gets a gray square under the pointer. They open as cards with a radio in a popover, laid out as the popover for a program's copies is ([decision 101](0101-choose-a-programs-copy-in-a-popover-like-the-agents.md)): each card has the key's name with its type at the end, what else tells it apart, and its fingerprint, and the key the field names has the ink edge. Picking one fills the field and closes the popover. In the popover, Save writes it as it writes anything typed, and Settings writes it at once, as it does a field that's left. A path or key ID that isn't listed can still be typed.
+**The Key field opens the keys from a chevron at its end,** inside the field's right edge, which gets a gray square under the pointer. They open in a popover as wide as the one for a program's copies ([decision 101](0101-choose-a-programs-copy-in-a-popover-like-the-agents.md)), as rows with a radio in one card, with a line between them: each row has the key's name with its type at the end, what else tells it apart, and its fingerprint, the radio of the key the field names is filled in, and the pointer over another row shades it and fades its radio in ([decision 91](0091-one-agent-popover-for-every-agent-button.md)). Picking one fills the field and closes the popover. In the popover, Save writes it as it writes anything typed, and Settings writes it at once, as it does a field that's left. A path or key ID that isn't listed can still be typed.
 
 **The line under the field says which key it names,** as in `ED25519 · sam@rivera.dev` or `Sam Rivera <sam@rivera.dev> · ED25519 · 4B5A69784F1E2D3C`. A path matches with or without `~`, and an OpenPGP key ID matches the end of a fingerprint, so a key that was set before Roga listed keys is recognized too. When there are no keys to offer, the line says why.
 
@@ -20,7 +20,7 @@ Listing a key that git then can't sign with would be worse than listing nothing,
 - **The agent's other keys,** from `ssh-add -L`. A key that's only in the agent is written as `key::ssh-ed25519 AAAA… comment`, since git needs either a file or the key itself.
 - **1Password's keys,** from `ssh-add -L` with `SSH_AUTH_SOCK` set to the socket `IdentityAgent` names, but only when `gpg.ssh.program` is `op-ssh-sign`. Otherwise git couldn't sign with them, and when that leaves the list empty, the line says so.
 - **A security key,** `sk-ssh-ed25519@openssh.com`, says it asks for a touch, which also holds up an agent's commits until someone touches it.
-- **When `gpg.ssh.defaultKeyCommand` is set,** the keys start with a card that empties the field, so Save unsets `user.signingkey` and the command picks the key.
+- **When `gpg.ssh.defaultKeyCommand` is set,** the keys start with a row that empties the field, so Save unsets `user.signingkey` and the command picks the key.
 
 **OpenPGP lists what `gpg` can sign with,** from `gpg --list-secret-keys --with-colons`, run with the program `gpg.program` names, or `gpg` from git's `PATH`, Homebrew's folders or GPG Suite's. Keys that have expired, were revoked or are disabled are left out, and so are keys with no part that signs whose secret is here or on a card. A key whose signing key is on a smartcard says so. Choosing one writes its fingerprint.
 

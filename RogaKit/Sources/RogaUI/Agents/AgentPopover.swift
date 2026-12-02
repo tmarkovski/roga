@@ -281,7 +281,7 @@ private struct AgentCard: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button(action: pick) {
             HStack(alignment: .top, spacing: 10) {
-                AgentRadio(isOn: isPicked)
+                AgentRadio(isOn: isPicked, isHovering: isHovering && isUsable)
                     .opacity(isUsable ? 1 : 0.45)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
@@ -344,16 +344,32 @@ private struct AgentCard: View {
 
 /// The ring of a choice of one: hollow, or ink with a white middle once it's
 /// the default agent. The popover is a panel rather than a menu, so it marks
-/// its choice as a panel's radio buttons do, where a menu has a check.
+/// its choice as a panel's radio buttons do, where a menu has a check. Every
+/// choice of one that has a radio has this one.
+///
+/// While the pointer is over a choice that a click would pick, its ring is the
+/// picked one's, faded, which shows what the click does.
 struct AgentRadio: View {
     let isOn: Bool
+    /// Whether the pointer is over the choice and a click would pick it.
+    var isHovering = false
+
+    /// How much of the picked ring's ink shows under the pointer.
+    private static let hoverOpacity = 0.3
 
     var body: some View {
         Circle()
-            .strokeBorder(isOn ? DialogColors.ink : DialogColors.note, lineWidth: isOn ? 4.5 : 1)
+            .strokeBorder(isOn ? DialogColors.ink : DialogColors.note, lineWidth: isOn ? Self.pickedWidth : 1)
+            .background {
+                if isHovering, !isOn {
+                    Circle().strokeBorder(DialogColors.ink.opacity(Self.hoverOpacity), lineWidth: Self.pickedWidth)
+                }
+            }
             .frame(width: 14, height: 14)
             .accessibilityHidden(true)
     }
+
+    private static let pickedWidth: CGFloat = 4.5
 }
 
 /// An agent's card. One that can't be picked is already gray, and says why, so

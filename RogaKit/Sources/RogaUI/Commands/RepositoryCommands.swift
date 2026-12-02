@@ -105,6 +105,8 @@ public struct RepositoryCommands: Commands {
     static let discardFileShortcut = KeyboardShortcut(.delete, modifiers: [.option, .command])
     static let discardAllShortcut = KeyboardShortcut(.delete, modifiers: [.shift, .option, .command])
     static let undoDiscardShortcut = KeyboardShortcut("z", modifiers: [.shift, .option, .command])
+    /// Ignores the selected file, or stops tracking it and ignores it (decision 131).
+    static let ignoreFileShortcut = KeyboardShortcut("i", modifiers: [.option, .command])
     /// Stashes everything that's uncommitted (decision 81).
     static let stashShortcut = KeyboardShortcut("s", modifiers: [.shift, .command])
 
@@ -458,6 +460,11 @@ private struct ChangesMenuItems: View {
         }
         .keyboardShortcut(RepositoryCommands.undoDiscardShortcut)
         .disabled(changes?.discards.isEmpty != false)
+        Button(group == nil || group == .untracked ? "Ignore…" : "Stop Tracking and Ignore…") {
+            changes?.ignoreSelectedFile()
+        }
+        .keyboardShortcut(RepositoryCommands.ignoreFileShortcut)
+        .disabled(changes?.canIgnoreSelectedFile != true)
         Divider()
         Button("Stash Changes") {
             repository?.stashChanges()
