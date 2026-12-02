@@ -114,6 +114,7 @@ roga/
 │   │   │   ├── FolderWatcher.swift     the FSEvents stream itself
 │   │   │   ├── RepositoryChanges.swift what a batch of changed paths affects
 │   │   │   ├── IgnoredPaths.swift      which changed paths git ignores
+│   │   │   ├── PathIgnoring.swift      what ignoring a path takes, and adding its rule and taking its tracked files out of the index, decision 131
 │   │   │   ├── CommitGraphUpkeep.swift decision 6
 │   │   │   └── Snapshots.swift
 │   │   ├── AgentHooks/                 system frameworks only, decision 41

@@ -9,6 +9,7 @@ enum RepositoryDialog: Identifiable {
     case pull(PullChoice, dismiss: () -> Void)
     case branchChoice(BranchModel.BranchChoice, dismiss: () -> Void)
     case reset(PendingReset, dismiss: () -> Void)
+    case ignore(PendingIgnore, dismiss: () -> Void)
     case addRemote(dismiss: () -> Void)
     case gitFix(DialogContent)
 
@@ -18,6 +19,7 @@ enum RepositoryDialog: Identifiable {
         case .pull: "pull"
         case .branchChoice: "branchChoice"
         case .reset: "reset"
+        case .ignore: "ignore"
         case .addRemote: "addRemote"
         }
     }
@@ -25,7 +27,7 @@ enum RepositoryDialog: Identifiable {
     func dismiss() {
         switch self {
         case .message(let content), .gitFix(let content): content.dismiss()
-        case .pull(_, let dismiss), .branchChoice(_, let dismiss), .reset(_, let dismiss), .addRemote(let dismiss): dismiss()
+        case .pull(_, let dismiss), .branchChoice(_, let dismiss), .reset(_, let dismiss), .ignore(_, let dismiss), .addRemote(let dismiss): dismiss()
         }
     }
 }
@@ -58,6 +60,8 @@ struct RepositoryDialogs: ViewModifier {
                     BranchChoiceSheet(asked: choice, branch: model.branch)
                 case .reset(let choice, _):
                     ResetChoiceSheet(asked: choice, model: model)
+                case .ignore(let choice, _):
+                    IgnoreChoiceSheet(asked: choice, changes: model.selectedChanges)
                 case .addRemote:
                     AddRemoteSheet(model: model)
                 case .gitFix(let content):
@@ -180,6 +184,7 @@ extension RepositoryModel {
         if let pendingReset { return .reset(pendingReset) { [weak self] in self?.pendingReset = nil } }
         if let pendingCherryPick { return .message(dialog(for: pendingCherryPick)) }
         if let pendingDiscard = selectedChanges.pendingDiscard { return .message(selectedChanges.dialog(for: pendingDiscard)) }
+        if let pendingIgnore = selectedChanges.pendingIgnore { return .ignore(pendingIgnore) { [weak self] in self?.selectedChanges.pendingIgnore = nil } }
         return branch.dialog(offering: fix)
     }
 

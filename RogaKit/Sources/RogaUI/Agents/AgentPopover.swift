@@ -344,7 +344,8 @@ private struct AgentCard: View {
 
 /// The ring of a choice of one: hollow, or ink with a white middle once it's
 /// the default agent. The popover is a panel rather than a menu, so it marks
-/// its choice as a panel's radio buttons do, where a menu has a check.
+/// its choice as a panel's radio buttons do, where a menu has a check. A
+/// dialog's outlined choices have it too.
 struct AgentRadio: View {
     let isOn: Bool
 
