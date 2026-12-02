@@ -8,8 +8,8 @@ import SwiftUI
 /// windows at work there, since the worktree's tab plays them a few points
 /// above.
 ///
-/// It lies over the words, as large as they are, and gets the same text and
-/// font, so that it can draw them again as its mask.
+/// It lies over the words, which are a `FadingText`, as large as they are, and
+/// gets the same text and font, so that it can draw them again as its mask.
 struct TextShimmer: NSViewRepresentable {
     let text: String
     let font: NSFont
@@ -32,7 +32,7 @@ struct TextShimmer: NSViewRepresentable {
 /// asked for less motion, and then nothing of it shows.
 final class TextShimmerView: NSView {
     /// What the light runs through, which is drawn from the view's top left
-    /// corner and cut short at its right edge.
+    /// corner and fades out at its right edge when it's wider than the view.
     struct Words: Equatable {
         var text: String
         var font: NSFont
@@ -211,8 +211,9 @@ final class TextShimmerView: NSView {
         min(bounds.width, ceil((words.text as NSString).size(withAttributes: [.font: words.font]).width))
     }
 
-    /// Draws the words across the view, cut short the same way as SwiftUI cuts
-    /// the text under them, as the mask's opaque part.
+    /// Draws the words across the view as the mask's opaque part, faded out
+    /// over their last points when they don't fit, as `FadingText` fades the
+    /// text under them, so that the light fades out with the letters.
     private func drawMask() {
         let scale = window?.backingScaleFactor ?? 2
         guard let words, bounds.width >= 1, bounds.height >= 1 else {
@@ -230,18 +231,34 @@ final class TextShimmerView: NSView {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return }
         context.scaleBy(x: scale, y: scale)
-        // Core Text cuts the line short as SwiftUI does. AppKit's string
-        // drawing pulls the letters together first, which would leave the
-        // mask's letters a little to the left of SwiftUI's.
+        // Core Text sets the letters where SwiftUI does. AppKit's string
+        // drawing pulls them together when they don't fit, which would leave
+        // the mask's letters a little to the left of SwiftUI's.
         let attributes: [NSAttributedString.Key: Any] = [.font: words.font, .foregroundColor: NSColor.black]
-        let whole = CTLineCreateWithAttributedString(NSAttributedString(string: words.text, attributes: attributes))
-        let ellipsis = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: attributes))
-        let line = CTLineCreateTruncatedLine(whole, Double(bounds.width), .end, ellipsis) ?? whole
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: words.text, attributes: attributes))
         // Core Graphics is bottom-up, and SwiftUI puts the line's baseline the
         // font's ascender down from the top.
         context.textPosition = CGPoint(x: 0, y: bounds.height - words.font.ascender)
         CTLineDraw(line, context)
+        // Half a point lets SwiftUI round the text's width as it likes.
+        if CTLineGetTypographicBounds(line, nil, nil, nil) > bounds.width + 0.5 {
+            fadeEnd(of: context)
+        }
         glyphs.contents = context.makeImage()
         glyphs.contentsScale = scale
+    }
+
+    /// Fades what's drawn out toward the view's right edge, over as many points
+    /// as `FadingText` does.
+    private func fadeEnd(of context: CGContext) {
+        let colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 0)] as CFArray
+        guard let gradient = CGGradient(colorsSpace: nil, colors: colors, locations: nil) else { return }
+        context.setBlendMode(.destinationIn)
+        context.drawLinearGradient(
+            gradient,
+            start: CGPoint(x: bounds.width - FadingText.fadeWidth, y: 0),
+            end: CGPoint(x: bounds.width, y: 0),
+            options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+        )
     }
 }

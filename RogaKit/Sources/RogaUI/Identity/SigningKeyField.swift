@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The Key field of the identity popover and Settings › Git (decision 106).
 /// The chevron at its end opens the keys this Mac has for the format, as
-/// cards with a radio, and a path or key ID that isn't listed can still be
+/// rows with a radio, and a path or key ID that isn't listed can still be
 /// typed. The line under it says which key the field names, or why there
 /// are none. New SSH Key… or New OpenPGP Key…, in the accent color, ends the
 /// field's label where it has one over it, as in the identity popover, and

@@ -10,9 +10,9 @@ import SwiftUI
 /// works, a light in Roga's orange runs through the second line, since the
 /// worktree's tab plays the windows at work a few points above. Otherwise the
 /// first line starts with a mark, and it's amber while an agent waits for you
-/// and red when its turn ended with an error. When the row is short of room,
-/// the second line is cut at its end, and the first gives way to the agent's
-/// name alone.
+/// and red when its turn ended with an error. The second line fades out at
+/// its end past `widestWords`, or sooner when the row is short of room, and
+/// then the first gives way to the agent's name alone.
 ///
 /// It's a button, as tall as the row as the branch is, and a click opens a
 /// popover with a section for each session. Since that only shows
@@ -34,6 +34,10 @@ struct BranchAgentLine: View {
     /// The second line's font, as AppKit has it, which the light draws the
     /// words in again to light them up.
     private static let wordsFont = NSFont.systemFont(ofSize: 11)
+    /// The most room the second line takes, however wide the row is, so that a
+    /// long one doesn't run on to the buttons at the row's right end. The
+    /// popover has all of it.
+    static let widestWords: CGFloat = 240
     /// How what the line says fades into what it says next.
     private static let fade = Animation.easeInOut(duration: 0.25)
 
@@ -80,15 +84,15 @@ struct BranchAgentLine: View {
                     .font(.system(size: 13))
                     .foregroundStyle(tone)
                     if let words = lines.words {
-                        Text(words)
+                        FadingText(words)
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
-                            .truncationMode(.tail)
                             .overlay {
                                 if line.shimmers {
                                     TextShimmer(text: words, font: Self.wordsFont)
                                 }
                             }
+                            .modifier(WidthCap(width: Self.widestWords))
                     }
                 }
                 .lineLimit(1)
