@@ -14,7 +14,7 @@ import SwiftUI
 /// the second line is cut at its end, and the first gives way to the agent's
 /// name alone.
 ///
-/// It's a button, 36 points tall as the branch is, and a click opens a
+/// It's a button, as tall as the row as the branch is, and a click opens a
 /// popover with a section for each session. Since that only shows
 /// more, it fades to a row's lighter gray under the pointer, as the branch
 /// does, rather than a button's, as the counts do. It redraws as an agent reaches another
@@ -95,8 +95,7 @@ struct BranchAgentLine: View {
                 // A word that changes fades out where it was as the new one
                 // fades in, rather than the two sliding past each other.
                 .contentTransition(.opacity)
-                .padding(.leading, 7)
-                .padding(.trailing, 9)
+                .padding(.horizontal, BranchBar.sectionPadding)
                 .frame(height: BranchBar.sectionHeight)
                 .background { PopoverSectionFill(isHovering: isHovering, isOpen: showsDetail) }
                 .contentShape(Rectangle())
