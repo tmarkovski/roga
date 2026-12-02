@@ -250,7 +250,7 @@ struct DialogSwitchRow: View {
 /// Choices, of which one is picked, in one outline with a line between each, as
 /// the cards in Settings have. It marks the one that's picked with the radio the
 /// agents have (decision 91), beside what `label` draws. All of a row can be
-/// clicked, and the pointer shades one that isn't picked.
+/// clicked, and the pointer shades one that isn't picked, and its radio.
 struct ChoiceCard<Choice: Hashable, Label: View>: View {
     let choices: [Choice]
     let picked: Choice?
@@ -286,7 +286,7 @@ struct ChoiceCard<Choice: Hashable, Label: View>: View {
             pick(choice)
         } label: {
             HStack(alignment: .top, spacing: 10) {
-                AgentRadio(isOn: isPicked)
+                AgentRadio(isOn: isPicked, isHovering: hovered == choice)
                     .padding(.top, radioInset)
                 label(choice)
                     .frame(maxWidth: .infinity, alignment: .leading)
