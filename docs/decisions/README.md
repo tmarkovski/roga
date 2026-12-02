@@ -138,3 +138,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [128](0128-select-a-sidebar-row-on-the-press-as-a-list-does.md) | Select a sidebar row on the press, as a list does | Accepted |
 | [129](0129-separate-settings-with-space-and-let-a-setting-lead-its-group.md) | Separate Settings with space, and let a setting lead its group | Accepted |
 | [130](0130-an-about-window-with-the-house-at-dusk.md) | An About window with the house at dusk | Accepted |
+| [131](0131-ignore-a-file-or-folder-from-its-row-and-stop-tracking-what-it-holds.md) | Ignore a file or folder from its row, and stop tracking what it holds | Accepted |
