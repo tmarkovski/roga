@@ -58,8 +58,7 @@ struct SidebarArrangement: Equatable {
     var collapsed: Set<SidebarGroup> = []
     /// Whether each repository's linked worktrees have rows under it. Without
     /// them, the repository's row stands for all its worktrees, whose tabs are
-    /// along the top of the window (decision 95). The setting starts with them
-    /// hidden, and a list that doesn't say shows them, as before the tabs.
+    /// along the top of the window (decision 95).
     var showsWorktrees = true
 
     /// The collapsed groups, from what the setting saves.
@@ -80,9 +79,9 @@ enum SidebarSettings {
     static let collapsedGroups = "sidebarCollapsedGroups"
     /// Whether the list has rows for linked worktrees (decision 95).
     static let showsWorktrees = "sidebarShowsWorktrees"
-    /// Where that setting starts: the tabs list the worktrees, so the sidebar
-    /// lists repositories.
-    static let showsWorktreesByDefault = false
+    /// Where that setting starts. The tabs list only the shown repository's
+    /// worktrees, and these rows list every repository's.
+    static let showsWorktreesByDefault = true
 }
 
 /// The repositories with one owner, when there are at least two of them.
