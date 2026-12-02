@@ -27,7 +27,7 @@ struct PendingIgnore: Equatable {
     }
 }
 
-/// Asks which rule to add, with a row for each, and whether it goes in
+/// Asks which rule to add, with a radio for each, and whether it goes in
 /// `.gitignore` or only this clone's exclude file, and shows the exact command
 /// (decision 29). The up and down arrow keys pick, C flips the switch, and
 /// Return runs it unless it loses staged changes.
@@ -41,15 +41,13 @@ struct IgnoreChoiceSheet: View {
     var body: some View {
         DialogSheet(content: changes.dialog(for: choice)) {
             if !choice.ignoring.patterns.isEmpty {
-                VStack(spacing: 6) {
-                    ForEach(choice.ignoring.patterns, id: \.self) { pattern in
-                        DialogChoiceRow(summary: pattern.summary(isFolder: choice.ignoring.isFolder), isPicked: choice.pattern == pattern) {
-                            changes.pendingIgnore?.pattern = pattern
-                        } title: {
-                            Text(verbatim: pattern.rule)
-                                .font(.system(size: 12.5, weight: .medium, design: .monospaced))
-                        }
-                    }
+                DialogChoiceCard(choices: choice.ignoring.patterns, picked: choice.pattern) { pattern in
+                    pattern.summary(isFolder: choice.ignoring.isFolder)
+                } pick: { pattern in
+                    changes.pendingIgnore?.pattern = pattern
+                } title: { pattern in
+                    Text(verbatim: pattern.rule)
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                 }
                 .background {
                     // Keys with no view of their own, for moving through the rows.
@@ -60,7 +58,7 @@ struct IgnoreChoiceSheet: View {
                     .opacity(0)
                     .accessibilityHidden(true)
                 }
-                DialogSwitchCard(switches: [changes.destinationSwitch(for: choice)])
+                DialogSwitchRow(item: changes.destinationSwitch(for: choice))
             }
         }
     }

@@ -199,6 +199,7 @@ struct DialogSwitchCard: View {
                     ForEach(Array(switches.enumerated()), id: \.offset) { index, item in
                         if index > 0 { Divider() }
                         DialogSwitchRow(item: item)
+                            .padding(EdgeInsets(top: 9, leading: 14, bottom: 9, trailing: 14))
                     }
                 }
             }
@@ -209,7 +210,8 @@ struct DialogSwitchCard: View {
     }
 }
 
-private struct DialogSwitchRow: View {
+/// A switch with its words, for a card of them, or on its own in a dialog.
+struct DialogSwitchRow: View {
     let item: DialogSwitch
 
     var body: some View {
@@ -226,7 +228,6 @@ private struct DialogSwitchRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             toggle
         }
-        .padding(EdgeInsets(top: 9, leading: 14, bottom: 9, trailing: 14))
     }
 
     @ViewBuilder private var toggle: some View {
@@ -243,6 +244,58 @@ private struct DialogSwitchRow: View {
         } else {
             toggle
         }
+    }
+}
+
+/// Choices, of which one is picked, in one outline with a line between each, as
+/// the cards in Settings have. It marks the one that's picked with the radio the
+/// agents have (decision 91). A row is a title over what picking it means, and
+/// all of it can be clicked.
+struct DialogChoiceCard<Choice: Hashable, Title: View>: View {
+    let choices: [Choice]
+    let picked: Choice?
+    let summary: (Choice) -> String
+    let pick: (Choice) -> Void
+    @ViewBuilder let title: (Choice) -> Title
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(choices.enumerated()), id: \.element) { index, choice in
+                if index > 0 {
+                    Rectangle()
+                        .fill(SettingsColors.cardLine)
+                        .frame(height: 1)
+                }
+                row(choice)
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(SettingsColors.cardLine, lineWidth: 1)
+        }
+    }
+
+    private func row(_ choice: Choice) -> some View {
+        Button {
+            pick(choice)
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                AgentRadio(isOn: choice == picked)
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    title(choice)
+                    Text(summary(choice))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(DialogColors.note)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(EdgeInsets(top: 9, leading: 14, bottom: 9, trailing: 14))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(AgentCardStyle())
+        .accessibilityAddTraits(choice == picked ? .isSelected : [])
     }
 }
 
