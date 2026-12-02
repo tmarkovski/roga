@@ -169,7 +169,7 @@ struct AgentLineTests {
         func width(_ activity: String, offered: CGFloat = 900) throws -> CGFloat {
             let line = try #require(AgentLine([agent("a", .working, activity)]))
             let view = BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: "basic")
-            return NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: offered, height: 44)).width
+            return NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: offered, height: BranchBar.sectionHeight)).width
         }
         let widest = BranchAgentLine.widestWords + 2 * BranchBar.sectionPadding
         let short = try width("Run the tests")

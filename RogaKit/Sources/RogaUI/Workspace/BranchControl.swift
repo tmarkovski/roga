@@ -29,8 +29,10 @@ struct BranchControl: View {
     @State private var isHovering = false
     @State private var showsDetail = false
 
-    /// How wide it gets, so that a long name leaves the agent room.
-    private static let widest: CGFloat = 309
+    /// How wide it gets, so that a long name leaves the agent room. The line
+    /// under the name fits whole for a branch that's a three-digit number of
+    /// commits behind and not pushed yet.
+    private static let widest: CGFloat = 329
 
     var body: some View {
         // Often enough to keep `fetched 4 min ago` right, for the main branch.
@@ -39,7 +41,7 @@ struct BranchControl: View {
             Button {
                 showsDetail.toggle()
             } label: {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: BranchBar.textSpacing) {
                     HStack(spacing: 5) {
                         // As big as the branch's icon in the refs panel.
                         Icon.branch.image
@@ -47,12 +49,14 @@ struct BranchControl: View {
                             .foregroundStyle(.secondary)
                         name
                     }
-                    .font(.system(size: 13))
+                    .font(.system(size: BranchBar.fontSize))
+                    .frame(height: BranchBar.textHeight)
                     HStack(spacing: 0) {
                         if worktree.isLocked {
+                            // As big as the branch's icon over it.
                             Icon.lock.image
-                                .font(.system(size: 9.5))
-                                .padding(.trailing, 3)
+                                .font(.system(size: RefIcon.size))
+                                .padding(.trailing, 4)
                         }
                         // A space while there's nothing to say yet, so that the
                         // name doesn't move when the line arrives.
@@ -64,7 +68,8 @@ struct BranchControl: View {
                                 .fixedSize()
                         }
                     }
-                    .font(.system(size: 11))
+                    .font(.system(size: BranchBar.fontSize))
+                    .frame(height: BranchBar.textHeight)
                     .foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
