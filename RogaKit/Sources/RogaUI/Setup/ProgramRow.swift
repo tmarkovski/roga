@@ -344,7 +344,7 @@ private struct ProgramCard: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button(action: pick) {
             HStack(alignment: .top, spacing: 10) {
-                AgentRadio(isOn: isPicked)
+                AgentRadio(isOn: isPicked, isHovering: isHovering && choice.canChoose)
                     .opacity(choice.canChoose ? 1 : 0.45)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {

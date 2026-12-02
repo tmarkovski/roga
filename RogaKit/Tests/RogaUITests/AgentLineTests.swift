@@ -158,4 +158,26 @@ struct AgentLineTests {
         #expect(twoLines > oneLine)
         #expect(threeOrMore - twoLines >= twoLines - oneLine - 1)
     }
+
+    /// The line is as wide as its words up to a limit, so that a long one
+    /// fades out rather than running on to the buttons at the row's right end.
+    @MainActor @Test func aLongLineStopsShortOfTheButtons() async throws {
+        let repository = try await Fixture.repository("basic")
+        let session = try await RepositorySession.open(containing: repository, git: try await TestGit.make())
+        let model = RepositoryModel(session: session, worktree: repository, keepsCommitGraphCurrent: { false })
+        let monitor = AgentMonitor(supportFolder: URL(filePath: "/nonexistent"), checkInterval: nil)
+        func width(_ activity: String, offered: CGFloat = 900) throws -> CGFloat {
+            let line = try #require(AgentLine([agent("a", .working, activity)]))
+            let view = BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: "basic")
+            return NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: offered, height: 44)).width
+        }
+        let widest = BranchAgentLine.widestWords + 2 * BranchBar.sectionPadding
+        let short = try width("Run the tests")
+        let long = try width("Reading BranchAgentLine.swift to see how the second line is cut short")
+        #expect(short < widest)
+        #expect(long == widest)
+        // However much longer it gets, and as narrow as the row makes it.
+        #expect(try width(String(repeating: "word ", count: 24)) == widest)
+        #expect(try width(String(repeating: "word ", count: 24), offered: 200) <= 200)
+    }
 }

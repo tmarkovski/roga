@@ -19,7 +19,7 @@ import SwiftUI
 /// The branch, a worktree stuck partway and the agent's line are as tall as the
 /// row, with a line after each (decision 132). The buttons at the right end are
 /// as big as a panel header's icon buttons (decision 126). When the row is short
-/// of room, the agent's words are cut short first, and its first line gives way
+/// of room, the agent's words get narrower first, and its first line gives way
 /// to its name, which stays whole, then the line under the branch's name is cut
 /// short, and then the name. The counts, Fetch and New Branch stay.
 struct BranchBar: View {
