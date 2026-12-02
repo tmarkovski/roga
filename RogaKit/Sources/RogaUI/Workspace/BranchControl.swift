@@ -1095,7 +1095,7 @@ private struct RoomOpening: ViewModifier {
 /// Keeps its content no wider than `width`, while letting it be as narrow as
 /// it is. A frame's `maxWidth` would stretch it to that width whenever there's
 /// room, and take the room from the agent's words.
-private struct WidthCap: ViewModifier {
+struct WidthCap: ViewModifier {
     let width: CGFloat
 
     func body(content: Content) -> some View {
