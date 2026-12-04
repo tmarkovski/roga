@@ -33,11 +33,11 @@ struct BranchAgentLine: View {
 
     /// The second line's font, as AppKit has it, which the light draws the
     /// words in again to light them up.
-    private static let wordsFont = NSFont.systemFont(ofSize: 11)
+    private static let wordsFont = NSFont.systemFont(ofSize: BranchBar.fontSize)
     /// The most room the second line takes, however wide the row is, so that a
     /// long one doesn't run on to the buttons at the row's right end. The
     /// popover has all of it.
-    static let widestWords: CGFloat = 240
+    static let widestWords: CGFloat = 280
     /// How what the line says fades into what it says next.
     private static let fade = Animation.easeInOut(duration: 0.25)
 
@@ -59,7 +59,7 @@ struct BranchAgentLine: View {
             Button {
                 showsDetail.toggle()
             } label: {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: BranchBar.textSpacing) {
                     HStack(spacing: 0) {
                         if let mark = line.mark {
                             AgentLineMark(mark: mark, size: 13, animation: animation)
@@ -81,11 +81,12 @@ struct BranchAgentLine: View {
                                 .fixedSize()
                         }
                     }
-                    .font(.system(size: 13))
+                    .font(.system(size: BranchBar.fontSize))
+                    .frame(height: BranchBar.textHeight)
                     .foregroundStyle(tone)
                     if let words = lines.words {
                         FadingText(words)
-                            .font(.system(size: 11))
+                            .font(.system(size: BranchBar.fontSize))
                             .foregroundStyle(.secondary)
                             .overlay {
                                 if line.shimmers {
@@ -93,6 +94,7 @@ struct BranchAgentLine: View {
                                 }
                             }
                             .modifier(WidthCap(width: Self.widestWords))
+                            .frame(height: BranchBar.textHeight)
                     }
                 }
                 .lineLimit(1)

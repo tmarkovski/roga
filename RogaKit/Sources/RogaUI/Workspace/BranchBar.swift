@@ -50,6 +50,15 @@ struct BranchBar: View {
     /// as tall as the row, so that the gray under the pointer fills it from top
     /// to bottom (decision 132).
     static let sectionHeight = PanelSplitLayout.headerHeight
+    /// How big both lines of the branch and of the agent's line are, as in a
+    /// sidebar row with two lines, so that the same words look the same in
+    /// both (decision 132).
+    static let fontSize: CGFloat = 13
+    /// How tall each of the two lines is, which is how tall the text is.
+    static let textHeight: CGFloat = 16
+    /// The space between the two lines, less than the sidebar's 4, since the
+    /// row is shorter than a sidebar row with two lines.
+    static let textSpacing: CGFloat = 2
     /// The space before the words of the first part, which lines them up with
     /// history's graph and the panels' titles.
     static let leadingPadding: CGFloat = 13
