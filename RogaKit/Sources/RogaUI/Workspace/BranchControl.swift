@@ -29,15 +29,15 @@ struct BranchControl: View {
     @State private var isHovering = false
     @State private var showsDetail = false
 
-    /// How wide it gets, so that a long name leaves the agent room. A long
-    /// upstream under the name is cut in the middle, so that how far the
-    /// branch is from it still shows.
+    /// How wide it gets, so that a long name leaves the agent room. The line
+    /// under the name is cut at its end, after how far the branch is from its
+    /// upstream, so a long upstream loses its end first.
     private static let widest: CGFloat = 329
 
     var body: some View {
-        // Often enough to keep `as of 2 h ago` right, after a fetch that failed.
+        // Often enough to keep the tooltip's `fetched 4 min ago` right.
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            let line = Self.secondLine(branch: branch, worktree: worktree, now: context.date)
+            let line = Self.secondLine(branch: branch, worktree: worktree)
             Button {
                 showsDetail.toggle()
             } label: {
@@ -58,17 +58,10 @@ struct BranchControl: View {
                                 .font(.system(size: RefIcon.size))
                                 .padding(.trailing, 4)
                         }
-                        if let upstream = line.upstream {
-                            Text(upstream)
-                                .truncationMode(.middle)
-                            Text(" · " + line.words)
-                                .fixedSize()
-                        } else {
-                            // A space while there's nothing to say yet, so that
-                            // the name doesn't move when the line arrives.
-                            Text(line.words.isEmpty ? " " : line.words)
-                                .truncationMode(.tail)
-                        }
+                        // A space while there's nothing to say yet, so that the
+                        // name doesn't move when the line arrives.
+                        Text(line.isEmpty ? " " : line)
+                            .truncationMode(.tail)
                     }
                     .font(.system(size: BranchBar.fontSize))
                     .frame(height: BranchBar.textHeight)
@@ -89,7 +82,7 @@ struct BranchControl: View {
             .opensOnPress($showsDetail)
             .help(help(now: context.date))
             .accessibilityLabel("Branch \(worktree.title)")
-            .accessibilityValue([line.upstream, line.words].compactMap(\.self).joined(separator: ", "))
+            .accessibilityValue(line)
             .accessibilityHint("Shows the worktree's folder and how far the branch is from main")
             .popover(isPresented: $showsDetail, arrowEdge: .bottom) {
                 CheckoutPopover(branch: branch, worktree: worktree, repositoryName: repositoryName, switchBranch: switchBranch, unlock: unlock) {
@@ -143,12 +136,12 @@ struct BranchControl: View {
         }
     }
 
-    /// What the line under the name says: the branch's upstream and how far
-    /// the branch is from it (decision 133).
-    static func secondLine(branch: BranchModel, worktree: Worktree, now: Date) -> (upstream: String?, words: String) {
-        if worktree.branch == nil { return (nil, "Not on a branch") }
-        if worktree.head == nil { return (nil, "No commits yet") }
-        return branch.upstreamLine(now: now)
+    /// What the line under the name says: how far the branch is from its
+    /// upstream, and the upstream (decision 133).
+    static func secondLine(branch: BranchModel, worktree: Worktree) -> String {
+        if worktree.branch == nil { return "Not on a branch" }
+        if worktree.head == nil { return "No commits yet" }
+        return branch.upstreamLine()
     }
 
     /// The worktree's folder, then the branch's upstream and when Roga last

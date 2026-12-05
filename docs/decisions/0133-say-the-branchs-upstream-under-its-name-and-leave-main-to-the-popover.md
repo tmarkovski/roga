@@ -1,6 +1,6 @@
 # 133. Say the branch's upstream under its name, and leave main to the popover
 
-Accepted on 2026-12-05. This changes the line under the branch's name in the branch row, which [decision 120](0120-say-how-far-the-branch-is-from-main-and-make-its-menu-a-popover.md) made say how far the branch is from the main branch on the remote. The line now says the branch's upstream and how far the branch is from it, and how far it is from main is only in the branch's popover.
+Accepted on 2026-12-05. This changes the line under the branch's name in the branch row, which [decision 120](0120-say-how-far-the-branch-is-from-main-and-make-its-menu-a-popover.md) made say how far the branch is from the main branch on the remote. The line now says how far the branch is from its own upstream, and how far it is from main is only in the branch's popover.
 
 ## Context
 
@@ -11,11 +11,12 @@ Decision 120's line said `4 ahead, 12 behind origin/main` for every branch excep
 
 ## Decision
 
-**The line under the branch's name says its upstream and how far the branch is from it,** for every branch, as in `origin/agent/fix · 2 ahead` and `origin/main · up to date`. The words match the counts at the row's right end, which pull and push against the same upstream.
+**The line under the branch's name says how far the branch is from its upstream, and then the upstream,** for every branch, as in `1 ahead, 2 behind origin/feature/login`, `2 ahead of origin/agent/fix` and `Up to date with origin/main`. It reads as decision 120's line did, with the upstream where the main branch was. The words match the counts at the row's right end, which pull and push against the same upstream.
 
-- A long upstream's name is cut in the middle, and how far the branch is from it is never cut.
+- How far ahead comes first, then how far behind, each only when it isn't zero.
+- A line that doesn't fit is cut at its end, so a long upstream loses its end and the counts always show.
 - A branch without an upstream says why instead: `Not pushed yet`, `Upstream branch missing` or `No remote`.
-- It leaves out when Roga last fetched, which the Fetch button shows while a fetch runs and says in its tooltip. After a fetch that failed, it says how old its counts are, as in `origin/main · up to date · as of 2 h ago`, or `couldn't reach origin` when Roga has never fetched there.
+- It never says when Roga last fetched, or that a fetch failed. The Fetch button shows a fetch while it runs, and its tooltip and the popover say when Roga last fetched and whether it could reach the remote.
 - A detached `HEAD`, a branch without commits and a locked worktree read as decision 120 has them.
 
 **How far the branch is from main is only in the popover,** in its Main section, with which files a merge would conflict in and Rebase and Merge, as decision 120 has it. The orange `· 2 files would conflict` leaves the row with it.
@@ -29,4 +30,6 @@ Decision 120's line said `4 ahead, 12 behind origin/main` for every branch excep
 ## Alternatives considered
 
 - **Keep main's distance and add the upstream,** as in `origin/agent/fix · 4 ahead, 12 behind origin/main`. It doesn't fit at 329 points with a long branch name, and it puts two kinds of count side by side again.
+- **The upstream first, as in `origin/agent/fix · 2 ahead`,** with the name cut in the middle so the counts stay. It's how the tooltip reads, but the counts are what change, and a long name pushed them to the right.
+- **Say how old the counts are after a fetch that failed,** as decision 120's line did with `as of 2 h ago`. A time in the row is one more thing that changes by itself, and the tooltip and the popover already say it.
 - **Keep the orange conflict note after the upstream.** It's main's comparison too, and with it the line would again mix the upstream with main.

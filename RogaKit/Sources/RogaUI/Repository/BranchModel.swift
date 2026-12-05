@@ -1644,7 +1644,12 @@ final class BranchModel {
         } else if let status {
             if let upstream = status.upstream {
                 parts.append(Ref.shortName(upstream))
-                parts.append(Self.howFar(status))
+                switch (status.behind, status.ahead) {
+                case (0, 0): parts.append("up to date")
+                case (let behind, 0): parts.append("\(behind.formatted()) behind")
+                case (0, let ahead): parts.append("\(ahead.formatted()) ahead")
+                case (let behind, let ahead): parts.append("\(behind.formatted()) behind, \(ahead.formatted()) ahead")
+                }
             } else if status.upstreamIsGone {
                 parts.append("upstream branch missing")
             } else if status.pushRemote != nil {
@@ -1661,45 +1666,26 @@ final class BranchModel {
         return parts.joined(separator: " · ")
     }
 
-    /// The line under the branch's name in the branch row (decision 133): the
-    /// upstream, which says which remote the branch tracks and can be cut in
-    /// the middle, and how far the branch is from it, which is never cut, as
-    /// in `origin/agent/fix` and `2 ahead`. A branch without an upstream says
-    /// why instead, as in `Not pushed yet`, and has no upstream to cut.
+    /// The line under the branch's name in the branch row (decision 133): how
+    /// far the branch is from its upstream, ahead first, and then the
+    /// upstream, which says which remote the branch tracks, as in
+    /// `1 ahead, 2 behind origin/agent/fix`. A line that doesn't fit is cut
+    /// at its end, so the counts always show. A branch without an upstream
+    /// says why instead, as in `Not pushed yet`.
     ///
-    /// It leaves out when Roga last fetched, which the Fetch button and the
-    /// tooltip say, except after a fetch that failed, when it says how old
-    /// the counts are.
-    func upstreamLine(now: Date = Date()) -> (upstream: String?, words: String) {
-        guard let status else { return (nil, "") }
-        let upstream = status.upstream.map(Ref.shortName)
-        var words: [String] = []
-        if upstream != nil {
-            words.append(Self.howFar(status))
-        } else if status.upstreamIsGone {
-            words.append("Upstream branch missing")
-        } else if status.pushRemote != nil {
-            words.append("Not pushed yet")
-        } else {
-            words.append("No remote")
+    /// It never says when Roga last fetched, or that a fetch failed, which
+    /// the Fetch button's tooltip and the branch's popover say.
+    func upstreamLine() -> String {
+        guard let status else { return "" }
+        guard let upstream = status.upstream.map(Ref.shortName) else {
+            if status.upstreamIsGone { return "Upstream branch missing" }
+            return status.pushRemote == nil ? "No remote" : "Not pushed yet"
         }
-        if fetchFailed {
-            if let date = fetchRecord.lastFetched {
-                words.append("as of " + Self.age(of: date, now: now))
-            } else if let remote = status.remote {
-                words.append("couldn't reach \(remote)")
-            }
-        }
-        return (upstream, words.joined(separator: " · "))
-    }
-
-    /// How far a branch is from its upstream, as in `2 behind, 1 ahead`.
-    private static func howFar(_ status: BranchStatus) -> String {
-        switch (status.behind, status.ahead) {
-        case (0, 0): "up to date"
-        case (let behind, 0): "\(behind.formatted()) behind"
-        case (0, let ahead): "\(ahead.formatted()) ahead"
-        case (let behind, let ahead): "\(behind.formatted()) behind, \(ahead.formatted()) ahead"
+        switch (status.ahead, status.behind) {
+        case (0, 0): return "Up to date with \(upstream)"
+        case (let ahead, 0): return "\(ahead.formatted()) ahead of \(upstream)"
+        case (0, let behind): return "\(behind.formatted()) behind \(upstream)"
+        case (let ahead, let behind): return "\(ahead.formatted()) ahead, \(behind.formatted()) behind \(upstream)"
         }
     }
 
