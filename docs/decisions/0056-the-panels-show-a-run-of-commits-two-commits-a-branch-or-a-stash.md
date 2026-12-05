@@ -21,7 +21,7 @@ The user chose A.
 **What several commits show depends on how they're related.**
 
 - **A run on one line,** where each commit's first parent is the next one down, is one diff from the oldest commit's parent to the newest commit. The panel's title says how many there are, as in **3 Commits**, and under it which commits the diff goes from and to. A run that goes down to a root commit compares with nothing, so its files are added. History lists a commit before its parents in either order, so the rows decide which is the newest.
-- **Two other commits are compared,** from the lower row to the upper one, with `git diff-tree` between them. The title is **Compare**, then the two short hashes with an arrow, and the panel lists each one with its subject. A button with Lucide's `arrow-left-right` swaps them.
+- **Two other commits are compared,** from the lower row to the upper one, with `git diff-tree` between them. The title is **Compare**, then the two short hashes with an arrow, whose tooltip has both hashes in full, and the panel lists each one with its subject. A button with Lucide's `arrow-left-right` swaps them.
 - **Three or more that aren't a run** don't make one diff, and the panel says so and asks for a run or two commits instead.
 
 **A branch is reviewed against the main branch.** That's the branch `origin/HEAD` names, or a local `main` or `master`, as for the counts beside a branch. A local branch's row in the refs panel shows a button with Lucide's `git-compare` on hover, and its menu has **Review Against main**. Branch > Review Against main, with Shift-Command-R, reviews the branch the worktree is on. The main branch itself, and its upstream, have nothing to review against.

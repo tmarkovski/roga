@@ -90,14 +90,16 @@ struct HistoryBenchmark {
             rows = try order.next(screenRows + LaneLayout.longestLine)
             lap("order the first screen")
             var layout = LaneLayout(graph: opened)
-            try layout.append(rows, isComplete: order.isFinished)
+            let fitOnFirstScreen = order.isFinished
+            try layout.append(rows, isComplete: fitOnFirstScreen)
             lap("lay out the first screen")
             timings["first screen", default: []].append(clock.now - firstStart)
             countedForFirstScreen = order.countedCommitsSoFar
             let rest = try order.next(Int.max)
             rows += rest
             lap("order the rest")
-            try layout.append(rest, isComplete: true)
+            // A history that fit on the first screen is laid out already.
+            if !fitOnFirstScreen { try layout.append(rest, isComplete: true) }
             lap("lay out the rest")
             graph = opened
             lanes = layout

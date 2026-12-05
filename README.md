@@ -22,12 +22,12 @@ Other Git clients were built for people clicking through Git. Today you're more 
 
 ## What it does
 
-- **Shows what every agent is doing.** Each worktree has a row in the sidebar. Install the hooks for Claude Code or Codex from Settings, and that row says whether its agent is working, finished or waiting for your OK.
-- **Reviews a branch like a pull request.** You get the commits since it left main and one combined diff, with the changed words highlighted.
-- **Asks the agent you already have.** Claude Code or Codex can resolve a merge conflict, write a commit message or work out why Git refused a command. They use the sign-in you already have, so there are no API keys, no AI add-on to pay for, and no limits from Roga.
-- **Stays fast on huge repositories.** Roga reads Git's commit-graph file directly and loads only the rows on screen. Checking out a branch in the Linux kernel [takes about 0.4 seconds](docs/performance/README.md).
-- **Leaves Git in charge.** It runs the Git you already have and keeps no hidden state, so you can drop to the command line at any moment.
-- **Plays your history back.** Roga can replay a branch as a metro map, ending on a poster of what the team got done, and save it as a video or an image.
+- Each worktree has a row in the sidebar. Install the Claude Code or Codex hooks from Settings, and the row shows whether its agent is working, finished or waiting for your OK.
+- You can review a branch the way you'd review a pull request: the commits since it left main, and one combined diff with the changed words highlighted.
+- Whichever of Claude Code or Codex you already use can resolve a merge conflict, write a commit message or work out why Git refused a command. It runs on the sign-in you already have, so you don't need an API key or a paid AI add-on, and Roga adds no limits of its own.
+- Huge repositories stay fast. Roga reads Git's commit-graph file directly and loads only the rows on screen, and checking out a branch in the Linux kernel [takes about 0.4 seconds](docs/performance/README.md).
+- Git stays in charge. Roga runs the Git you already have and keeps no hidden state, so you can drop to the command line at any moment.
+- It can also replay a branch as a metro map, ending on a poster of what the team got done, and save it as a video or an image.
 
 ## Installing
 
@@ -41,8 +41,6 @@ It keeps itself up to date with Sparkle.
 
 ## Finding your way around
 
-If you're curious why Roga works the way it does, these are the places to start:
-
 | Read | To find out |
 | --- | --- |
 | [VISION.md](VISION.md) | What Roga is trying to be, and what it deliberately won't be |
@@ -52,7 +50,7 @@ If you're curious why Roga works the way it does, these are the places to start:
 | [docs/performance](docs/performance/README.md) | What's been measured and improved |
 | [site](site/README.md) | The landing page at roga.sh |
 
-Almost all of the code is in the [RogaKit](RogaKit/Sources) package. A few good places to start reading:
+Almost all of the code is in the [RogaKit](RogaKit/Sources) package. Some good places to start reading it:
 
 - [`CommitGraph`](RogaKit/Sources/CommitGraph) reads Git's commit-graph files, orders history and lays out the graph.
 - [`RepositoryEngine`](RogaKit/Sources/RepositoryEngine) keeps one session per repository, loading history, status and diffs, and watching the file system.
@@ -73,7 +71,7 @@ export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="$(sysctl -n hw.ncpu)"
 swift test --package-path RogaKit
 ```
 
-The first line has the tests run as many at a time as the Mac has cores, as CI runs them. Without it, Swift Testing starts every test in a target at once, and each test's time limit then covers the whole target, so hundreds of the RogaUI tests run out of time. The variable is Swift Testing's own and is still named experimental. Claude Code sessions in this repository get it from `.claude/settings.json`.
+The first line caps how many tests run at once at the Mac's core count, which is what CI does. Without it, Swift Testing starts every test in a target at the same time, each test's time limit ends up covering the whole target, and hundreds of RogaUI tests time out. It's Swift Testing's own variable, even though the name still says experimental. Claude Code sessions in this repository pick it up from `.claude/settings.json`.
 
 ## License
 
