@@ -23,7 +23,7 @@ extension BranchModelTests {
         let model = try await measuredModel(clones)
         #expect(model.branch.mainDistance == nil)
         #expect(!model.branch.comparesWithMain)
-        #expect(model.branch.upstreamLine() == "Up to date with origin/main")
+        #expect(model.branch.upstreamLine() == "Up to date with origin")
         #expect(model.branch.mainDetail() == nil)
     }
 
@@ -37,14 +37,26 @@ extension BranchModelTests {
         await model.branch.quietFetch?.value
         await model.check?.value
         #expect(model.branch.fetchRecord.lastFetched != nil)
-        #expect(model.branch.upstreamLine() == "Up to date with origin/main")
+        #expect(model.branch.upstreamLine() == "Up to date with origin")
         #expect(model.branch.summary() == "origin/main · up to date · fetched just now")
 
         try await git("remote", "set-url", "origin", clones.folder + "/gone.git", in: clones.work)
         model.branch.fetch()
         await model.branch.running?.value
         #expect(model.branch.fetchRecord.failure != nil)
-        #expect(model.branch.upstreamLine() == "Up to date with origin/main")
+        #expect(model.branch.upstreamLine() == "Up to date with origin")
+    }
+
+    /// A branch that has another name on the remote names the whole upstream.
+    @Test func aRenamedBranchsLineNamesItsWholeUpstream() async throws {
+        let clones = try await clones()
+        try await git("switch", "--quiet", "--create", "agent/fix", in: clones.work)
+        try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
+        try await git("push", "--quiet", "--set-upstream", "origin", "HEAD", in: clones.work)
+        try await git("branch", "-m", "fix-login", in: clones.work)
+        try await commit("Two", in: clones.work, file: "two.txt", text: "2\n")
+        let model = try await measuredModel(clones)
+        #expect(model.branch.upstreamLine() == "1 ahead of origin/agent/fix")
     }
 
     /// With more than one remote, the line says which one the branch tracks.
@@ -56,7 +68,7 @@ extension BranchModelTests {
         try await git("push", "--quiet", "--set-upstream", "fork", "HEAD", in: clones.work)
         try await commit("Two", in: clones.work, file: "two.txt", text: "2\n")
         let model = try await measuredModel(clones)
-        #expect(model.branch.upstreamLine() == "1 ahead of fork/agent/fix")
+        #expect(model.branch.upstreamLine() == "1 ahead of fork")
         #expect(model.branch.mainDetail()?.value == "2 ahead, 0 behind origin/main")
     }
 
@@ -67,7 +79,7 @@ extension BranchModelTests {
         try await pushFromOther(clones, file: "theirs.txt", text: "2\n")
         try await git("fetch", "--quiet", in: clones.work)
         let model = try await measuredModel(clones)
-        #expect(model.branch.upstreamLine() == "1 ahead, 2 behind origin/main")
+        #expect(model.branch.upstreamLine() == "1 ahead, 2 behind origin")
     }
 
     @Test func thePopoverSaysHowFarABranchIsFromTheRemotesMain() async throws {
@@ -93,7 +105,7 @@ extension BranchModelTests {
         try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
         try await git("push", "--quiet", "--set-upstream", "origin", "HEAD", in: clones.work)
         let model = try await measuredModel(clones)
-        #expect(model.branch.upstreamLine() == "Up to date with origin/agent/fix")
+        #expect(model.branch.upstreamLine() == "Up to date with origin")
         #expect(model.branch.mainDetail()?.detail == "Has every commit on origin/main")
         #expect(model.branch.upstreamDetail()?.value == "origin/agent/fix")
         #expect(model.branch.upstreamDetail()?.detail?.hasPrefix("Up to date") == true)

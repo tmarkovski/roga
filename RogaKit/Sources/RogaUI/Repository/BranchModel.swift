@@ -1667,19 +1667,25 @@ final class BranchModel {
     }
 
     /// The line under the branch's name in the branch row (decision 133): how
-    /// far the branch is from its upstream, ahead first, and then the
-    /// upstream, which says which remote the branch tracks, as in
-    /// `1 ahead, 2 behind origin/agent/fix`. A line that doesn't fit is cut
-    /// at its end, so the counts always show. A branch without an upstream
-    /// says why instead, as in `Not pushed yet`.
+    /// far the branch is from its upstream, ahead first, and then which
+    /// remote the branch tracks, as in `1 ahead, 2 behind origin`. When the
+    /// branch has another name on the remote, as after Rename Branch…, the
+    /// line names the whole upstream, as in `2 ahead of origin/agent/fix`. A
+    /// line that doesn't fit is cut at its end, so the counts always show. A
+    /// branch without an upstream says why instead, as in `Not pushed yet`.
     ///
     /// It never says when Roga last fetched, or that a fetch failed, which
     /// the Fetch button's tooltip and the branch's popover say.
     func upstreamLine() -> String {
         guard let status else { return "" }
-        guard let upstream = status.upstream.map(Ref.shortName) else {
+        guard let fullUpstream = status.upstream else {
             if status.upstreamIsGone { return "Upstream branch missing" }
             return status.pushRemote == nil ? "No remote" : "Not pushed yet"
+        }
+        let upstream = if let remote = status.remote, status.upstreamOnRemote == status.branch {
+            remote
+        } else {
+            Ref.shortName(fullUpstream)
         }
         switch (status.ahead, status.behind) {
         case (0, 0): return "Up to date with \(upstream)"
