@@ -573,6 +573,19 @@ public actor RepositorySession {
         return try await git.text(command).split(separator: "\n").compactMap { ObjectID(hex: String($0)) }
     }
 
+    /// How long after one of its fetches Roga waits before it fetches by itself
+    /// again (decision 20).
+    public static let quietFetchInterval: Duration = .seconds(60)
+
+    /// Whether `fetchQuietly(from:minimumInterval:timeLimit:)` would have
+    /// anything to do: a fetch to run, or one that's running to wait for. A
+    /// window asks first, so that it shows a fetch only when there is one.
+    public func quietFetchIsDue(minimumInterval: Duration = quietFetchInterval) -> Bool {
+        if runningFetch != nil { return true }
+        guard let lastQuietFetch else { return true }
+        return ContinuousClock.now - lastQuietFetch >= minimumInterval
+    }
+
     /// Fetches by itself, without asking anyone, as long as this repository
     /// hasn't done that within `minimumInterval`, and returns what became of the
     /// latest fetch (decision 20). A fetch that's running already is waited for.
@@ -583,14 +596,14 @@ public actor RepositorySession {
     ///   a stalled connection would otherwise hold up every later fetch.
     public func fetchQuietly(
         from remote: String,
-        minimumInterval: Duration = .seconds(60),
+        minimumInterval: Duration = quietFetchInterval,
         timeLimit: Duration = .seconds(60)
     ) async -> FetchRecord {
         if let runningFetch {
             _ = await runningFetch.value
             return lastFetch()
         }
-        if let lastQuietFetch, ContinuousClock.now - lastQuietFetch < minimumInterval { return lastFetch() }
+        guard quietFetchIsDue(minimumInterval: minimumInterval) else { return lastFetch() }
         lastQuietFetch = .now
         let git = git
         let command = RemoteCommands.quietFetch(from: remote, in: location.commonDirectory)

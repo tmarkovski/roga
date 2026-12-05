@@ -357,7 +357,7 @@ final class BranchModel {
     /// its branch has no commits yet.
     private(set) var status: BranchStatus?
     /// How far the branch is from the main branch on the remote, which the
-    /// branch row says under the branch's name (decision 120), or nil when
+    /// branch's popover says (decisions 120 and 133), or nil when
     /// the repository has no main branch, this is the main branch, or it
     /// hasn't been worked out yet.
     var mainDistance: MainDistance? {
@@ -626,11 +626,17 @@ final class BranchModel {
     /// repository, unless the user turned that off (decision 20). Nothing shows
     /// while it runs or if it fails, except under the branch's name, in its
     /// tooltip and in its popover. The session decides whether it's been long
-    /// enough since the last one.
+    /// enough since the last one, and the Fetch button turns only when it has
+    /// been, since even a quick fetch plays a whole drop.
     func fetchByItself() {
         guard fetchesByItself(), action == nil, quietFetch == nil, let remote = status?.remote else { return }
-        isFetchingByItself = true
         quietFetch = Task {
+            // Someone may have started something while the session answered.
+            guard await session.quietFetchIsDue(), action == nil else {
+                quietFetch = nil
+                return
+            }
+            isFetchingByItself = true
             let before = fetchRecord
             let record = await session.fetchQuietly(from: remote)
             fetchRecord = record
@@ -1629,11 +1635,11 @@ final class BranchModel {
     }
 
     /// The upstream, how far the branch is from it, and when Roga last
-    /// fetched, which the branch's tooltip says, and the line under the name
-    /// of the main branch, and the first line of the menu bar's Branch menu.
+    /// fetched, which the branch's tooltip says, and the first line of the
+    /// menu bar's Branch menu.
     func summary(now: Date = Date()) -> String {
         var parts: [String] = []
-        if let failure = fetchRecord.failure, !failure.isEmpty, !isFetchingByItself, action != .fetching, let remote = status?.remote {
+        if fetchFailed, let remote = status?.remote {
             parts.append("couldn't reach \(remote)")
         } else if let status {
             if let upstream = status.upstream {
@@ -1652,12 +1658,41 @@ final class BranchModel {
                 parts.append("no remote")
             }
         }
-        if isFetchingByItself || action == .fetching {
+        if isFetching {
             parts.append("fetching…")
         } else if let date = fetchRecord.lastFetched {
             parts.append("fetched " + Self.age(of: date, now: now))
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// The line under the branch's name in the branch row (decision 133): how
+    /// far the branch is from its upstream, ahead first, and then which
+    /// remote the branch tracks, as in `1 ahead, 2 behind origin`. When the
+    /// branch has another name on the remote, as after Rename Branch…, the
+    /// line names the whole upstream, as in `2 ahead of origin/agent/fix`. A
+    /// line that doesn't fit is cut at its end, so the counts always show. A
+    /// branch without an upstream says why instead, as in `Not pushed yet`.
+    ///
+    /// It never says when Roga last fetched, or that a fetch failed, which
+    /// the Fetch button's tooltip and the branch's popover say.
+    func upstreamLine() -> String {
+        guard let status else { return "" }
+        guard let fullUpstream = status.upstream else {
+            if status.upstreamIsGone { return "Upstream branch missing" }
+            return status.pushRemote == nil ? "No remote" : "Not pushed yet"
+        }
+        let upstream = if let remote = status.remote, status.upstreamOnRemote == status.branch {
+            remote
+        } else {
+            Ref.shortName(fullUpstream)
+        }
+        switch (status.ahead, status.behind) {
+        case (0, 0): return "Up to date with \(upstream)"
+        case (let ahead, 0): return "\(ahead.formatted()) ahead of \(upstream)"
+        case (0, let behind): return "\(behind.formatted()) behind \(upstream)"
+        case (let ahead, let behind): return "\(ahead.formatted()) ahead, \(behind.formatted()) behind \(upstream)"
+        }
     }
 
     // MARK: How far the branch is from main
@@ -1669,50 +1704,13 @@ final class BranchModel {
         return !isFetching
     }
 
-    /// Whether the line under the branch's name compares with the main
-    /// branch, rather than saying what `summary(now:)` does. The main branch
-    /// itself, and a branch whose upstream is the main branch on the remote,
-    /// have their upstream to say it.
+    /// Whether the branch's popover says how far the branch is from the main
+    /// branch on the remote. The main branch itself, and a branch whose
+    /// upstream is the main branch on the remote, have their upstream to say
+    /// it.
     var comparesWithMain: Bool {
         guard let mainDistance, let status else { return false }
         return status.upstream != mainDistance.base
-    }
-
-    /// The line under the branch's name in the branch row (decision 120), as
-    /// in `4 ahead, 12 behind origin/main`, and the part that's never cut,
-    /// as in `2 files would conflict`, which is orange.
-    ///
-    /// How far ahead always shows, since it's how much work the branch holds,
-    /// and how far behind once it isn't zero. A merge that would conflict
-    /// comes before how far ahead. After a fetch that failed, it says how old
-    /// its numbers are.
-    func mainLine(now: Date = Date()) -> (words: String, conflicts: String?) {
-        guard comparesWithMain, let distance = mainDistance, let status else { return (summary(now: now), nil) }
-        let base = distance.baseName
-        let conflicts = distance.conflicts ?? []
-        var words: String
-        if !conflicts.isEmpty {
-            words = "\(distance.behind.formatted()) behind \(base)"
-        } else {
-            switch (distance.ahead, distance.behind) {
-            case (0, 0): words = "Same as \(base)"
-            case (let ahead, 0): words = "\(ahead.formatted()) ahead of \(base)"
-            case (0, let behind): words = "\(behind.formatted()) behind \(base)"
-            case (let ahead, let behind): words = "\(ahead.formatted()) ahead, \(behind.formatted()) behind \(base)"
-            }
-        }
-        if status.upstream == nil, !status.upstreamIsGone, status.pushRemote != nil {
-            words += " · not pushed yet"
-        }
-        if fetchFailed {
-            if let date = fetchRecord.lastFetched {
-                words += " · as of " + Self.age(of: date, now: now)
-            } else if let remote = status.remote {
-                words += " · couldn't reach \(remote)"
-            }
-        }
-        let files = conflicts.count == 1 ? "1 file" : "\(conflicts.count.formatted()) files"
-        return (words, conflicts.isEmpty ? nil : "\(files) would conflict")
     }
 
     /// What the branch's popover says about its upstream: what it is, and
@@ -1742,8 +1740,8 @@ final class BranchModel {
 
     /// What the branch's popover says about the main branch on the remote:
     /// how far the branch is from it, then which files a merge would conflict
-    /// in, or how many commits it would bring in. It's nil while the line
-    /// under the branch's name doesn't compare with it.
+    /// in, or how many commits it would bring in. It's nil while
+    /// `comparesWithMain` is false.
     func mainDetail(now: Date = Date()) -> (value: String, detail: String, conflicts: Bool)? {
         guard comparesWithMain, let distance = mainDistance else { return nil }
         let base = distance.baseName

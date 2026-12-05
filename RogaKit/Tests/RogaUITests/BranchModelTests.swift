@@ -121,13 +121,42 @@ struct BranchModelTests {
     // MARK: The Fetch button
 
     @Test func fetchingByItselfShowsOnTheFetchButton() async throws {
+        nonisolated final class Changes: @unchecked Sendable { var count = 0 }
+        let clones = try await clones()
+        let model = model(clones)
+        let turned = Changes()
+        withObservationTracking {
+            _ = model.branch.isFetching
+        } onChange: {
+            turned.count += 1
+        }
+        await model.appear()
+        #expect(model.branch.quietFetch != nil)
+        await model.branch.quietFetch?.value
+        #expect(turned.count == 1)
+        #expect(!model.branch.isFetching)
+    }
+
+    /// Within a minute of the last fetch, the session doesn't fetch again, so
+    /// the button mustn't play a drop as if it had (decision 20).
+    @Test func becomingActiveSoonAfterAFetchLeavesTheFetchButtonStill() async throws {
+        nonisolated final class Changes: @unchecked Sendable { var count = 0 }
         let clones = try await clones()
         let model = model(clones)
         await model.appear()
-        #expect(model.branch.quietFetch != nil)
-        #expect(model.branch.isFetching)
         await model.branch.quietFetch?.value
-        #expect(!model.branch.isFetching)
+        let fetched = model.branch.fetchRecord
+        let turned = Changes()
+        withObservationTracking {
+            _ = model.branch.isFetching
+        } onChange: {
+            turned.count += 1
+        }
+        model.becameActive()
+        await model.branch.quietFetch?.value
+        #expect(turned.count == 0)
+        #expect(model.branch.quietFetch == nil)
+        #expect(model.branch.fetchRecord == fetched)
     }
 
     /// The house drops through the button while it runs, and the counts say
