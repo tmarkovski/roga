@@ -524,9 +524,62 @@ struct CommitTableBadgeTests {
         #expect(remote.nameAndRemote.name == "tm/fix")
         #expect(remote.nameAndRemote.remote == "origin")
         // Everywhere that names it in words still has the whole name.
-        #expect(remote.spokenTitle == "origin/tm/fix")
+        #expect(remote.spokenTitle == "origin/tm/fix, not tracked here")
         #expect(Badge(title: "tm/fix", kind: .branch).nameAndRemote.remote == nil)
         #expect(Badge(title: "release/1.0", kind: .tag).nameAndRemote.name == "release/1.0")
+        // Once its color says which remote it's on, it doesn't name it.
+        let colored = remote.colored(by: RemoteOrder(["origin", "upstream"]))
+        #expect(colored.nameAndRemote.name == "tm/fix")
+        #expect(colored.nameAndRemote.remote == nil)
+        #expect(colored.spokenTitle == "origin/tm/fix, not tracked here")
+    }
+
+    /// A local branch takes the color of the remote its upstream is on, wherever
+    /// the upstream is, and a remote's branch its own remote's (decision 134).
+    @Test func aBadgeTakesItsRemotesColor() {
+        let order = RemoteOrder(["upstream", "origin", "backup"])
+        let tracking = Badge(title: "fix", kind: .branch, refName: "refs/heads/fix", tracks: "refs/remotes/upstream/fix").colored(by: order)
+        #expect(tracking.colors.slot == 2)
+        // Its upstream is on another commit, so it has no cloud here.
+        #expect(tracking.colors.clouds.isEmpty)
+        #expect(Badge(title: "fix", kind: .branch, refName: "refs/heads/fix").colored(by: order).colors.slot == nil)
+
+        let here = Badge(
+            title: "main", kind: .currentBranch, refName: "refs/heads/main", upstream: "refs/remotes/origin/main",
+            otherRemoteBranches: ["refs/remotes/upstream/main"], tracks: "refs/remotes/origin/main"
+        ).colored(by: order)
+        #expect(here.colors.slot == 0)
+        #expect(here.colors.clouds == [0, 2])
+        #expect(here.isCloudFilled(0))
+        #expect(!here.isCloudFilled(1))
+
+        let tracked = Badge(title: "backup/fix", kind: .remoteBranch, refName: "refs/remotes/backup/fix", isTracked: true).colored(by: order)
+        #expect(tracked.colors.slot == 1)
+        #expect(tracked.colors.clouds == [1])
+        #expect(tracked.isCloudFilled(0))
+        #expect(tracked.spokenTitle == "backup/fix, tracked by a branch here")
+        let untracked = Badge(title: "backup/old", kind: .remoteBranch, refName: "refs/remotes/backup/old").colored(by: order)
+        #expect(!untracked.isCloudFilled(0))
+
+        #expect(Badge(title: "v1", kind: .tag, refName: "refs/tags/v1").colored(by: order).colors.slot == nil)
+        #expect(Badge(title: "HEAD", kind: .detachedHead).colored(by: order).colors.slot == nil)
+        // The ring around HEAD's dot takes the current branch's color.
+        #expect(CommitRowContent(shortID: "a", badges: [tracking, here]).currentSlot == 0)
+    }
+
+    /// With more remotes than colors, a remote's branch names its remote again
+    /// when another remote has its color.
+    @Test func aRemotesBranchNamesItsRemoteWhenAnotherSharesItsColor() {
+        let count = GitColors.remoteColorCount
+        let order = RemoteOrder(["origin"] + (1...count).map { "r\($0)" })
+        func remote(of badge: String) -> String? {
+            Badge(title: badge + "/fix", kind: .remoteBranch, refName: "refs/remotes/\(badge)/fix").colored(by: order).nameAndRemote.remote
+        }
+        // origin and the last remote share the first color, and the rest have
+        // one each.
+        #expect(remote(of: "origin") == "origin")
+        #expect(remote(of: "r\(count)") == "r\(count)")
+        #expect(remote(of: "r1") == nil)
     }
 
     @Test func aRemotesBranchIsWiderThanItsNameForItsRemote() throws {
@@ -535,7 +588,7 @@ struct CommitTableBadgeTests {
         let remote = CommitRowContent(shortID: "a", badges: [Badge(title: "origin/tm/fix", kind: .remoteBranch)])
         let localWidth = try #require(CommitRowLayout(content: local, size: size).badges.first).width
         let remoteWidth = try #require(CommitRowLayout(content: remote, size: size).badges.first).width
-        let style = CommitCellView.BadgeLook.of(.remoteBranch).remoteStyle
+        let style = CommitCellView.BadgeLook.of(Badge(title: "origin/tm/fix", kind: .remoteBranch)).remoteStyle
         #expect(remoteWidth >= localWidth + CommitRowLayout.width(of: "origin", in: style))
     }
 

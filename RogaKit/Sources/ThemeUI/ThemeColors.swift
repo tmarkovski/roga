@@ -36,6 +36,37 @@ public struct ThemeColor: Sendable {
     }
 }
 
+/// The colors of one remote, which a branch takes when its upstream is on that
+/// remote, and a remote's own branches take (decision 134).
+public struct RemoteColor: Sendable {
+    /// Its clouds, a branch's icon in the refs panel, the edge of an outlined
+    /// badge and the ring around the commit `HEAD` is on.
+    public let mark: ThemeColor
+    /// The name on an outlined badge, deep enough to read as text.
+    public let text: ThemeColor
+    /// What fills the badge and the name of the branch checked out here, deep
+    /// enough for `ThemeColors.onCurrent` to read on it.
+    public let fill: ThemeColor
+
+    init(mark: ThemeColor, text: ThemeColor, fill: ThemeColor) {
+        self.mark = mark
+        self.text = text
+        self.fill = fill
+    }
+
+    /// One color for marks, a deeper one for text, and one for fills, in sRGB.
+    /// A fill is the mark's color in dark mode, under dark text.
+    init(srgb light: Int, _ dark: Int, text lightText: Int, _ darkText: Int, fill lightFill: Int) {
+        self.init(mark: ThemeColor(srgb: light, dark), text: ThemeColor(srgb: lightText, darkText), fill: ThemeColor(srgb: lightFill, dark))
+    }
+
+    /// The same in Display P3, where text and fills in light mode share the
+    /// deeper color, and everything in dark mode is the lane's own.
+    init(p3 light: Int, _ dark: Int, deep lightDeep: Int) {
+        self.init(mark: ThemeColor(p3: light, dark), text: ThemeColor(p3: lightDeep, dark), fill: ThemeColor(p3: lightDeep, dark))
+    }
+}
+
 /// What a theme colors: the graph and the branches, what changed, the sides of a
 /// conflict and the commands in a terminal block (decision 71). Everything else
 /// keeps Roga's own colors whichever theme is chosen: the neutral surfaces and
@@ -46,13 +77,18 @@ public struct ThemeColors: Sendable {
     /// `LaneLayout.colors`. Neither theme has an orange among them, because
     /// orange means a click would run something (decision 19).
     public let lanes: [ThemeColor]
-    /// The current branch wherever it shows: its badge's fill, the ring around the
-    /// commit `HEAD` is on, and its icon in the refs panel.
+    /// The colors remotes take, in `RemoteOrder`'s order, going round again
+    /// past the last (decision 134). A branch takes the color of the remote its
+    /// upstream is on, wherever it shows.
+    public let remotes: [RemoteColor]
+    /// A branch whose upstream isn't on a remote, because it has none or it's
+    /// gone, and a detached `HEAD`. It's Roga's own gray in every theme.
+    public let noRemote: RemoteColor
+    /// The tip of the branch being pulled in a pull's dialog, and `HEAD` in the
+    /// first run's lane, which are pictures of no branch in particular.
     public let current: ThemeColor
-    /// Text on the current branch's badge.
+    /// Text on the filled badge and name of the branch checked out here.
     public let onCurrent: ThemeColor
-    /// The name of any other local branch.
-    public let otherBranch: ThemeColor
     /// What was added, and commits ahead of the upstream, as text and marks.
     public let added: ThemeColor
     /// What was removed, commits behind the upstream, conflicts and what's
@@ -77,6 +113,18 @@ public struct ThemeColors: Sendable {
     /// The parts of a command in the terminal block, which are the same in both
     /// appearances because the block is dark in both.
     public let command: CommandColors
+
+    /// The colors of the remote in a slot of `RemoteOrder`, or of no remote for
+    /// nil.
+    public func remote(_ slot: Int?) -> RemoteColor {
+        guard let slot else { return noRemote }
+        return remotes[slot % remotes.count]
+    }
+
+    /// Roga's own grays for no remote, the same in every theme: the gray of a
+    /// row's icons for marks, ink for an outlined badge's name, and a deeper
+    /// gray for a fill.
+    static let noRemote = RemoteColor(srgb: 0x76766F, 0xA9A9A3, text: 0x1F1F1E, 0xECECEA, fill: 0x5C5C58)
 }
 
 /// How the terminal block colors a command and what it printed.
@@ -112,9 +160,22 @@ extension ThemeColors {
             ThemeColor(srgb: 0x676450, 0xA59F85), // Stone
             ThemeColor(srgb: 0x0D906D, 0xA1EFE4), // Seafoam
         ],
+        // The first remote takes sky, which every branch but the current one
+        // had, so a repository with one remote looks much as it did. The
+        // second takes yellow, which stays apart from sky for the common
+        // red-green color blindness, as blue and violet don't. Text and fills
+        // go deeper in light mode where the lane's color is under 4.5:1 on
+        // white.
+        remotes: [
+            RemoteColor(srgb: 0x10819E, 0x66D9EF, text: 0x00566E, 0x66D9EF, fill: 0x10819E), // Sky
+            RemoteColor(srgb: 0x968505, 0xE6DB74, text: 0x6B5F00, 0xEEE59A, fill: 0x6B5F00), // Yellow
+            RemoteColor(srgb: 0x7240C0, 0xAE81FF, text: 0x6234AB, 0xC4A2FF, fill: 0x6234AB), // Violet
+            RemoteColor(srgb: 0x0D906D, 0xA1EFE4, text: 0x0A6E53, 0xB9F3EB, fill: 0x0A6E53), // Seafoam
+            RemoteColor(srgb: 0x2552AA, 0x6796E6, text: 0x2552AA, 0x8FB0EE, fill: 0x2552AA), // Blue
+        ],
+        noRemote: ThemeColors.noRemote,
         current: ThemeColor(srgb: 0x547A02, 0xA6E22E),
         onCurrent: ThemeColor(srgb: 0xFFFFFF, 0x272822),
-        otherBranch: ThemeColor(srgb: 0x00566E, 0x66D9EF),
         added: ThemeColor(srgb: 0x4D7000, 0xA6E22E),
         removed: ThemeColor(srgb: 0xCD1755, 0xFC5884),
         moved: ThemeColor(srgb: 0x036E8B, 0x66D9EF),
@@ -156,9 +217,19 @@ extension ThemeColors {
             ThemeColor(p3: 0xBB4ED2, 0xC85BDF), // Magenta
             ThemeColor(p3: 0x798096, 0xACB3CB), // Slate
         ],
+        // Monokai's order: sky, gold, lavender, mint and blue. Text and fills
+        // in light mode are each darkened in OKLCH, keeping its hue, until it
+        // clears 5:1 on white.
+        remotes: [
+            RemoteColor(p3: 0x028BB7, 0x5BC7F5, deep: 0x0077A2), // Sky
+            RemoteColor(p3: 0xA47916, 0xE1AB3A, deep: 0x916700), // Gold
+            RemoteColor(p3: 0x9C68C4, 0xCE99F8, deep: 0x8A56B1), // Lavender
+            RemoteColor(p3: 0x009375, 0x62D6B4, deep: 0x007F62), // Mint
+            RemoteColor(p3: 0x5380C9, 0x6896E0, deep: 0x426EB5), // Blue
+        ],
+        noRemote: ThemeColors.noRemote,
         current: ThemeColor(p3: 0x008939, 0x65DB80),
         onCurrent: ThemeColor(srgb: 0xFFFFFF, 0x1C1C1C),
-        otherBranch: ThemeColor(p3: 0x117EA5, 0x5BC7F5),
         added: ThemeColor(p3: 0x008939, 0x65DB80),
         removed: ThemeColor(p3: 0xB2594D, 0xF09283),
         moved: ThemeColor(p3: 0x117EA5, 0x5BC7F5),

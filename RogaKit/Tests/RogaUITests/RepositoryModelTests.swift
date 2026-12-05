@@ -1241,4 +1241,27 @@ struct RowBadgeTests {
     @Test func aTagIsUnaffected() {
         #expect(titles(ref("refs/heads/main", upstream: "refs/remotes/origin/main"), ref("refs/remotes/origin/main"), ref("refs/tags/v1.0")) == ["main", "v1.0"])
     }
+
+    /// A branch's badge says which remote branch it tracks wherever that is, so
+    /// that it takes its remote's color, and a remote's branch says whether a
+    /// branch here tracks it, which fills its cloud (decision 134).
+    @Test func aBadgeSaysWhatItTracksAndWhetherItsTracked() {
+        let badges = RepositoryModel.badges(
+            for: [
+                ref("refs/heads/main", upstream: "refs/remotes/origin/main"),
+                ref("refs/heads/gone", upstream: "refs/remotes/origin/gone"),
+                ref("refs/heads/local", upstream: "refs/heads/main"),
+                ref("refs/remotes/upstream/fix"),
+                ref("refs/remotes/upstream/old"),
+            ],
+            currentBranch: nil,
+            remoteBranches: ["refs/remotes/origin/main", "refs/remotes/upstream/fix", "refs/remotes/upstream/old"],
+            tracked: ["refs/remotes/origin/main", "refs/remotes/upstream/fix"]
+        )
+        #expect(badges.map(\.title) == ["main", "gone", "local", "upstream/fix", "upstream/old"])
+        // main's upstream is on another commit, but its badge still takes its
+        // color. An upstream that's gone, or a branch here, gives none.
+        #expect(badges.map(\.tracks) == ["refs/remotes/origin/main", nil, nil, nil, nil])
+        #expect(badges.map(\.isTracked) == [false, false, false, true, false])
+    }
 }

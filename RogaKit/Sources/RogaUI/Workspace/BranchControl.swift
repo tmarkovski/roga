@@ -38,15 +38,19 @@ struct BranchControl: View {
         // Often enough to keep the tooltip's `fetched 4 min ago` right.
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let line = Self.secondLine(branch: branch, worktree: worktree)
+            let upstream = Self.upstream(branch: branch, worktree: worktree)
+            let slot = branch.upstreamSlot
             Button {
                 showsDetail.toggle()
             } label: {
                 VStack(alignment: .leading, spacing: BranchBar.textSpacing) {
                     HStack(spacing: 5) {
-                        // As big as the branch's icon in the refs panel.
+                        // As big as the branch's icon in the refs panel,
+                        // and in its upstream's remote's color, as there
+                        // (decision 134).
                         Icon.branch.image
                             .font(.system(size: RefIcon.size))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(slot == nil ? .secondary : Palette.remote(slot).mark)
                         name
                     }
                     .font(.system(size: BranchBar.fontSize))
@@ -58,10 +62,24 @@ struct BranchControl: View {
                                 .font(.system(size: RefIcon.size))
                                 .padding(.trailing, 4)
                         }
-                        // A space while there's nothing to say yet, so that the
-                        // name doesn't move when the line arrives.
-                        Text(line.isEmpty ? " " : line)
-                            .truncationMode(.tail)
+                        if let upstream {
+                            // The counts come first and stay whole, and the
+                            // upstream follows its remote's cloud, which is
+                            // filled because the branch tracks it.
+                            Text(upstream.lead)
+                                .layoutPriority(1)
+                            CloudMark(isFilled: true)
+                                .foregroundStyle(Palette.remote(slot).mark)
+                                .frame(width: 12, height: 12)
+                                .padding(.trailing, 3)
+                            Text(upstream.name)
+                                .truncationMode(.tail)
+                        } else {
+                            // A space while there's nothing to say yet, so that
+                            // the name doesn't move when the line arrives.
+                            Text(line.isEmpty ? " " : line)
+                                .truncationMode(.tail)
+                        }
                     }
                     .font(.system(size: BranchBar.fontSize))
                     .frame(height: BranchBar.textHeight)
@@ -142,6 +160,14 @@ struct BranchControl: View {
         if worktree.branch == nil { return "Not on a branch" }
         if worktree.head == nil { return "No commits yet" }
         return branch.upstreamLine()
+    }
+
+    /// The line under the name in two parts, while it ends with the upstream,
+    /// so that a cloud can go before the upstream.
+    private static func upstream(branch: BranchModel, worktree: Worktree) -> (lead: String, name: String)? {
+        guard worktree.branch != nil, worktree.head != nil else { return nil }
+        let line = branch.upstreamLineParts()
+        return line.upstream.map { (line.lead, $0) }
     }
 
     /// The worktree's folder, then the branch's upstream and when Roga last

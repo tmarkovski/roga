@@ -134,13 +134,18 @@ struct RefsPanel: View {
                     }) {
                         let trackers = refs.trackers
                         ForEach(details.remotes, id: \.name) { remote in
-                            RefRemoteRow(name: remote.name, detail: remote.address ?? "Remote configuration missing", menu: remoteMenu(remote))
+                            RefRemoteRow(
+                                name: remote.name,
+                                detail: remote.address ?? "Remote configuration missing",
+                                color: Palette.remote(refs.remoteOrder.slot(of: remote.name)).mark,
+                                menu: remoteMenu(remote)
+                            )
                             ForEach(rows.remotes[remote.name] ?? []) { row in
                                 switch row.content {
                                 case .folder(let ref, let name, let count, let isCollapsed):
                                     folderRow(ref: ref, name: name, count: count, isCollapsed: isCollapsed, depth: row.depth)
                                 case .branch(let branch, let title):
-                                    remoteBranchRow(branch, title: title, depth: row.depth, trackers: trackers[branch.name] ?? [], current: details.currentBranch)
+                                    remoteBranchRow(branch, title: title, depth: row.depth, trackers: trackers[branch.name] ?? [])
                                 }
                             }
                         }
@@ -273,10 +278,12 @@ struct RefsPanel: View {
         }
     }
 
-    /// A local branch, on one line (decision 119). Its icon says whose it is and
-    /// where it's checked out: the current branch's green, or sky, and the icon
-    /// of the tab of a worktree that has it. What it says after its name is in
-    /// `BranchDetails.RowState`, and the rest is in its tooltip.
+    /// A local branch, on one line (decision 119). Its icon says where it's
+    /// checked out, with the icon of the tab of a worktree that has it, and
+    /// which remote it tracks, in that remote's color, or gray without an
+    /// upstream (decision 134). The branch checked out here has its name
+    /// filled in that color, as its badge in history is. What it says after
+    /// its name is in `BranchDetails.RowState`, and the rest is in its tooltip.
     ///
     /// - Parameter title: What's left of the branch's name after the folders
     ///   it's in.
@@ -285,10 +292,12 @@ struct RefsPanel: View {
         let isPicked = refs.picked.contains(branch.name)
         let icon: Icon = if otherWorktree == nil { .branch } else if branch.isWorktreeLocked { .lock } else { .worktree }
         let details = branch.details(isCurrent: isCurrent)
+        let slot = refs.slot(of: branch)
         return RefRow(
             icon: icon,
-            imageColor: isCurrent ? Palette.current : Palette.otherBranch,
+            imageColor: slot == nil ? .secondary : Palette.remote(slot).mark,
             title: title,
+            titleFill: isCurrent ? Palette.remote(slot).fill : nil,
             help: ([branch.shortName] + details).joined(separator: "\n"),
             accessibilityDetails: details.joined(separator: ", "),
             menu: isPicked ? pickedMenu(in: lists) : branchMenu(branch, isCurrent: isCurrent, otherWorktree: otherWorktree),
@@ -383,21 +392,14 @@ struct RefsPanel: View {
         return rows
     }
 
-    /// A remote branch, on one line. Its icon's color says whether a local
-    /// branch tracks it, in the colors of that branch (decision 119), and its
-    /// date is in its tooltip rather than at the end of its row.
+    /// A remote branch, on one line. Its icon is in its remote's color while a
+    /// local branch tracks it, as that branch's is, and gray while none does
+    /// (decisions 119 and 134). Its date is in its tooltip rather than at the
+    /// end of its row.
     ///
-    /// - Parameters:
-    ///   - trackers: The local branches that track it.
-    ///   - current: The full name of the branch checked out here.
-    private func remoteBranchRow(_ branch: RemoteBranchDetails, title: String, depth: Int, trackers: [BranchDetails], current: String?) -> some View {
-        let color: Color = if trackers.contains(where: { $0.name == current }) {
-            Palette.current
-        } else if trackers.isEmpty {
-            .secondary
-        } else {
-            Palette.otherBranch
-        }
+    /// - Parameter trackers: The local branches that track it.
+    private func remoteBranchRow(_ branch: RemoteBranchDetails, title: String, depth: Int, trackers: [BranchDetails]) -> some View {
+        let color: Color = trackers.isEmpty ? .secondary : Palette.remote(refs.remoteOrder.slot(ofRemoteBranch: branch.name)).mark
         let details = branch.details(trackedBy: trackers.map(\.shortName))
         return RefRow(
             icon: .branch,
@@ -924,6 +926,9 @@ private struct RefRow<Trailing: View, Commands: View>: View {
     let icon: Icon
     var imageColor = Color.secondary
     let title: String
+    /// The color its title is filled with, as a badge is, for the branch
+    /// checked out here (decision 134).
+    var titleFill: Color?
     var subtitle: String?
     /// Its tooltip, when it says more than the title does. The tooltip is the
     /// title's alone, so that a command's button shows its own.
@@ -965,12 +970,29 @@ private struct RefRow<Trailing: View, Commands: View>: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    // A title that doesn't fit fades out at its end
-                    // (decision 51).
-                    FadingText(title)
-                        .font(.system(size: 13))
-                        .foregroundStyle(isDimmed || isDone ? .secondary : .primary)
-                        .help(help ?? title)
+                    if let titleFill {
+                        // Filled as its badge is, it's cut short rather than
+                        // faded, since a fade would show in the fill.
+                        Text(title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.onCurrent)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .padding(.horizontal, 7)
+                            .frame(height: 20)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(titleFill))
+                            // The fill reaches back toward the icon, so that
+                            // the name stays where the other branches' are.
+                            .padding(.leading, -3)
+                            .help(help ?? title)
+                    } else {
+                        // A title that doesn't fit fades out at its end
+                        // (decision 51).
+                        FadingText(title)
+                            .font(.system(size: 13))
+                            .foregroundStyle(isDimmed || isDone ? .secondary : .primary)
+                            .help(help ?? title)
+                    }
                     Spacer(minLength: 0)
                     if !showsCommands {
                         HStack(spacing: 0) { trailing }
@@ -1066,7 +1088,8 @@ private enum RefIndent {
     }
 }
 
-/// A remote, on one line: the cloud where a branch has its icon, the remote's
+/// A remote, on one line: the cloud where a branch has its icon, filled in
+/// the remote's color, which its branches take (decision 134), the remote's
 /// name, and its address in gray right after it, rather than at the right,
 /// where its branches have their dates. On one line it's as tall as its
 /// branches, so the section's rows are all one height. An address that doesn't
@@ -1076,16 +1099,17 @@ private struct RefRemoteRow: View {
     let name: String
     /// Its address, or what to say when it has none.
     let detail: String
+    /// Its color, which its branches take.
+    let color: Color
     /// What right-clicking it offers.
     let menu: [RefMenu.Entry]
 
     var body: some View {
         HStack(spacing: RefIcon.gap) {
-            Icon.remote.image
-                .font(.system(size: RefIcon.size))
-                .foregroundStyle(.secondary)
+            CloudMark(isFilled: true)
+                .foregroundStyle(color)
+                .frame(width: 13, height: 13)
                 .frame(width: RefIcon.width)
-                .accessibilityHidden(true)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 FadingText(name)
                     .font(.system(size: 13))
@@ -1173,18 +1197,17 @@ private struct RefFolderRow: View {
     }
 }
 
-/// What a branch's row says after its name (decision 119): a checkmark for the
-/// branch checked out here, its counts, or that it's merged.
+/// What a branch's row says after its name (decision 119): its counts, or that
+/// it's merged. The branch checked out here says nothing, since its filled
+/// name says it's here (decision 134), and its tooltip and VoiceOver say
+/// "Checked out here".
 private struct BranchRowState: View {
     let state: BranchDetails.RowState
 
     var body: some View {
         switch state {
         case .checkedOut:
-            Icon.check.image
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Checked out")
+            EmptyView()
         case .counts(let behind, let ahead):
             AheadBehind(ahead: ahead, behind: behind)
         case .merged:
@@ -1236,7 +1259,7 @@ private struct RefsPill: View {
         let pill = refs.pill.flatMap { $0.isBelow == isBelow ? $0 : nil }
         ZStack {
             if let pill {
-                let color = pill.isCurrent ? Palette.current : Palette.otherBranch
+                let color = Palette.remote(pill.slot).mark
                 HStack(spacing: 5) {
                     // The arrows the counts have.
                     Text(isBelow ? "↓" : "↑")

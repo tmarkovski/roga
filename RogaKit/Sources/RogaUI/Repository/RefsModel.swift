@@ -78,6 +78,9 @@ final class RefsModel {
     }
 
     private(set) var content = Content.loading
+    /// The order the remotes take colors in, as history has it, from every
+    /// remote rather than the ones the filter leaves (decision 134).
+    private(set) var remoteOrder = RemoteOrder([String]())
     /// The worktree's submodules, from A to Z by path (decision 75). They're
     /// read apart from the refs, because they're the worktree's rather than the
     /// repository's, and they change with its files as well as its refs. A
@@ -182,6 +185,10 @@ final class RefsModel {
     private func show(_ new: Content) {
         guard new != content else { return }
         content = new
+        if case .loaded(let details) = new {
+            let order = RemoteOrder(details.remotes.map(\.name))
+            if order != remoteOrder { remoteOrder = order }
+        }
         sorted = nil
         grouped = nil
         // A picked branch that's gone, as one just deleted is, isn't picked.
@@ -210,9 +217,10 @@ final class RefsModel {
         var refs: [String] = []
         /// The folder of the worktree whose tab glows.
         var worktree: String?
-        /// Whether they're the branch checked out here and its upstream, which
-        /// light up in its green rather than in sky.
-        var isCurrent = false
+        /// The slot in `RemoteOrder` of the remote whose color they light up
+        /// in, which is the color of the branch's badge: its upstream's remote's,
+        /// or gray for nil (decision 134).
+        var slot: Int?
     }
 
     /// The pill at the edge of the list.
@@ -221,7 +229,8 @@ final class RefsModel {
         var name: String
         /// Whether its row is below the rows in view rather than above them.
         var isBelow: Bool
-        var isCurrent: Bool
+        /// The slot of the remote whose color its edge takes, as `Links` has it.
+        var slot: Int?
     }
 
     /// How long the pointer rests on something before what goes with it lights
@@ -295,7 +304,7 @@ final class RefsModel {
             // local ones and a local one above the remotes.
             target.hasPrefix(Ref.remoteBranchPrefix)
         }
-        return Pill(name: Ref.shortName(target), isBelow: isBelow, isCurrent: links.isCurrent)
+        return Pill(name: Ref.shortName(target), isBelow: isBelow, slot: links.slot)
     }
 
     /// What lights up with what the pointer rests on. A local branch lights up
@@ -304,6 +313,7 @@ final class RefsModel {
     /// first of them that a worktree has. A tab lights up its branch's row.
     static func links(for pointing: Pointing?, in details: RefDetails?) -> Links {
         guard let pointing, let details else { return Links() }
+        let order = RemoteOrder(details.remotes.map(\.name))
         switch pointing {
         case .ref(let name):
             if let branch = details.branches.first(where: { $0.name == name }) {
@@ -311,24 +321,37 @@ final class RefsModel {
                 return Links(
                     refs: isListed ? branch.upstream.map { [$0] } ?? [] : [],
                     worktree: branch.worktree,
-                    isCurrent: name == details.currentBranch
+                    slot: Self.slot(of: branch, in: order)
                 )
             }
             let trackers = details.branches.filter { $0.upstream == name }
             return Links(
                 refs: trackers.map(\.name),
                 worktree: trackers.first { $0.worktree != nil }?.worktree,
-                isCurrent: trackers.contains { $0.name == details.currentBranch }
+                slot: order.slot(ofRemoteBranch: name)
             )
         case .worktree(let path):
             guard let branch = details.branches.first(where: { $0.worktree == path }) else { return Links() }
-            return Links(refs: [branch.name], isCurrent: branch.name == details.currentBranch)
+            return Links(refs: [branch.name], slot: Self.slot(of: branch, in: order))
         }
     }
 
-    /// The color that a row or tab lights up in: the current branch's green
-    /// (decision 27), or the sky that a local branch's name has in history.
-    var linkColor: Color { links.isCurrent ? Palette.current : Palette.otherBranch }
+    /// The slot of the remote whose color a local branch takes: its
+    /// upstream's, while the remote still has it, or nil, which is gray, for a
+    /// branch without one (decision 134).
+    static func slot(of branch: BranchDetails, in order: RemoteOrder) -> Int? {
+        branch.upstream.flatMap(order.slot(ofRemoteBranch:))
+    }
+
+    /// The slot of the remote whose color a local branch takes, in the order
+    /// the panel's remotes have.
+    func slot(of branch: BranchDetails) -> Int? {
+        Self.slot(of: branch, in: remoteOrder)
+    }
+
+    /// The color that a row or tab lights up in, which is the branch's own:
+    /// its upstream's remote's, or gray (decision 134).
+    var linkColor: Color { Palette.remote(links.slot).mark }
 
     /// The tint of a branch's row while what the pointer rests on lights it
     /// up, which is the selection's strength in the link's color, so that it
@@ -737,7 +760,9 @@ struct BranchRows {
 extension BranchDetails {
     /// What a branch's row says after its name (decision 119).
     enum RowState: Equatable {
-        /// The branch checked out here, which has a checkmark.
+        /// The branch checked out here, which says nothing after its name: the
+        /// name itself is filled, as its badge in history is (decision 134), and
+        /// the title row has its counts.
         case checkedOut
         /// Commits to pull from its upstream and commits to push to it, in
         /// gray, as a tab has them. For a branch without an upstream, it's the

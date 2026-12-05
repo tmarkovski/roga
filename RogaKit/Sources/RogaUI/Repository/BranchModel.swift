@@ -428,6 +428,9 @@ final class BranchModel {
     @ObservationIgnored var remotesChanged: () -> Void = {}
     /// The names of the repository's remotes, as the menus last read them.
     @ObservationIgnored var remoteNames: () -> [String] = { [] }
+    /// The order the remotes take colors in, as history has it, which the
+    /// branch row's icon and cloud go by (decision 134).
+    var remoteOrder = RemoteOrder([String]())
     /// A deletion that's waiting for someone to choose what goes.
     var branchChoice: BranchChoice?
     /// Whether the popover for a new branch shows.
@@ -1677,22 +1680,39 @@ final class BranchModel {
     /// It never says when Roga last fetched, or that a fetch failed, which
     /// the Fetch button's tooltip and the branch's popover say.
     func upstreamLine() -> String {
-        guard let status else { return "" }
+        let line = upstreamLineParts()
+        return line.lead + (line.upstream ?? "")
+    }
+
+    /// The line under the branch's name in two parts: what it says up to the
+    /// upstream, and the upstream it ends with, which the branch row puts its
+    /// remote's cloud before (decision 134). The upstream is nil for a branch
+    /// without one.
+    func upstreamLineParts() -> (lead: String, upstream: String?) {
+        guard let status else { return ("", nil) }
         guard let fullUpstream = status.upstream else {
-            if status.upstreamIsGone { return "Upstream branch missing" }
-            return status.pushRemote == nil ? "No remote" : "Not pushed yet"
+            if status.upstreamIsGone { return ("Upstream branch missing", nil) }
+            return (status.pushRemote == nil ? "No remote" : "Not pushed yet", nil)
         }
         let upstream = if let remote = status.remote, status.upstreamOnRemote == status.branch {
             remote
         } else {
             Ref.shortName(fullUpstream)
         }
-        switch (status.ahead, status.behind) {
-        case (0, 0): return "Up to date with \(upstream)"
-        case (let ahead, 0): return "\(ahead.formatted()) ahead of \(upstream)"
-        case (0, let behind): return "\(behind.formatted()) behind \(upstream)"
-        case (let ahead, let behind): return "\(ahead.formatted()) ahead, \(behind.formatted()) behind \(upstream)"
+        let lead = switch (status.ahead, status.behind) {
+        case (0, 0): "Up to date with "
+        case (let ahead, 0): "\(ahead.formatted()) ahead of "
+        case (0, let behind): "\(behind.formatted()) behind "
+        case (let ahead, let behind): "\(ahead.formatted()) ahead, \(behind.formatted()) behind "
         }
+        return (lead, upstream)
+    }
+
+    /// The slot in `RemoteOrder` of the remote the branch's upstream is on,
+    /// whose color the branch takes, or nil, which is gray, without one
+    /// (decision 134).
+    var upstreamSlot: Int? {
+        status?.upstream.flatMap(remoteOrder.slot(ofRemoteBranch:))
     }
 
     // MARK: How far the branch is from main

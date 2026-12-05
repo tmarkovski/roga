@@ -338,35 +338,41 @@ struct RefsModelTests {
         let details = RefDetails(
             currentBranch: "refs/heads/main",
             branches: [main, shimmer, separator],
-            remotes: [RemoteDetails(name: "origin", branches: [
-                remoteBranch("main"),
-                remoteBranch("tm/agent-line-shimmer"),
-                remoteBranch("tm/gone-from-the-list"),
-            ])]
+            remotes: [
+                // A remote ahead of origin from A to Z, which still comes
+                // after it in the remotes' colors.
+                RemoteDetails(name: "backup"),
+                RemoteDetails(name: "origin", branches: [
+                    remoteBranch("main"),
+                    remoteBranch("tm/agent-line-shimmer"),
+                    remoteBranch("tm/gone-from-the-list"),
+                ]),
+            ]
         )
-        // A local branch: its upstream's row and its worktree's tab.
+        // A local branch: its upstream's row and its worktree's tab, in the
+        // color of its upstream's remote.
         #expect(RefsModel.links(for: .ref(shimmer.name), in: details) == RefsModel.Links(
-            refs: ["refs/remotes/origin/tm/agent-line-shimmer"], worktree: "/work/agent-chip-shimmer"
+            refs: ["refs/remotes/origin/tm/agent-line-shimmer"], worktree: "/work/agent-chip-shimmer", slot: 0
         ))
         // A remote branch: the branches that track it, and their tab.
         #expect(RefsModel.links(for: .ref("refs/remotes/origin/tm/agent-line-shimmer"), in: details) == RefsModel.Links(
-            refs: [shimmer.name], worktree: "/work/agent-chip-shimmer"
+            refs: [shimmer.name], worktree: "/work/agent-chip-shimmer", slot: 0
         ))
-        // The current branch lights up in its green.
-        #expect(RefsModel.links(for: .ref("refs/remotes/origin/main"), in: details).isCurrent)
-        #expect(RefsModel.links(for: .ref(main.name), in: details).isCurrent)
+        // The current branch lights up in its remote's color too.
+        #expect(RefsModel.links(for: .ref("refs/remotes/origin/main"), in: details).slot == 0)
+        #expect(RefsModel.links(for: .ref(main.name), in: details).slot == 0)
         // A tab: its branch's row.
-        #expect(RefsModel.links(for: .worktree("/work/agent-chip-shimmer"), in: details) == RefsModel.Links(refs: [shimmer.name]))
+        #expect(RefsModel.links(for: .worktree("/work/agent-chip-shimmer"), in: details) == RefsModel.Links(refs: [shimmer.name], slot: 0))
         // Nothing goes with a branch that has no upstream and no worktree.
         #expect(RefsModel.links(for: .ref(separator.name), in: details) == RefsModel.Links())
         #expect(RefsModel.links(for: nil, in: details) == RefsModel.Links())
     }
 
     @Test func aPillNamesARowOutOfViewAndPointsTowardIt() {
-        let links = RefsModel.Links(refs: ["refs/remotes/origin/tm/x"], worktree: nil, isCurrent: true)
+        let links = RefsModel.Links(refs: ["refs/remotes/origin/tm/x"], worktree: nil, slot: 1)
         let order = ["refs/heads/main": 0, "refs/heads/tm/x": 1, "refs/remotes/origin/main": 2, "refs/remotes/origin/tm/x": 3]
         #expect(RefsModel.pill(for: links, visible: ["refs/heads/main", "refs/heads/tm/x"], order: order)
-            == RefsModel.Pill(name: "origin/tm/x", isBelow: true, isCurrent: true))
+            == RefsModel.Pill(name: "origin/tm/x", isBelow: true, slot: 1))
         #expect(RefsModel.pill(for: links, visible: ["refs/remotes/origin/tm/x"], order: order) == nil)
         let up = RefsModel.Links(refs: ["refs/heads/main"])
         #expect(RefsModel.pill(for: up, visible: ["refs/remotes/origin/tm/x"], order: order)?.isBelow == false)

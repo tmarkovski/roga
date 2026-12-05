@@ -39,12 +39,22 @@ enum LaneRenderer {
     ///   - isHollow: Whether the dot is a ring, for a row that isn't a commit.
     ///     Lines start at its edge, so that it stays empty.
     ///   - isCurrent: Whether a larger ring goes around the dot, for the commit
-    ///     `HEAD` is on, in the color of the current branch's badge. Lines stop at
-    ///     the ring, which leaves a gap around the dot.
+    ///     `HEAD` is on. Lines stop at the ring, which leaves a gap around the
+    ///     dot.
+    ///   - ringColor: The ring's color, which is the current branch's badge's:
+    ///     its upstream's remote's, or gray (decision 134).
     ///   - isFaded: Whether the dot is faded, for a commit the checked-out branch
     ///     is missing. Lines that aren't faded stop at its edge, so that they
     ///     don't show through it. Each line says whether it's faded itself.
-    static func draw(_ row: LaneLayout.Row, at x: CGFloat, height: CGFloat, isHollow: Bool = false, isCurrent: Bool = false, isFaded: Bool = false) {
+    static func draw(
+        _ row: LaneLayout.Row,
+        at x: CGFloat,
+        height: CGFloat,
+        isHollow: Bool = false,
+        isCurrent: Bool = false,
+        ringColor: NSColor = GitColors.remote(nil).mark,
+        isFaded: Bool = false
+    ) {
         guard let context = NSGraphicsContext.current else { return }
         let columns = min(row.width, maxColumns)
 
@@ -146,7 +156,7 @@ enum LaneRenderer {
         drawLines(row.lines.filter { !$0.isFaded }, clearOf: isCurrent ? ring : isFaded ? circle : nil)
         if !isFaded { drawDot() }
         if isCurrent {
-            stroke(ring, color: GitColors.current)
+            stroke(ring, color: ringColor)
         }
     }
 

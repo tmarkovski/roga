@@ -238,6 +238,14 @@ final class RepositoryModel {
     @ObservationIgnored private(set) var refRelationsUpdate: Task<Void, Never>?
     /// The repository's remotes, from A to Z, as of the last time history loaded.
     @ObservationIgnored private(set) var remoteNames: [String] = []
+    /// The order the remotes take colors in, which history's badges and the
+    /// ring around `HEAD` go by (decision 134). It's the remotes named so far
+    /// and any that only have branches left, as the refs panel has them.
+    @ObservationIgnored private(set) var remoteOrder = RemoteOrder([String]()) {
+        didSet {
+            if remoteOrder != branch.remoteOrder { branch.remoteOrder = remoteOrder }
+        }
+    }
 
     private struct RowText {
         var subject: String
@@ -871,6 +879,13 @@ final class RepositoryModel {
             guard let relations = try? await session.refRelations(to: head, in: worktree), !Task.isCancelled else { return }
             refRelations = (head, relations)
             remoteNames = (try? await remotes) ?? remoteNames
+            // A remote that was added or removed since can move the others'
+            // colors, and one with no branches yet comes into the order only now.
+            let order = RemoteOrder(configured: remoteNames, refs: history?.refs.refs ?? [])
+            if order != remoteOrder {
+                remoteOrder = order
+                historyVersion += 1
+            }
         }
     }
 
@@ -1094,6 +1109,7 @@ final class RepositoryModel {
                     graphGeneration += 1
                     texts = texts.filter { !$0.value.isMissing }
                     badges = Self.badges(history)
+                    remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
                     previewedCommits = []
                     reviewMain = Self.reviewMain(history.refs)
                     updateRefRelations(head: history.refs.head)
@@ -1537,7 +1553,7 @@ final class RepositoryModel {
         let position = listedRows[row]
         let id = history.graph.id(at: position)
         let text = texts[id]
-        var badges = badges[position] ?? []
+        var badges = (badges[position] ?? []).map { $0.colored(by: remoteOrder) }
         if position == markedPosition, let mark { badges.append(CommitRowContent.Badge(title: mark.title, kind: .mark)) }
         return CommitRowContent(
             shortID: String(id.hex.prefix(8)),
@@ -1613,7 +1629,11 @@ final class RepositoryModel {
     }
 
     private static func badges(_ history: History) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
-        var badges = history.refsByCommit.mapValues { Self.badges(for: $0, currentBranch: history.refs.currentBranch) }
+        let remoteBranches = Set(history.refs.refs.lazy.filter { $0.kind == .remoteBranch }.map(\.name))
+        let tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
+        var badges = history.refsByCommit.mapValues {
+            Self.badges(for: $0, currentBranch: history.refs.currentBranch, remoteBranches: remoteBranches, tracked: tracked)
+        }
         if history.refs.currentBranch == nil, let head = history.head {
             badges[head, default: []].insert(CommitRowContent.Badge(title: "HEAD", kind: .detachedHead), at: 0)
         }
@@ -1625,7 +1645,17 @@ final class RepositoryModel {
     /// and every other remote's branch of that name joins them. Without its
     /// upstream on the commit, a branch has no cloud to add to, so a remote's
     /// branch keeps its own badge.
-    static func badges(for refs: [Ref], currentBranch: String?) -> [CommitRowContent.Badge] {
+    ///
+    /// A local branch's badge takes its color from the remote branch it
+    /// tracks, wherever that is, so `remoteBranches` says which ones exist,
+    /// and a remote's branch fills its cloud when one of the branches here
+    /// tracks it, which `tracked` says (decision 134).
+    static func badges(
+        for refs: [Ref],
+        currentBranch: String?,
+        remoteBranches: Set<String> = [],
+        tracked: Set<String> = []
+    ) -> [CommitRowContent.Badge] {
         var upstreams: Set<String> = []
         if refs.contains(where: { $0.upstream != nil }) {
             let names = Set(refs.map(\.name))
@@ -1655,7 +1685,9 @@ final class RepositoryModel {
                 kind: kind,
                 refName: ref.name,
                 upstream: upstream,
-                otherRemoteBranches: upstream == nil ? [] : others[ref.shortName] ?? []
+                otherRemoteBranches: upstream == nil ? [] : others[ref.shortName] ?? [],
+                tracks: ref.kind == .branch ? ref.upstream.flatMap { remoteBranches.contains($0) ? $0 : nil } : nil,
+                isTracked: ref.kind == .remoteBranch && tracked.contains(ref.name)
             )
         }
     }
