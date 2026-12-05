@@ -176,6 +176,26 @@ struct RemoteCommandsTests {
         #expect(fetchCount(clones) == 2)
     }
 
+    @Test func aQuietFetchIsDueOnceAMinute() async throws {
+        let clones = try await clones()
+        #expect(await clones.session.quietFetchIsDue())
+        _ = await clones.session.fetchQuietly(from: "origin")
+        #expect(await !clones.session.quietFetchIsDue())
+        #expect(await clones.session.quietFetchIsDue(minimumInterval: .zero))
+    }
+
+    /// A window that asks while another's fetch runs waits for it, and shows
+    /// that a fetch is running.
+    @Test func aQuietFetchIsDueWhileOneRuns() async throws {
+        let clones = try await clones()
+        let fetch = try await startStuckQuietFetch(clones)
+        #expect(await clones.session.quietFetchIsDue())
+        // A push stops it, since the remote would take longer than the test.
+        try await commit("Mine", in: clones.work)
+        try await clones.session.push(.toUpstream, in: clones.work)
+        _ = await fetch.value
+    }
+
     @Test func fetchingQuietlyWhileOneRunsWaitsForIt() async throws {
         let clones = try await clones()
         let session = clones.session

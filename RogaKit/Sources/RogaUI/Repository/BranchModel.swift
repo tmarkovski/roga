@@ -626,11 +626,17 @@ final class BranchModel {
     /// repository, unless the user turned that off (decision 20). Nothing shows
     /// while it runs or if it fails, except under the branch's name, in its
     /// tooltip and in its popover. The session decides whether it's been long
-    /// enough since the last one.
+    /// enough since the last one, and the Fetch button turns only when it has
+    /// been, since even a quick fetch plays a whole drop.
     func fetchByItself() {
         guard fetchesByItself(), action == nil, quietFetch == nil, let remote = status?.remote else { return }
-        isFetchingByItself = true
         quietFetch = Task {
+            // Someone may have started something while the session answered.
+            guard await session.quietFetchIsDue(), action == nil else {
+                quietFetch = nil
+                return
+            }
+            isFetchingByItself = true
             let before = fetchRecord
             let record = await session.fetchQuietly(from: remote)
             fetchRecord = record
