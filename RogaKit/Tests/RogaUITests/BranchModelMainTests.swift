@@ -4,8 +4,9 @@ import RepositoryEngine
 import Testing
 @testable import RogaUI
 
-/// What the line under the branch's name and its popover say about how far the
-/// branch is from the main branch on the remote (decision 120).
+/// What the line under the branch's name says about its upstream, and what its
+/// popover says about how far the branch is from the main branch on the
+/// remote (decisions 120 and 133).
 extension BranchModelTests {
     /// A model of the work clone once it has looked, and worked out how far
     /// its branch is from `origin/main`.
@@ -22,12 +23,53 @@ extension BranchModelTests {
         let model = try await measuredModel(clones)
         #expect(model.branch.mainDistance == nil)
         #expect(!model.branch.comparesWithMain)
-        #expect(model.branch.mainLine().words == model.branch.summary())
-        #expect(model.branch.mainLine().words.hasPrefix("origin/main · up to date"))
+        #expect(model.branch.upstreamLine().upstream == "origin/main")
+        #expect(model.branch.upstreamLine().words == "up to date")
         #expect(model.branch.mainDetail() == nil)
     }
 
-    @Test func aBranchSaysHowFarItIsFromTheRemotesMain() async throws {
+    /// The Fetch button and the tooltip say when Roga last fetched, so the
+    /// line under the name, which is always in view, doesn't.
+    @Test func theLineDoesntSayWhenRogaFetched() async throws {
+        let clones = try await clones()
+        let model = model(clones)
+        await model.appear()
+        await model.branch.quietFetch?.value
+        await model.check?.value
+        #expect(model.branch.fetchRecord.lastFetched != nil)
+        #expect(model.branch.upstreamLine().words == "up to date")
+        #expect(model.branch.summary() == "origin/main · up to date · fetched just now")
+    }
+
+    @Test func theLineSaysHowOldItsCountsAreAfterAFailedFetch() async throws {
+        let clones = try await clones()
+        let model = model(clones)
+        await model.appear()
+        await model.branch.quietFetch?.value
+        let fetched = try #require(model.branch.fetchRecord.lastFetched)
+        try await git("remote", "set-url", "origin", clones.folder + "/gone.git", in: clones.work)
+        model.branch.fetch()
+        await model.branch.running?.value
+        let line = model.branch.upstreamLine(now: fetched.addingTimeInterval(2 * 3600))
+        #expect(line.upstream == "origin/main")
+        #expect(line.words == "up to date · as of 2 h ago")
+    }
+
+    /// With more than one remote, the line says which one the branch tracks.
+    @Test func aBranchSaysItsOwnUpstreamUnderItsName() async throws {
+        let clones = try await clones()
+        try await git("remote", "add", "fork", clones.remote, in: clones.work)
+        try await git("switch", "--quiet", "--create", "agent/fix", in: clones.work)
+        try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
+        try await git("push", "--quiet", "--set-upstream", "fork", "HEAD", in: clones.work)
+        try await commit("Two", in: clones.work, file: "two.txt", text: "2\n")
+        let model = try await measuredModel(clones)
+        #expect(model.branch.upstreamLine().upstream == "fork/agent/fix")
+        #expect(model.branch.upstreamLine().words == "1 ahead")
+        #expect(model.branch.mainDetail()?.value == "2 ahead, 0 behind origin/main")
+    }
+
+    @Test func thePopoverSaysHowFarABranchIsFromTheRemotesMain() async throws {
         let clones = try await clones()
         try await git("switch", "--quiet", "--create", "agent/fix", in: clones.work)
         try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
@@ -37,8 +79,8 @@ extension BranchModelTests {
         }
         try await git("fetch", "--quiet", in: clones.work)
         let model = try await measuredModel(clones)
-        #expect(model.branch.mainLine().words == "2 ahead, 3 behind origin/main · not pushed yet")
-        #expect(model.branch.mainLine().conflicts == nil)
+        #expect(model.branch.upstreamLine().upstream == nil)
+        #expect(model.branch.upstreamLine().words == "Not pushed yet")
         let detail = try #require(model.branch.mainDetail())
         #expect(detail.value == "2 ahead, 3 behind origin/main")
         #expect(detail.detail == "origin/main has 3 commits this branch doesn't")
@@ -51,22 +93,21 @@ extension BranchModelTests {
         try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
         try await git("push", "--quiet", "--set-upstream", "origin", "HEAD", in: clones.work)
         let model = try await measuredModel(clones)
-        #expect(model.branch.mainLine().words == "1 ahead of origin/main")
+        #expect(model.branch.upstreamLine().upstream == "origin/agent/fix")
+        #expect(model.branch.upstreamLine().words == "up to date")
         #expect(model.branch.mainDetail()?.detail == "Has every commit on origin/main")
         #expect(model.branch.upstreamDetail()?.value == "origin/agent/fix")
         #expect(model.branch.upstreamDetail()?.detail?.hasPrefix("Up to date") == true)
     }
 
-    @Test func aMergeThatWouldConflictComesFirstAndIsNeverCut() async throws {
+    @Test func onlyThePopoverSaysAMergeWouldConflict() async throws {
         let clones = try await clones()
         try await git("switch", "--quiet", "--create", "agent/fix", in: clones.work)
         try await commit("Mine", in: clones.work, file: "src/app.txt", text: "one\nmine\n")
         try await pushFromOther(clones, file: "src/app.txt", text: "one\ntheirs\n")
         try await git("fetch", "--quiet", in: clones.work)
         let model = try await measuredModel(clones)
-        // How far ahead gives way to the conflict, and the popover has both.
-        #expect(model.branch.mainLine().words == "1 behind origin/main · not pushed yet")
-        #expect(model.branch.mainLine().conflicts == "1 file would conflict")
+        #expect(model.branch.upstreamLine().words == "Not pushed yet")
         let detail = try #require(model.branch.mainDetail())
         #expect(detail.value == "1 ahead, 1 behind origin/main")
         #expect(detail.detail == "Merging it would conflict in app.txt")
