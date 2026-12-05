@@ -126,6 +126,7 @@ struct CommitPanel: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .padding(.leading, 4)
+                    .help(titleDetailHelp ?? "")
             }
             if commit.hashToCopy != nil {
                 Button("Copy Commit Hash", icon: .copy) {
@@ -167,6 +168,19 @@ struct CommitPanel: View {
             case .branch(_, let against, _, _): "since " + Ref.shortName(against)
             }
         case nil, .scattered: nil
+        }
+    }
+
+    /// The full hashes behind the short ones in `titleDetail`, for its tooltip.
+    private var titleDetailHelp: String? {
+        switch commit.subject {
+        case .commit(let id): id.hex
+        case .comparison(let comparison):
+            switch comparison.kind {
+            case .pair: comparison.from.map { "\($0.hex) → \(comparison.to.hex)" }
+            case .run, .branch: nil
+            }
+        case nil, .stash, .submodule, .scattered: nil
         }
     }
 
