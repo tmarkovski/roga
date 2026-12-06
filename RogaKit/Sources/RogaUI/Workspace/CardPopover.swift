@@ -460,9 +460,13 @@ final class CardPopoverController<Content: View>: NSObject {
             return event
         }
         // A press on the view is the view's, which closes the card itself, so
-        // that it doesn't close here and open again there.
+        // that it doesn't close here and open again there. If the card has
+        // the keys, the view's window gets them back first, as it does when a
+        // press elsewhere closes the card, since a window without them takes
+        // a press only as a click that brings it forward.
         if leavesPressesToAnchor, let anchor, event.window === anchor.window,
            anchorRect.contains(anchor.convert(event.locationInWindow, from: nil)) {
+            if panel.isKeyWindow { anchor.window?.makeKey() }
             return event
         }
         // A press elsewhere closes the card and still does what it does, as
