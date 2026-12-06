@@ -823,11 +823,22 @@ private struct RefSection<Rows: View>: View {
     /// loose.
     @State private var isPinned = false
 
+    /// The room under a section's last row, which is the room at a row's
+    /// sides, between its highlight and the panel's edges.
+    static var endGap: Double { 6 }
+
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
             Section {
                 if !isCollapsed {
                     rows
+                    if count > 0 {
+                        // Room under the last row, as much as at its sides, so
+                        // that its highlight doesn't touch the next heading's line.
+                        Color.clear
+                            .frame(height: Self.endGap)
+                            .accessibilityHidden(true)
+                    }
                 }
             } header: {
                 RefSectionHeader(section: section, count: count, isCollapsed: isCollapsed, isFirst: isFirst, isPinned: isPinned, command: command, toggle: toggle)
