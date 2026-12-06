@@ -255,9 +255,18 @@ extension AgentKind {
     static let effortChoices = ["", "low", "medium", "high"]
 
     /// What a picker calls a model: Default for the agent's own, and
-    /// otherwise its name as the agent takes it.
+    /// otherwise its name as Roga writes it.
     static func modelTitle(_ model: String) -> String {
-        model.isEmpty ? "Default" : model
+        model.isEmpty ? "Default" : modelName(model)
+    }
+
+    /// How Roga writes a model's name: Claude Code's aliases with a capital,
+    /// as their models are named, such as Haiku, and any other as the agent
+    /// takes it, such as a model typed on Codex's page. What the agent is
+    /// given stays as it is.
+    static func modelName(_ model: String) -> String {
+        guard AgentKind.claude.modelChoices.contains(model) else { return model }
+        return model.prefix(1).uppercased() + model.dropFirst()
     }
 
     /// What a picker calls an effort: Default for the agent's own, and

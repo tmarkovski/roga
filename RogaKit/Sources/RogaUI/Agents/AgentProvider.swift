@@ -681,6 +681,6 @@ struct GenerationSetup: Sendable {
     }
 
     static func label(_ name: String, model: String) -> String {
-        model.isEmpty ? name : "\(name) · \(model)"
+        model.isEmpty ? name : "\(name) · \(AgentKind.modelName(model))"
     }
 }

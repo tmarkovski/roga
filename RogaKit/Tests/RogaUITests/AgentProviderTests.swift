@@ -289,7 +289,7 @@ struct AgentProviderTests {
         let provider = try await started()
         let setup = try #require(provider.generation())
         #expect(setup.id == .known(.claude))
-        #expect(setup.label == "Claude Code · haiku")
+        #expect(setup.label == "Claude Code · Haiku")
         #expect(setup.style == CommitMessagePrompt.defaultStyle)
         #expect(setup.matchesStyle)
         #expect(!setup.showsPath)

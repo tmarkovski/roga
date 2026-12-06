@@ -2,13 +2,13 @@ import IconUI
 import SwiftUI
 
 /// A button that has the default agent do a job, cut in two by a thin line,
-/// with a chevron that opens the agent popover under it for choosing the
-/// agent, its model and its effort (decision 91). Resolve in the diff's header
+/// with a chevron that opens the agent popover under it, as a card, for
+/// choosing the agent, its model and its effort (decisions 91 and 139). Resolve in the diff's header
 /// and Fix in a dialog use it, as Generate's button does in the message box,
 /// and all three open the same popover.
 ///
 /// It has the orange line around it that marks an agent's command
-/// (decision 68), which lights while the popover is open.
+/// (decision 68), which lights while the card is open.
 struct AgentSplitButton: View {
     enum Look {
         /// Plain words in the diff's header, as tall as the buttons beside them.
@@ -33,7 +33,7 @@ struct AgentSplitButton: View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         HStack(spacing: 0) {
             Button {
-                // A click while the popover is open runs what was just picked
+                // A click while the card is open runs what was just picked
                 // there, and closes it.
                 isChoosing = false
                 action()
@@ -62,21 +62,6 @@ struct AgentSplitButton: View {
             .opensOnPress($isChoosing)
             .help("Choose an Agent")
             .accessibilityLabel("Choose an Agent")
-            .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
-                if let agents {
-                    AgentPopover(
-                        agents: agents,
-                        job: choice.job,
-                        worktree: choice.worktree,
-                        openAgentSettings: opensSettings ? { id in
-                            isChoosing = false
-                            openSettings(.agent(id))
-                        } : nil
-                    ) {
-                        isChoosing = false
-                    }
-                }
-            }
         }
         .buttonStyle(AgentSplitPartStyle())
         .font(look == .dialog ? .system(size: 13, weight: .medium) : .system(size: 12))
@@ -94,6 +79,23 @@ struct AgentSplitButton: View {
         .disabled(!isEnabled)
         .onHover { isHovering = $0 }
         .fixedSize()
+        // A card under the whole button, as Generate's is over it (decision
+        // 139), on a dialog's sheet too. A press on either half while it's
+        // open is the button's: the chevron closes it, and the other half
+        // runs what was picked.
+        .cardPopover(isPresented: $isChoosing) {
+            if let agents {
+                AgentPopover(
+                    agents: agents,
+                    job: choice.job,
+                    worktree: choice.worktree,
+                    openAgentSettings: opensSettings ? { id in
+                        isChoosing = false
+                        openSettings(.agent(id))
+                    } : nil
+                )
+            }
+        }
     }
 
     private var cornerRadius: CGFloat {

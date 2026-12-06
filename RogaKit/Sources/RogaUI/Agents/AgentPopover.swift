@@ -35,7 +35,6 @@ struct AgentPopover: View {
     /// can be typed, as Codex's are. Nil inside a dialog, which Settings can't
     /// open over, so the ⋯ menus leave it out.
     let openAgentSettings: ((AgentID) -> Void)?
-    let close: () -> Void
 
     /// Wide enough for the command to take fewer lines.
     static var width: CGFloat { 400 }
@@ -86,31 +85,9 @@ struct AgentPopover: View {
         }
         .frame(width: Self.width)
         .font(.system(size: 13))
-        // Over Generate, the popover's arrow points down at the chevron from
-        // under the command, so it's the command's color, as the canvas draws
-        // it. Under Resolve and Fix, the arrow is at the top and this is clipped
-        // away: the system clips what's drawn past the popover's edges to its
-        // shape, arrow included.
-        .background(alignment: .bottom) {
-            if setup != nil {
-                DialogColors.terminal
-                    .frame(height: 24)
-                    .offset(y: 24)
-            }
-        }
-        // A plain surface over the system's material, like a dialog's.
-        .background {
-            DialogColors.surface
-                .padding(-24)
-        }
-        .background {
-            // Escape closes it, as it does a menu.
-            Button("Close", action: close)
-                .keyboardShortcut(.cancelAction)
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
-        }
+        // A plain surface on its card, like a dialog's (decision 139). The
+        // card closes on Escape itself.
+        .background(DialogColors.surface)
     }
 
     /// Shows `id`'s page in Settings, when the popover can.
@@ -142,15 +119,15 @@ extension AgentPopover {
     }
 
     /// The second line of a usable agent's card: its model and its effort, as
-    /// in "haiku · low effort".
+    /// in "Haiku · low effort".
     static func detail(_ kind: AgentKind, model: String, effort: String, codexDefaultModel: String?) -> String {
         "\(modelWords(kind, model: model, codexDefaultModel: codexDefaultModel)) · \(effortWords(effort))"
     }
 
-    /// The model's half of an agent's second line, as in "haiku". Codex's own
+    /// The model's half of an agent's second line, as in "Haiku". Codex's own
     /// default model is named when its configuration says which it is.
     static func modelWords(_ kind: AgentKind, model: String, codexDefaultModel: String?) -> String {
-        guard model.isEmpty else { return model }
+        guard model.isEmpty else { return AgentKind.modelName(model) }
         return (kind == .codex ? codexDefaultModel : nil) ?? "default model"
     }
 

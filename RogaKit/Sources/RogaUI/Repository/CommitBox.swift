@@ -281,9 +281,7 @@ struct CommitBox: View {
                             isChoosingAgent = false
                             openSettings(.agent(id))
                         }
-                    ) {
-                        isChoosingAgent = false
-                    }
+                    )
                 }
             }
             if case .written(let written) = generator.phase {
