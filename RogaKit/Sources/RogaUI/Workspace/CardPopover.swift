@@ -1,4 +1,5 @@
 import AppKit
+import MenuUI
 import SwiftUI
 
 extension View {
@@ -12,22 +13,27 @@ extension View {
     /// It follows `isPresented` both ways, as `popover` does: a press
     /// elsewhere in the app, Escape, or Roga going to the background closes
     /// it and sets `isPresented` to false. A press on the view itself is left
-    /// to the view, which closes it with `opensOnPress`. The content is read
-    /// again each time the view updates, so it follows its arguments while
-    /// it shows, and can close the card with `dismissCard`.
+    /// to the view, which closes it with `opensOnPress`, unless the view
+    /// isn't what opens it. The content is read again each time the view
+    /// updates, so it follows its arguments while it shows, and can close
+    /// the card with `dismissCard`.
     ///
     /// - Parameters:
     ///   - placement: Where the card hangs from the view.
     ///   - takesKeys: Whether the card takes the keys as it opens, for one
     ///     with a field to type in, as Add Repositories has. The window under
     ///     it gets them back as it closes.
+    ///   - opensOnPress: Whether the view opens and closes the card itself
+    ///     with `opensOnPress`, as a button does. A press on a view that
+    ///     doesn't, such as a tab whose menu opened the card, closes it.
     func cardPopover<Content: View>(
         isPresented: Binding<Bool>,
         placement: CardPlacement = .below,
         takesKeys: Bool = false,
+        opensOnPress: Bool = true,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        background(CardPopoverAnchor(isPresented: isPresented, placement: placement, takesKeys: takesKeys, content: content))
+        background(CardPopoverAnchor(isPresented: isPresented, placement: placement, takesKeys: takesKeys, opensOnPress: opensOnPress, content: content))
     }
 }
 
@@ -40,6 +46,10 @@ enum CardPlacement {
     /// leading edge when there's no room after it, so that what's under the
     /// view stays in sight. It slides in from the view's side.
     case trailing
+    /// Beside the view's leading edge, lined up with its top, or after it when
+    /// there's no room before it, as for a row in the refs panel, at the
+    /// window's right.
+    case leading
 }
 
 /// Closes the card a view is on, as `dismiss` closes a popover, which it can't
@@ -76,10 +86,10 @@ enum CardPopoverMetrics {
     /// The soft shadow under the card, wide and faint, a little lower than
     /// the card so that it's mostly under it, and a darker one close to its
     /// edge. The dark has stronger ones, since a shadow hardly shows on gray.
-    static let shadow = black(light: 0.12, dark: 0.45)
+    static let shadow = black(light: 0.30, dark: 0.70)
     static let shadowRadius: CGFloat = 12
     static let shadowDrop: CGFloat = 6
-    static let edgeShadow = black(light: 0.05, dark: 0.25)
+    static let edgeShadow = black(light: 0.12, dark: 0.40)
     /// The room around the card in its window for the shadow to fade out in,
     /// more under it, where the shadow falls.
     static let shadowRoom = EdgeInsets(top: 20, leading: 26, bottom: 34, trailing: 26)
@@ -105,6 +115,7 @@ private struct CardPopoverAnchor<Content: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
     let placement: CardPlacement
     let takesKeys: Bool
+    let opensOnPress: Bool
     let content: () -> Content
 
     func makeCoordinator() -> CardPopoverController<Content> {
@@ -122,8 +133,9 @@ private struct CardPopoverAnchor<Content: View>: NSViewRepresentable {
         controller.reducesMotion = context.environment.accessibilityReduceMotion
         controller.placement = placement
         controller.takesKeys = takesKeys
-        if self.isPresented, view.window != nil {
-            controller.show(content(), under: view)
+        controller.leavesPressesToAnchor = opensOnPress
+        if controller.opens(self.isPresented), view.window != nil {
+            controller.show(content(), from: view, at: view.bounds)
         } else {
             controller.close()
         }
@@ -131,6 +143,54 @@ private struct CardPopoverAnchor<Content: View>: NSViewRepresentable {
 
     static func dismantleNSView(_ view: NSView, coordinator: CardPopoverController<Content>) {
         coordinator.close()
+    }
+}
+
+/// A card at the place a menu opened from, such as a row in history or in the
+/// refs panel, as `AnchoredPopover` shows a popover there (decision 83). It
+/// goes on the side the place says, or the side that faces the middle of the
+/// window, and under a row in history. A press on the row closes it.
+struct AnchoredCard<Content: View>: NSViewRepresentable {
+    @Binding var isPresented: Bool
+    let place: MenuAnchor.Place?
+    var takesKeys = false
+    @ViewBuilder let content: () -> Content
+
+    func makeCoordinator() -> CardPopoverController<Content> {
+        CardPopoverController()
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        NSView()
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let controller = context.coordinator
+        let isPresented = $isPresented
+        controller.closedByItself = { isPresented.wrappedValue = false }
+        controller.reducesMotion = context.environment.accessibilityReduceMotion
+        controller.takesKeys = takesKeys
+        controller.leavesPressesToAnchor = false
+        if controller.opens(self.isPresented), let place, let anchor = place.view, anchor.window != nil {
+            controller.placement = Self.placement(at: place)
+            controller.show(content(), from: anchor, at: place.rect)
+        } else {
+            controller.close()
+        }
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: CardPopoverController<Content>) {
+        coordinator.close()
+    }
+
+    /// The side a place asks for, as a card's placement. Above or below a
+    /// row, which history asks for, is under it, or over it without room.
+    static func placement(at place: MenuAnchor.Place) -> CardPlacement {
+        switch place.edge ?? place.edgeTowardMiddle {
+        case .maxX: .trailing
+        case .minX: .leading
+        default: .below
+        }
     }
 }
 
@@ -147,13 +207,44 @@ final class CardPopoverController<Content: View>: NSObject {
     var reducesMotion = false
     var placement = CardPlacement.below
     var takesKeys = false
+    /// Whether a press on what the card hangs from is left to it, for a button
+    /// that closes the card itself with `opensOnPress`. A press on a row the
+    /// card hangs from closes it, as a press anywhere else does.
+    var leavesPressesToAnchor = true
     private var panel: CardPopoverPanel?
     private var host: NSHostingView<CardPopoverCard<Content>>?
     private weak var anchor: NSView?
+    /// What the card hangs from, in `anchor`'s coordinates.
+    private var anchorRect = NSRect.zero
     private var monitor: Any?
+    /// Watches for the menu that opened the card to give up the keys.
+    private var keysFromMenu: NSObjectProtocol?
     private var observers: [NSObjectProtocol] = []
+    /// When the card last closed itself, on the clock that `systemUptime`
+    /// reads, until the view says it's closed.
+    private var closedItselfAt: TimeInterval?
 
-    func show(_ content: Content, under anchor: NSView) {
+    /// Whether the view saying the card is open should open it. Just after the
+    /// card closed itself, as on Escape, SwiftUI can update the view once more
+    /// with what it said before, as it did for the button after the worktree
+    /// tabs, which would open the card again a moment after it went. So until
+    /// the view says the card is closed, or for a second at most, it stays
+    /// closed.
+    func opens(_ isPresented: Bool) -> Bool {
+        guard isPresented else {
+            closedItselfAt = nil
+            return false
+        }
+        if let closedItselfAt, ProcessInfo.processInfo.systemUptime - closedItselfAt < 1 {
+            return false
+        }
+        closedItselfAt = nil
+        return true
+    }
+
+    /// Shows the card hanging from `rect` in `anchor`, or if it's showing,
+    /// gives it the content's new arguments.
+    func show(_ content: Content, from anchor: NSView, at rect: NSRect) {
         if let host {
             // Already showing: follow the content's arguments.
             host.rootView = card(content)
@@ -161,6 +252,7 @@ final class CardPopoverController<Content: View>: NSObject {
         }
         guard let window = anchor.window else { return }
         self.anchor = anchor
+        anchorRect = rect
         let panel = CardPopoverPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
@@ -174,7 +266,8 @@ final class CardPopoverController<Content: View>: NSObject {
         // a window to take it in.
         let host = CardPopoverHostingView(rootView: card(content))
         panel.contentView = host
-        let frame = Self.frame(of: host.fittingSize, placement: placement, from: anchor, in: window)
+        let box = Self.box(of: rect, in: anchor, window)
+        let frame = Self.frame(of: host.fittingSize, placement: placement, from: box, in: window)
         self.panel = panel
         self.host = host
 
@@ -183,13 +276,27 @@ final class CardPopoverController<Content: View>: NSObject {
         let travel = reducesMotion ? 0 : CardPopoverMetrics.travel
         let start = switch placement {
         case .below: frame.offsetBy(dx: 0, dy: travel)
-        case .trailing: frame.offsetBy(dx: frame.midX > Self.box(of: anchor, in: window).midX ? -travel : travel, dy: 0)
+        case .trailing, .leading: frame.offsetBy(dx: frame.midX > box.midX ? -travel : travel, dy: 0)
         }
         panel.setFrame(start, display: false)
         panel.alphaValue = 0
         window.addChildWindow(panel, ordered: .above)
         panel.orderFront(nil)
-        if takesKeys { panel.makeKey() }
+        if takesKeys {
+            if let keyWindow = NSApp.keyWindow, keyWindow !== window {
+                // A menu whose command opened the card still has the keys, and
+                // gives them to the window it opened over as it finishes,
+                // without either window saying so, which would take them from
+                // the card. So the card takes them once the menu is done, which
+                // also keeps the focus of a field that asked for it as the card
+                // appeared.
+                keysFromMenu = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                    DispatchQueue.main.async { self?.takeKeysFromMenu() }
+                }
+            } else {
+                panel.makeKey()
+            }
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = CardPopoverMetrics.openDuration
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1)
@@ -213,6 +320,9 @@ final class CardPopoverController<Content: View>: NSObject {
         let parent = panel.parent
         parent?.removeChildWindow(panel)
         panel.orderOut(nil)
+        // Out of its window, so that its views' `onDisappear` runs now, as
+        // New Branch's does to start from the worktree's branch again.
+        panel.contentView = nil
         // The keys go back to the window under it, if the card had them.
         if hadKeys, let parent, parent.isVisible {
             parent.makeKey()
@@ -222,8 +332,9 @@ final class CardPopoverController<Content: View>: NSObject {
     /// Closes the card and tells the view, for a close the view didn't ask for.
     private func dismiss() {
         guard panel != nil else { return }
-        close()
+        closedItselfAt = ProcessInfo.processInfo.systemUptime
         closedByItself()
+        close()
     }
 
     private func card(_ content: Content) -> CardPopoverCard<Content> {
@@ -245,10 +356,9 @@ final class CardPopoverController<Content: View>: NSObject {
 
     /// The window for a card of this size, with the room for its shadow,
     /// where `placement` puts the card, inside the screen.
-    private static func frame(of size: CGSize, placement: CardPlacement, from anchor: NSView, in window: NSWindow) -> CGRect {
+    private static func frame(of size: CGSize, placement: CardPlacement, from box: CGRect, in window: NSWindow) -> CGRect {
         let room = CardPopoverMetrics.shadowRoom
         let card = CGSize(width: size.width - room.leading - room.trailing, height: size.height - room.top - room.bottom)
-        let box = box(of: anchor, in: window)
         let gap = CardPopoverMetrics.gap
         let margin = CardPopoverMetrics.screenMargin
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? box.insetBy(dx: -2000, dy: -2000)
@@ -263,15 +373,19 @@ final class CardPopoverController<Content: View>: NSObject {
             let after = box.maxX + gap
             x = after + card.width <= screen.maxX - margin ? after : box.minX - gap - card.width
             y = box.maxY - card.height
+        case .leading:
+            let before = box.minX - gap - card.width
+            x = before >= screen.minX + margin ? before : box.maxX + gap
+            y = box.maxY - card.height
         }
         x = min(max(x, screen.minX + margin), screen.maxX - margin - card.width)
         y = min(max(y, screen.minY + margin), screen.maxY - margin - card.height)
         return CGRect(x: x - room.leading, y: y - room.bottom, width: size.width, height: size.height)
     }
 
-    /// Where the view is on the screen.
-    private static func box(of anchor: NSView, in window: NSWindow) -> CGRect {
-        window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+    /// Where a rectangle in a view is on the screen.
+    private static func box(of rect: NSRect, in anchor: NSView, _ window: NSWindow) -> CGRect {
+        window.convertToScreen(anchor.convert(rect, to: nil))
     }
 
     /// Where the card is on the screen, inside the room for its shadow.
@@ -303,7 +417,17 @@ final class CardPopoverController<Content: View>: NSObject {
         ]
     }
 
+    /// Takes the keys, once, after the menu that opened the card has given
+    /// them to the window under it.
+    private func takeKeysFromMenu() {
+        if let keysFromMenu { NotificationCenter.default.removeObserver(keysFromMenu) }
+        keysFromMenu = nil
+        panel?.makeKey()
+    }
+
     private func stopWatching() {
+        if let keysFromMenu { NotificationCenter.default.removeObserver(keysFromMenu) }
+        keysFromMenu = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         observers.forEach(NotificationCenter.default.removeObserver)
@@ -337,8 +461,8 @@ final class CardPopoverController<Content: View>: NSObject {
         }
         // A press on the view is the view's, which closes the card itself, so
         // that it doesn't close here and open again there.
-        if let anchor, event.window === anchor.window,
-           anchor.bounds.contains(anchor.convert(event.locationInWindow, from: nil)) {
+        if leavesPressesToAnchor, let anchor, event.window === anchor.window,
+           anchorRect.contains(anchor.convert(event.locationInWindow, from: nil)) {
             return event
         }
         // A press elsewhere closes the card and still does what it does, as

@@ -492,7 +492,8 @@ private struct NewBranchButton: View {
         .opensOnPress(isOpenHere, open: branch.startNewBranch)
         .help(help)
         .accessibilityLabel("New Branch")
-        .popover(isPresented: isOpenHere, arrowEdge: .bottom) {
+        // A card, as the branch's and the agent's popovers are (decision 139).
+        .cardPopover(isPresented: isOpenHere, takesKeys: true) {
             NewBranchPopover(branch: branch, start: start, showWorktree: showWorktree, close: closeNewBranch)
         }
         // On views of their own, because a view is only sure of showing one popover.
@@ -508,14 +509,14 @@ private struct NewBranchButton: View {
             }
         }
         .background {
-            AnchoredPopover(isPresented: Binding {
+            AnchoredCard(isPresented: Binding {
                 branch.isCreatingBranch && isAtRow
             } set: { isShown in
                 if !isShown {
                     branch.isCreatingBranch = false
                     branch.newRefPlace = nil
                 }
-            }, place: branch.newRefPlace) {
+            }, place: branch.newRefPlace, takesKeys: true) {
                 NewBranchPopover(branch: branch, start: start, showWorktree: showWorktree, close: closeNewBranch)
             }
         }

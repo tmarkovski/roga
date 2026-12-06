@@ -116,7 +116,7 @@ struct WorktreeTabStrip: View {
             tab
         } else {
             let isMaking = isMakingWorktree(from: selection)
-            tab.popover(isPresented: isMaking, arrowEdge: .bottom) {
+            tab.cardPopover(isPresented: isMaking, takesKeys: true, opensOnPress: false) {
                 NewWorktreePopover(start: NewWorktreePopover.start(of: worktree)) { name in
                     await actions.createWorktree(worktree.path, name)
                 } close: {
@@ -598,7 +598,7 @@ private struct NewWorktreeTabButton: View {
         .opensOnPress($isPresented)
         .help(NewWorktreePopover.title(startingFrom: start))
         .accessibilityLabel(NewWorktreePopover.title(startingFrom: start))
-        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+        .cardPopover(isPresented: $isPresented, takesKeys: true) {
             NewWorktreePopover(start: start, create: create) { isPresented = false }
         }
     }
