@@ -107,7 +107,8 @@ struct BranchAgentLine: View {
             .help(help)
             .accessibilityLabel(help)
             .accessibilityHint("Shows what each agent in this worktree is doing")
-            .popover(isPresented: $showsDetail, arrowEdge: .bottom) {
+            // Roga's own card, as the branch's is (decision 139).
+            .cardPopover(isPresented: $showsDetail) {
                 AgentLinePopover(line: line, monitor: monitor, model: model, repositoryName: repositoryName) {
                     showsDetail = false
                 }
@@ -176,11 +177,11 @@ struct AgentLinePopover: View {
         TimelineView(line.minutes) { context in
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(line.agents.enumerated()), id: \.element.id) { index, agent in
-                    if index > 0 { Divider() }
+                    if index > 0 { CardDivider() }
                     section(agent, now: context.date)
                 }
                 if model.uncommittedFiles > 0 {
-                    Divider()
+                    CardDivider()
                     Button(review) {
                         model.selectRow(0)
                         close()

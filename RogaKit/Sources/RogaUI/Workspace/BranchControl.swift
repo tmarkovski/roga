@@ -75,7 +75,9 @@ struct BranchControl: View {
             .accessibilityLabel("Branch \(worktree.title)")
             .accessibilityValue(line)
             .accessibilityHint("Shows the worktree's folder and how far the branch is from main")
-            .popover(isPresented: $showsDetail, arrowEdge: .bottom) {
+            // Roga's own card rather than the system's popover, which zooms
+            // in and out from its arrow (decision 139).
+            .cardPopover(isPresented: $showsDetail) {
                 CheckoutPopover(branch: branch, worktree: worktree, repositoryName: repositoryName, switchBranch: switchBranch, unlock: unlock) {
                     showsDetail = false
                 }
@@ -225,7 +227,7 @@ struct CheckoutPopover: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 0) {
                 header
-                Divider()
+                CardDivider()
                 section("Folder") {
                     Text(Self.folder(of: worktree))
                         .textSelection(.enabled)
@@ -245,7 +247,7 @@ struct CheckoutPopover: View {
                     }
                 }
                 if worktree.isLocked {
-                    Divider()
+                    CardDivider()
                     section("Locked") {
                         Text(worktree.lockReason ?? "No reason given")
                         detail("Unlock this worktree before deleting it.")
@@ -258,14 +260,14 @@ struct CheckoutPopover: View {
                     }
                 }
                 if worktree.branch != nil, let upstream = branch.upstreamDetail(now: context.date) {
-                    Divider()
+                    CardDivider()
                     section("Upstream") {
                         Text(upstream.value)
                         if let more = upstream.detail { detail(more) }
                     }
                 }
                 if worktree.branch != nil, let main = branch.mainDetail(now: context.date), let distance = branch.mainDistance {
-                    Divider()
+                    CardDivider()
                     section("Main") {
                         Text(main.value)
                         Text(main.detail)
@@ -285,7 +287,7 @@ struct CheckoutPopover: View {
                         }
                     }
                 }
-                Divider()
+                CardDivider()
                 HStack(spacing: 2) {
                     Button("Switch Branch…") {
                         close()

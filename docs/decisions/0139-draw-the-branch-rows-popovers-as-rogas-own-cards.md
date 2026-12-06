@@ -1,0 +1,34 @@
+# 139. Draw the branch row's popovers as Roga's own cards
+
+Accepted on 2026-12-06. This changes how the branch's popover from [decision 120](0120-say-how-far-the-branch-is-from-main-and-make-its-menu-a-popover.md) and the agent's popover from [decision 100](0100-say-what-the-worktrees-agent-is-doing-in-the-branch-row.md) look and move. What they hold, and that they open on the press ([decision 111](0111-open-popovers-on-the-press-as-menus-do.md)), stay as they were.
+
+## Context
+
+Both popovers were SwiftUI's `popover`, which is an `NSPopover`. It grows out of its arrow with a zoom and a bounce as it opens, and fades away slowly as it closes, which felt clunky next to the branch row's quick grays. Its arrow and the system's shadow are also the only things in the row that Roga doesn't draw, and the shadow's tight, dark edge on top of a line around the card read as too much border.
+
+## Decision
+
+**The branch's and the agent's popovers are cards that Roga draws itself,** each in a borderless window of its own over the main window's, as a dropdown's list is in Settings. A window of its own lets a card reach past the main window's edges as a popover can, and draw over history's AppKit views without anything in the window having to make room for it.
+
+**A card has no arrow.** It hangs 4 points under the gray box of what opened it, lined up with the box's leading edge, or over the box when there's no room under it, and stays inside the screen.
+
+**It opens in 0.16 seconds, fading in as it slides 6 points down, and closes with a 0.1-second fade.** For someone who asked for less motion, it only fades.
+
+**It looks like the Claude app's own menus:** white, or a step lighter than the window in the dark, with 12-point corners, a 1-point line of 8% black (10% white in the dark) that only just shows, and a soft shadow of its own: black at 12%, blurred over 12 points and 6 points down, with a closer one at 5% along its edge, and 45% and 25% in the dark. The lines between its sections stop 14 points short of its edges, where the sections' words start, so that they don't meet the line around it.
+
+**It closes as a popover does:** on a press anywhere else in Roga, which still does what it does, on Escape, when Roga goes to the background, and on a press on what opened it. A press on the shadow around the card closes it and does nothing else, since it lands in the card's window rather than the one under it.
+
+**The card's window takes the keys only when something in it asks,** as for selecting text, so the main window keeps its focus and history's selection keeps its color while a card is open.
+
+## Consequences
+
+- The branch row's popovers come and go as quickly as its grays, and look like the menus in the Claude app beside it.
+- Shadow Vocabulary gets a card popover's shadow. The other popovers, such as Rename Branch and New Branch, and the ones from rows' menus, stay `NSPopover`s for now.
+- With Full Keyboard Access, Tab doesn't move into a card as it does into a popover. VoiceOver finds the card as a window of its own rather than as a popover.
+- A card stays where it opened if the window's layout moves under it, as when the sidebar hides. Most of what moves the layout is a press, which closes it first.
+
+## Alternatives considered
+
+- **Keep `NSPopover` and turn its animation off.** It opens and closes at once, but keeps the arrow and the system's shadow and glass, and nothing about it can be tuned.
+- **Draw the card inside the main window, over its content.** It can't reach past the window's edges, and it needs a layer at the top of every window for cards to draw in, above history's AppKit views.
+- **Keep the system's window shadow, as a dropdown's list does.** Its edge is tight and dark, and with the card's line it reads as two borders.

@@ -361,7 +361,8 @@ Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and th
 - **Knob** (black at 25%, 1-point blur, 1 point down; the slider's knob is black at 30% with a 1.5-point blur): Switch and slider knobs.
 - **Selected tab** (black at 12% in light and 40% in dark, 2-point blur, no offset): The worktree tab that's showing.
 - **Floating pill** (black at 12%, 5-point blur, 2 points down): The pill that points to a branch scrolled out of view in the refs panel.
-- **System float**: Popovers are standard `NSPopover`s, and the dropdown list is a borderless panel with the system's window shadow. Roga doesn't draw its own shadow for these.
+- **Card popover** (black at 12%, 12-point blur, 6 points down, with black at 5%, 1-point blur, 1 point down along the edge; 45% and 25% in dark): The branch row's popovers, which Roga draws as cards in borderless windows of their own, with a 1-point line of 8% black (10% white in dark) around them (decision 139).
+- **System float**: The other popovers are standard `NSPopover`s, and the dropdown list is a borderless panel with the system's window shadow. Roga doesn't draw its own shadow for these.
 
 ### Named Rules
 
@@ -403,7 +404,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 
 ### Cards / Containers
 
-- **Corner Style:** 12 points for cards, notices and the dropdown list, and 10 for picker cards in popovers.
+- **Corner Style:** 12 points for cards, notices, the dropdown list and card popovers, and 10 for picker cards in popovers.
 - **Background:** Dialog Card gray inside dialogs, in setup, and for Settings' notices. The cards in Settings that list what Roga found, the git it runs, the agents and their hooks, are the page's own color with a one-point line around them and between their rows (decision 129). Picker cards in popovers take a light hover fill (black at 5%, or white at 7% in dark mode).
 - **Shadow Strategy:** none, as the Hairline Rule says.
 - **Border:** none on dialog cards and Settings' notices. Settings' lists of programs and agents have a one-point line, 12 points under their heading's words. Picker cards have a one-point line, which becomes two points of ink when the card is picked.
