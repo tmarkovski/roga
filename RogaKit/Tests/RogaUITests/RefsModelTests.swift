@@ -22,8 +22,8 @@ struct RefsModelTests {
         TagDetails(name: "refs/tags/" + name, commit: id, date: date)
     }
 
-    func remoteBranch(_ name: String, date: Int64? = nil) -> RemoteBranchDetails {
-        RemoteBranchDetails(name: "refs/remotes/origin/" + name, shortName: name, tip: id, date: date)
+    func remoteBranch(_ name: String, on remote: String = "origin", date: Int64? = nil) -> RemoteBranchDetails {
+        RemoteBranchDetails(name: "refs/remotes/\(remote)/" + name, shortName: name, tip: id, date: date)
     }
 
     @Test func byNameTheCurrentBranchComesFirstAndNumbersCountAsNumbers() {
@@ -113,12 +113,12 @@ struct RefsModelTests {
             ]
         )
         let filtered = RefsModel.filtered(details, by: "login")
-        #expect(filtered.branches.map(\.shortName) == ["agent/fix-login"])
-        // A remote keeps the branches that match, or all of them if its own
-        // name matches, and goes if neither does.
-        #expect(filtered.remotes.map(\.name) == ["origin", "login-mirror"])
-        #expect(filtered.remotes[0].branches.map(\.shortName) == ["agent/LOGIN"])
-        #expect(filtered.remotes[1].branches.map(\.shortName) == ["main"])
+        // The branches all stay, since their rows match by their copies'
+        // names too, which `branchRows` sees to (decision 135).
+        #expect(filtered.branches == details.branches)
+        // A remote's row has no branches under it any more, so it stays only
+        // when its own name matches.
+        #expect(filtered.remotes.map(\.name) == ["login-mirror"])
         #expect(filtered.tags.map(\.shortName) == ["login-1.0"])
         #expect(filtered.stashes.map(\.position) == [0])
 
@@ -212,17 +212,136 @@ struct RefsModelTests {
         #expect(rows.compactMap(\.branch).map(\.shortName) == ["a/d", "main"])
     }
 
-    @Test func aRemotesBranchesGoInFoldersOfTheirOwn() {
-        let details = RefDetails(
-            currentBranch: "refs/heads/main",
-            branches: [branch("main"), branch("tm/x")],
-            remotes: [RemoteDetails(name: "origin", branches: [remoteBranch("main"), remoteBranch("tm/x"), remoteBranch("tm/y")])]
+    // MARK: One row per branch (decision 135)
+
+    /// A fork of tideline, as the boards draw it: `origin` is the fork,
+    /// `upstream` the original, and `backup` comes before origin from A to Z
+    /// but after it in the remotes' colors.
+    var fork: RefDetails {
+        var main = branch("main")
+        main.upstream = "refs/remotes/upstream/main"
+        var fix = branch("fix")
+        fix.upstream = "refs/remotes/origin/tm/fix"
+        var done = branch("done")
+        done.goneUpstream = "refs/remotes/origin/done"
+        return RefDetails(
+            currentBranch: main.name,
+            branches: [main, fix, done, branch("noor/local")],
+            remotes: [
+                RemoteDetails(name: "backup", branches: [remoteBranch("release", on: "backup")]),
+                RemoteDetails(name: "origin", branches: [remoteBranch("main"), remoteBranch("tm/fix"), remoteBranch("fix"), remoteBranch("release")]),
+                RemoteDetails(name: "upstream", branches: [
+                    remoteBranch("main", on: "upstream"),
+                    remoteBranch("release", on: "upstream"),
+                    remoteBranch("noor/x", on: "upstream"),
+                ]),
+            ]
         )
-        // Closing the remote's folder leaves the local one of the same name open.
-        let rows = RefsModel.branchRows(details, sort: .name, collapsed: ["refs/remotes/origin/tm/"])
-        #expect(outline(rows.local) == ["main", "tm/ 1", "  x"])
-        #expect(outline(rows.remotes["origin"] ?? []) == ["tm/ 2 closed", "main"])
-        #expect(rows.remotes["origin"]?.first?.id == "refs/remotes/origin/tm/")
+    }
+
+    /// A row's clouds as text: each copy's remote and name, filled for the
+    /// upstream, dashed for one that's gone and outlined for the rest.
+    func clouds(_ line: BranchLine) -> [String] {
+        line.copies.map { copy in
+            let look = switch copy.kind {
+            case .upstream: "filled"
+            case .gone: "dashed"
+            case .untracked: "outlined"
+            }
+            return "\(copy.remote)/\(copy.shortName) \(look)"
+        }
+    }
+
+    @Test func aBranchHereTakesInItsUpstreamAndTheCopiesNothingTracks() throws {
+        let (local, _) = BranchLine.lines(of: fork)
+        let rows = Dictionary(uniqueKeysWithValues: local.map { ($0.shortName, $0) })
+        // Its upstream first, then the other remotes' branches of its name.
+        #expect(clouds(try #require(rows["main"])) == ["upstream/main filled", "origin/main outlined"])
+        // An upstream with another name says it after the clouds, and a
+        // branch of the branch's own name on the same remote is a copy too.
+        let fix = try #require(rows["fix"])
+        #expect(clouds(fix) == ["origin/tm/fix filled", "origin/fix outlined"])
+        #expect(fix.upstreamName == "tm/fix")
+        #expect(rows["main"]?.upstreamName == nil)
+        #expect(clouds(try #require(rows["done"])) == ["origin/done dashed"])
+        #expect(clouds(try #require(rows["noor/local"])) == [])
+        // The row is the branch's, and in the order the lists had them.
+        #expect(local.map(\.name) == fork.branches.map(\.name))
+        #expect(local.map(\.tip) == fork.branches.map(\.tip))
+    }
+
+    @Test func aBranchNothingHereHasIsOneRowForEveryRemoteThatHasIt() throws {
+        let (_, onlyOnRemotes) = BranchLine.lines(of: fork)
+        let rows = Dictionary(uniqueKeysWithValues: onlyOnRemotes.map { ($0.shortName, $0) })
+        #expect(Set(rows.keys) == ["release", "noor/x"])
+        // In the remotes' colors' order, origin first.
+        let release = try #require(rows["release"])
+        #expect(clouds(release) == ["origin/release outlined", "backup/release outlined", "upstream/release outlined"])
+        // Clicking it selects the first copy.
+        #expect(release.name == "refs/remotes/origin/release")
+        #expect(release.local == nil)
+    }
+
+    @Test func theBranchesOnlyOnRemotesHaveFoldersOfTheirOwn() {
+        let rows = RefsModel.branchRows(fork, sort: .name, collapsed: [])
+        #expect(outline(rows.local) == ["main", "noor/ 1", "  local", "done", "fix"])
+        #expect(outline(rows.onlyOnRemotes) == ["noor/ 1", "  x", "release"])
+        #expect(rows.onlyOnRemotes.first?.id == "refs/remotes/*/noor/")
+        #expect(RefsModel.folderPath("refs/remotes/*/noor/") == "noor/")
+        #expect(RefsModel.folderPath("refs/heads/noor/") == "noor/")
+        #expect(rows.localLines.count == 4)
+        #expect(rows.onlyOnRemotesCount == 2)
+        // Closing one leaves the folder of the same name under Branches open.
+        let closed = RefsModel.branchRows(fork, sort: .name, collapsed: ["refs/remotes/*/noor/"])
+        #expect(outline(closed.onlyOnRemotes) == ["noor/ 1 closed", "release"])
+        #expect(outline(closed.local) == outline(rows.local))
+    }
+
+    @Test func aFilterMatchesABranchOrACopysNameWithItsRemote() {
+        // upstream/ finds what upstream has, whether a branch here tracks it
+        // or not.
+        let upstream = RefsModel.branchRows(fork, filter: "upstream/", sort: .name, collapsed: [])
+        #expect(upstream.localLines.map(\.shortName) == ["main"])
+        #expect(outline(upstream.onlyOnRemotes) == ["noor/ 1", "  x", "release"])
+        // An upstream's own name finds the branch that tracks it.
+        let tm = RefsModel.branchRows(fork, filter: "TM/", sort: .name, collapsed: [])
+        #expect(tm.localLines.map(\.shortName) == ["fix"])
+        #expect(tm.onlyOnRemotesCount == 0)
+        let noor = RefsModel.branchRows(fork, filter: "noor", sort: .name, collapsed: [])
+        #expect(outline(noor.local) == ["noor/ 1", "  local"])
+        #expect(outline(noor.onlyOnRemotes) == ["noor/ 1", "  x"])
+    }
+
+    @Test func eachCloudsTooltipSaysWhoTracksItsCopy() {
+        let now = Date(timeIntervalSince1970: 1_000 + 7_200)
+        var main = branch("main")
+        main.upstream = "refs/remotes/upstream/main"
+        main.comparison = BranchComparison(other: "upstream/main", ahead: 1, behind: 2)
+        let upstream = RemoteCopy(kind: .upstream, remote: "upstream", name: "refs/remotes/upstream/main", branch: remoteBranch("main", on: "upstream", date: 1_000))
+        #expect(upstream.details(of: main, now: now).dropLast() == ["main tracks it, and is 1 ahead and 2 behind it"])
+        #expect(upstream.details(of: main, now: now).last?.contains("2 hours ago") == true)
+        main.comparison = BranchComparison(other: "upstream/main", ahead: 0, behind: 0)
+        #expect(upstream.details(of: main, now: now).first == "main tracks it, and is in step with it")
+        let gone = RemoteCopy(kind: .gone, remote: "origin", name: "refs/remotes/origin/done", branch: nil)
+        #expect(gone.shortName == "done")
+        #expect(gone.details(of: branch("done"), now: now) == ["done tracked it, and it's gone from origin"])
+        var merged = remoteBranch("main", date: 1_000)
+        merged.isMerged = true
+        merged.main = BranchComparison(other: "main", ahead: 0, behind: 3)
+        let untracked = RemoteCopy(kind: .untracked, remote: "origin", name: merged.name, branch: merged)
+        #expect(untracked.details(of: main, now: now).dropLast() == ["No branch here tracks it", "Merged into main"])
+    }
+
+    @Test func aRowsTooltipNamesTheRemotesThatHaveIt() throws {
+        let now = Date(timeIntervalSince1970: 1_000 + 7_200)
+        let (local, onlyOnRemotes) = BranchLine.lines(of: fork)
+        let release = try #require(onlyOnRemotes.first { $0.shortName == "release" })
+        #expect(release.detailsOnlyOnRemotes(now: now) == ["Only on origin, backup and upstream, and no branch here tracks it"])
+        #expect(!release.isMerged)
+        let main = try #require(local.first { $0.shortName == "main" })
+        #expect(main.untrackedCopiesDetails == ["origin has a branch of this name too, which it doesn't track"])
+        #expect(BranchLine.listed(["origin"]) == "origin")
+        #expect(BranchLine.listed(["origin", "upstream"]) == "origin and upstream")
     }
 
     @Test func aFilterOpensTheFoldersThatHaveMatchesAndShowsOnlyThose() async throws {
@@ -323,18 +442,7 @@ struct RefsModelTests {
         #expect(main.details(isCurrent: false, now: now).dropLast() == ["9 behind origin/main"])
     }
 
-    @Test func aRemoteBranchsTooltipSaysWhichBranchesTrackIt() {
-        let now = Date(timeIntervalSince1970: 1_000 + 7_200)
-        let merged = RemoteBranchDetails(
-            name: "refs/remotes/origin/tm/x", shortName: "tm/x", tip: id, date: 1_000,
-            main: BranchComparison(other: "main", ahead: 0, behind: 4), isMerged: true
-        )
-        #expect(merged.details(trackedBy: ["tm/x"], now: now).dropLast() == ["Tracked by tm/x", "Merged into main"])
-        #expect(merged.details(trackedBy: [], now: now).first == "No branch here tracks it")
-        #expect(merged.details(trackedBy: ["a", "b", "c"], now: now).first == "Tracked by a and 2 more")
-    }
-
-    @Test func pointingAtABranchLightsUpItsUpstreamAndItsTab() {
+    @Test func pointingAtABranchLightsUpItsTab() {
         let details = RefDetails(
             currentBranch: "refs/heads/main",
             branches: [main, shimmer, separator],
@@ -349,17 +457,14 @@ struct RefsModelTests {
                 ]),
             ]
         )
-        // A local branch: its upstream's row and its worktree's tab, in the
-        // color of its upstream's remote.
+        // A branch here: its worktree's tab, in the color of its upstream's
+        // remote. Its upstream is in its own row (decision 135).
         #expect(RefsModel.links(for: .ref(shimmer.name), in: details) == RefsModel.Links(
-            refs: ["refs/remotes/origin/tm/agent-line-shimmer"], worktree: "/work/agent-chip-shimmer", slot: 0
+            worktree: "/work/agent-chip-shimmer", slot: 0
         ))
-        // A remote branch: the branches that track it, and their tab.
-        #expect(RefsModel.links(for: .ref("refs/remotes/origin/tm/agent-line-shimmer"), in: details) == RefsModel.Links(
-            refs: [shimmer.name], worktree: "/work/agent-chip-shimmer", slot: 0
-        ))
+        // A branch only on remotes has nothing to light up.
+        #expect(RefsModel.links(for: .ref("refs/remotes/origin/tm/gone-from-the-list"), in: details) == RefsModel.Links())
         // The current branch lights up in its remote's color too.
-        #expect(RefsModel.links(for: .ref("refs/remotes/origin/main"), in: details).slot == 0)
         #expect(RefsModel.links(for: .ref(main.name), in: details).slot == 0)
         // A tab: its branch's row.
         #expect(RefsModel.links(for: .worktree("/work/agent-chip-shimmer"), in: details) == RefsModel.Links(refs: [shimmer.name], slot: 0))

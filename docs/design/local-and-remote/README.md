@@ -1,6 +1,6 @@
 # Local, remote or both
 
-Boards for giving each branch one row in the refs panel, with marks that say whether it's here, on a remote or both, which remote its upstream is on, and which worktree has it. They're on the "Local, remote or both" page of the [Roga design canvas](https://claude.ai/artifact/4WQVua6gwKqSBoiRdf2FhX#page-localremote), and [`boards.py`](boards.py) draws every board. The colors from the last two boards are built, as [decision 134](../../decisions/0134-color-a-branch-by-the-remote-its-upstream-is-on.md). One row per branch isn't built yet.
+Boards for giving each branch one row in the refs panel, with marks that say whether it's here, on a remote or both, which remote its upstream is on, and which worktree has it. They're on the "Local, remote or both" page of the [Roga design canvas](https://claude.ai/artifact/4WQVua6gwKqSBoiRdf2FhX#page-localremote), and [`boards.py`](boards.py) draws every board. The colors from the last two boards are built, as [decision 134](../../decisions/0134-color-a-branch-by-the-remote-its-upstream-is-on.md), and option A's one row per branch as [decision 135](../../decisions/0135-one-row-for-each-branch-with-a-cloud-for-each-remote-that-has-it.md). What pointing lights up in history, from "A in the window", and the clouds in A's menus aren't built.
 
 The story is a fork of tideline, with `origin` as the fork and `upstream` as the original, because a remote's color only matters once there are two.
 

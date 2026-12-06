@@ -382,6 +382,52 @@ struct HistoryMenuTests {
         #expect(isEnabled("Rename…", in: entries(target(ref: feature), situation, actions: actions)) == false)
     }
 
+    // MARK: A row that stands for remotes' copies too (decision 135)
+
+    @Test func eachRemotesCopyIsDeletedFromARowOfItsOwnAfterTheBranch() {
+        var deleted: [String] = []
+        var actions = HistoryMenu.Actions()
+        actions.delete = HistoryMenu.Delete(title: "Delete branch", isEnabled: true) {}
+        actions.deleteFromRemotes = ["origin", "upstream"].map { remote in
+            HistoryMenu.Delete(title: "Delete from \(remote)…", isEnabled: true) { deleted.append(remote) }
+        }
+        let all = entries(target(ref: feature), situation, actions: actions)
+        #expect(titles(all).suffix(4) == ["-", "Delete branch", "Delete from origin…", "Delete from upstream…"])
+        for case let .command(name, isDestructive, _, _, action) in all where name.plain.hasPrefix("Delete from") {
+            #expect(isDestructive)
+            action()
+        }
+        #expect(deleted == ["origin", "upstream"])
+    }
+
+    @Test func aBranchOnTwoRemotesAsksWhichToCheckOutFrom() throws {
+        var checkedOut: [String] = []
+        var actions = HistoryMenu.Actions()
+        actions.checkOutFrom = ["origin/release", "upstream/release"].map { name in
+            HistoryMenu.Choice(title: name) { checkedOut.append(name) }
+        }
+        let all = entries(target(ref: "refs/remotes/origin/release"), situation, actions: actions)
+        #expect(!titles(all).contains("Check out"))
+        let choices = try #require(all.compactMap { entry -> [RefMenu.Entry]? in
+            if case let .submenu(title, _, isEnabled, entries) = entry, title.plain == "Check out from", isEnabled { entries } else { nil }
+        }.first)
+        #expect(titles(choices) == ["origin/release", "upstream/release"])
+        for case let .command(_, _, _, _, action) in choices { action() }
+        #expect(checkedOut == ["origin/release", "upstream/release"])
+    }
+
+    @Test func checkingOutFromARemoteWaitsLikeCheckingOut() {
+        var situation = situation
+        situation.canChange = false
+        var actions = HistoryMenu.Actions()
+        actions.checkOutFrom = [HistoryMenu.Choice(title: "origin/release") {}, HistoryMenu.Choice(title: "upstream/release") {}]
+        let all = entries(target(ref: "refs/remotes/origin/release"), situation, actions: actions)
+        let isEnabled = all.compactMap { entry -> Bool? in
+            if case let .submenu(title, _, isEnabled, _) = entry, title.plain == "Check out from" { isEnabled } else { nil }
+        }
+        #expect(isEnabled == [false])
+    }
+
     @Test func onlyALocalBranchCanBeRenamed() {
         var actions = HistoryMenu.Actions()
         actions.rename = {}
