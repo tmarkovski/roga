@@ -16,6 +16,11 @@ enum BranchStatusLoader {
 
         var command = GitCommand("for-each-ref", "--format=" + BranchStatusParser.format, branch, in: directory)
         command.environment["GIT_NO_LAZY_FETCH"] = "1"
+        // The other remotes' branches of its name, at the same time, so that
+        // the title row says how far it is from each as it says the upstream.
+        var copiesCommand = GitCommand("for-each-ref", "--format=" + BranchCopiesParser.format, BranchCopiesParser.pattern(for: branch), in: directory)
+        copiesCommand.environment["GIT_NO_LAZY_FETCH"] = "1"
+        async let copiesOutput = git.run(copiesCommand).output
         async let remotes = RefDetailsLoader.remoteURLs(git: git, in: directory)
         async let branchRebase = setting("branch.\(Ref.shortName(branch)).rebase", git: git, in: directory)
         async let pullRebase = setting("pull.rebase", git: git, in: directory)
@@ -34,6 +39,12 @@ enum BranchStatusLoader {
         let remote = tracked ?? (names.contains("origin") ? "origin" : nil)
         let branchSetting = try await branchRebase
         let pullSetting = try await pullRebase
+        let copies: [BranchStatus.Copy]
+        do {
+            copies = try BranchCopiesParser.parse(try await copiesOutput, branch: branch, remotes: Set(names), upstream: entry.upstream)
+        } catch let error as ParseError {
+            throw RepositoryError.unexpectedOutput(copiesCommand, error.description)
+        }
         return BranchStatus(
             branch: branch,
             upstream: entry.upstream,
@@ -44,7 +55,8 @@ enum BranchStatusLoader {
             pushRemote: entry.pushRemote.flatMap { names.contains($0) ? $0 : nil } ?? remote,
             pullRebase: branchSetting ?? pullSetting,
             // Only for a remote that's configured, which is the one `remote` is then.
-            upstreamOnRemote: tracked == nil ? nil : entry.upstreamOnRemote
+            upstreamOnRemote: tracked == nil ? nil : entry.upstreamOnRemote,
+            copies: copies
         )
     }
 

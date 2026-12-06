@@ -25,7 +25,7 @@ struct CurrentCommitRowTests {
         static let origin: CGFloat = 8
         let image: NSBitmapImageRep
 
-        init(_ row: LaneLayout.Row, isHollow: Bool = false, isCurrent: Bool) throws {
+        init(_ row: LaneLayout.Row, isHollow: Bool = false, isCurrent: Bool, ringColor: NSColor = GitColors.remote(nil).mark) throws {
             // Wide enough for the most columns a graph shows, and past them.
             let width = 160
             image = try #require(NSBitmapImageRep(
@@ -42,7 +42,7 @@ struct CurrentCommitRowTests {
             flip.translateX(by: 0, yBy: CGFloat(Self.height))
             flip.scaleX(by: 1, yBy: -1)
             flip.concat()
-            LaneRenderer.draw(row, at: Self.origin, height: CGFloat(Self.height), isHollow: isHollow, isCurrent: isCurrent)
+            LaneRenderer.draw(row, at: Self.origin, height: CGFloat(Self.height), isHollow: isHollow, isCurrent: isCurrent, ringColor: ringColor)
             NSGraphicsContext.restoreGraphicsState()
         }
 
@@ -105,9 +105,8 @@ struct CurrentCommitRowTests {
         let size = NSSize(width: 1200, height: 28)
         let bold = try #require(CommitRowLayout(content: CommitRowContent(shortID: "a", badges: [Self.currentBranch]), size: size).badges.first)
         let regular = try #require(CommitRowLayout(content: CommitRowContent(shortID: "a", badges: [Self.otherBranch]), size: size).badges.first)
-        // The current branch's also has room for its checkmark.
         #expect(bold.width > regular.width)
-        let style = CommitCellView.BadgeLook.of(.currentBranch).style
+        let style = CommitCellView.BadgeLook.of(Self.currentBranch).style
         let title = (Self.currentBranch.title as NSString).size(withAttributes: style.attributes).width
         #expect(bold.width >= title + CommitRowLayout.badgePadding * 2)
     }

@@ -238,6 +238,14 @@ final class RepositoryModel {
     @ObservationIgnored private(set) var refRelationsUpdate: Task<Void, Never>?
     /// The repository's remotes, from A to Z, as of the last time history loaded.
     @ObservationIgnored private(set) var remoteNames: [String] = []
+    /// The order the remotes take colors in, which history's badges and the
+    /// ring around `HEAD` go by (decision 134). It's the remotes named so far
+    /// and any that only have branches left, as the refs panel has them.
+    @ObservationIgnored private(set) var remoteOrder = RemoteOrder([String]()) {
+        didSet {
+            if remoteOrder != branch.remoteOrder { branch.remoteOrder = remoteOrder }
+        }
+    }
 
     private struct RowText {
         var subject: String
@@ -647,7 +655,9 @@ final class RepositoryModel {
         guard let history, row >= rowOffset, row - rowOffset < listedRows.count else { return }
         let position = listedRows[row - rowOffset]
         guard position != history.head else { return }
-        let other = badges[position]?.first { badge in
+        // Colored, so that a badge for more than one remote's branch goes to
+        // the first in the order remotes take colors in, as double-clicking it does.
+        let other = badges[position]?.lazy.map { $0.colored(by: self.remoteOrder) }.first { badge in
             badge.canCheckOut && !(badge.refName.map(isRemoteCopyOfCurrentBranch) ?? false)
         }
         if let other {
@@ -871,6 +881,13 @@ final class RepositoryModel {
             guard let relations = try? await session.refRelations(to: head, in: worktree), !Task.isCancelled else { return }
             refRelations = (head, relations)
             remoteNames = (try? await remotes) ?? remoteNames
+            // A remote that was added or removed since can move the others'
+            // colors, and one with no branches yet comes into the order only now.
+            let order = RemoteOrder(configured: remoteNames, refs: history?.refs.refs ?? [])
+            if order != remoteOrder {
+                remoteOrder = order
+                historyVersion += 1
+            }
         }
     }
 
@@ -1094,6 +1111,7 @@ final class RepositoryModel {
                     graphGeneration += 1
                     texts = texts.filter { !$0.value.isMissing }
                     badges = Self.badges(history)
+                    remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
                     previewedCommits = []
                     reviewMain = Self.reviewMain(history.refs)
                     updateRefRelations(head: history.refs.head)
@@ -1537,7 +1555,7 @@ final class RepositoryModel {
         let position = listedRows[row]
         let id = history.graph.id(at: position)
         let text = texts[id]
-        var badges = badges[position] ?? []
+        var badges = (badges[position] ?? []).map { $0.colored(by: remoteOrder) }
         if position == markedPosition, let mark { badges.append(CommitRowContent.Badge(title: mark.title, kind: .mark)) }
         return CommitRowContent(
             shortID: String(id.hex.prefix(8)),
@@ -1613,7 +1631,11 @@ final class RepositoryModel {
     }
 
     private static func badges(_ history: History) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
-        var badges = history.refsByCommit.mapValues { Self.badges(for: $0, currentBranch: history.refs.currentBranch) }
+        let remoteBranches = Set(history.refs.refs.lazy.filter { $0.kind == .remoteBranch }.map(\.name))
+        let tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
+        var badges = history.refsByCommit.mapValues {
+            Self.badges(for: $0, currentBranch: history.refs.currentBranch, remoteBranches: remoteBranches, tracked: tracked)
+        }
         if history.refs.currentBranch == nil, let head = history.head {
             badges[head, default: []].insert(CommitRowContent.Badge(title: "HEAD", kind: .detachedHead), at: 0)
         }
@@ -1622,27 +1644,49 @@ final class RepositoryModel {
 
     /// The badges for the refs on one commit. A branch and its upstream share a
     /// badge when they have the same name, because they're the same thing here,
-    /// and every other remote's branch of that name joins them. Without its
-    /// upstream on the commit, a branch has no cloud to add to, so a remote's
-    /// branch keeps its own badge.
-    static func badges(for refs: [Ref], currentBranch: String?) -> [CommitRowContent.Badge] {
+    /// and every other remote's branch of that name joins them, whether the
+    /// upstream is on the commit or not. The remotes' branches of a name that no
+    /// branch here has share a badge of their own (decision 135).
+    ///
+    /// A local branch's badge takes its color from the remote branch it
+    /// tracks, wherever that is, so `remoteBranches` says which ones exist,
+    /// and a remote's branch fills its cloud when one of the branches here
+    /// tracks it, which `tracked` says (decision 134).
+    static func badges(
+        for refs: [Ref],
+        currentBranch: String?,
+        remoteBranches: Set<String> = [],
+        tracked: Set<String> = []
+    ) -> [CommitRowContent.Badge] {
         var upstreams: Set<String> = []
         if refs.contains(where: { $0.upstream != nil }) {
             let names = Set(refs.map(\.name))
             upstreams = Set(refs.compactMap(\.upstreamOfSameName)).intersection(names)
         }
-        // Other remotes' branches, by what the branch that shares a badge is called.
+        // Other remotes' branches, by the name of the branch here whose badge they join.
         var others: [String: [String]] = [:]
-        if !upstreams.isEmpty {
-            let sharing = Set(upstreams.compactMap(Ref.nameOnItsRemote))
-            for ref in refs where !upstreams.contains(ref.name) {
+        let sharing = Set(refs.lazy.filter { $0.kind == .branch }.map(\.shortName))
+        if !sharing.isEmpty {
+            for ref in refs where ref.kind == .remoteBranch && !upstreams.contains(ref.name) {
                 if let name = Ref.nameOnItsRemote(ref.name), sharing.contains(name) {
                     others[name, default: []].append(ref.name)
                 }
             }
         }
-        let onBadges = Set(others.values.joined()).union(upstreams)
-        return refs.compactMap { ref in
+        var onBadges = Set(others.values.joined()).union(upstreams)
+        // The remotes' branches of one name that are left share the badge of
+        // the first of them, in the order refs come in, which is by name, until
+        // `colored(by:)` puts them in the order remotes take colors in.
+        var copies: [String: [String]] = [:]
+        for ref in refs where ref.kind == .remoteBranch && !onBadges.contains(ref.name) {
+            if let name = Ref.nameOnItsRemote(ref.name) { copies[name, default: []].append(ref.name) }
+        }
+        var joined: [String: [String]] = [:]
+        for list in copies.values where list.count > 1 {
+            joined[list[0]] = Array(list.dropFirst())
+            onBadges.formUnion(list.dropFirst())
+        }
+        return refs.compactMap { ref -> CommitRowContent.Badge? in
             guard !onBadges.contains(ref.name) else { return nil }
             let kind: CommitRowContent.Badge.Kind = switch ref.kind {
             case .branch: ref.name == currentBranch ? .currentBranch : .branch
@@ -1650,12 +1694,19 @@ final class RepositoryModel {
             case .tag, .other: .tag
             }
             let upstream = ref.upstreamOfSameName.flatMap { upstreams.contains($0) ? $0 : nil }
+            let otherRemoteBranches: [String] = switch ref.kind {
+            case .remoteBranch: joined[ref.name] ?? []
+            case .branch: others[ref.shortName] ?? []
+            case .tag, .other: []
+            }
             return CommitRowContent.Badge(
                 title: ref.shortName,
                 kind: kind,
                 refName: ref.name,
                 upstream: upstream,
-                otherRemoteBranches: upstream == nil ? [] : others[ref.shortName] ?? []
+                otherRemoteBranches: otherRemoteBranches,
+                tracks: ref.kind == .branch ? ref.upstream.flatMap { remoteBranches.contains($0) ? $0 : nil } : nil,
+                tracked: ref.kind == .remoteBranch ? tracked.intersection([ref.name] + otherRemoteBranches) : []
             )
         }
     }

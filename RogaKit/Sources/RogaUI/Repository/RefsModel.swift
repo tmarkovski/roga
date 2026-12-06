@@ -30,7 +30,11 @@ final class RefsModel {
 
     /// The panel's sections, in the order it shows them.
     enum Section: String, CaseIterable {
+        /// Every branch here, each with its remotes' copies (decision 135).
         case branches
+        /// The branches that remotes have and nothing here has or tracks.
+        case onlyOnRemotes
+        /// The remotes themselves, without their branches.
         case remotes
         case tags
         case stashes
@@ -41,6 +45,7 @@ final class RefsModel {
         var title: String {
             switch self {
             case .branches: "Branches"
+            case .onlyOnRemotes: "Only on remotes"
             case .remotes: "Remotes"
             case .tags: "Tags"
             case .stashes: "Stashes"
@@ -53,14 +58,14 @@ final class RefsModel {
         /// (decision 125).
         func counted(_ count: Int) -> String {
             let one = switch self {
-            case .branches: "branch"
+            case .branches, .onlyOnRemotes: "branch"
             case .remotes: "remote"
             case .tags: "tag"
             case .stashes: "stash"
             case .submodules: "submodule"
             }
             let many = switch self {
-            case .branches: "branches"
+            case .branches, .onlyOnRemotes: "branches"
             case .stashes: "stashes"
             default: one + "s"
             }
@@ -69,15 +74,18 @@ final class RefsModel {
 
         /// Whether the section has a place in the panel with `count` rows. A section
         /// with none says only that there are none, as a list with no files would
-        /// (decision 61), so Tags, Stashes and Submodules go. Remotes has to stay
-        /// for its plus, which adds the first one. A filter that leaves any of them
-        /// empty hides it.
+        /// (decision 61), so Only on remotes, Tags, Stashes and Submodules go.
+        /// Remotes has to stay for its plus, which adds the first one. A filter
+        /// that leaves any of them empty hides it.
         func isShown(count: Int, isFiltering: Bool) -> Bool {
             count > 0 || (!isFiltering && (self == .branches || self == .remotes))
         }
     }
 
     private(set) var content = Content.loading
+    /// The order the remotes take colors in, as history has it, from every
+    /// remote rather than the ones the filter leaves (decision 134).
+    private(set) var remoteOrder = RemoteOrder([String]())
     /// The worktree's submodules, from A to Z by path (decision 75). They're
     /// read apart from the refs, because they're the worktree's rather than the
     /// repository's, and they change with its files as well as its refs. A
@@ -139,9 +147,9 @@ final class RefsModel {
     /// thousands of branches, and the panel asks for them on every step of the
     /// arrow keys.
     @ObservationIgnored private var grouped: (sort: Sort, filter: String, collapsed: Set<String>, rows: BranchRows)?
-    /// Where each branch's row is among the rows of branches, local ones first
-    /// and then each remote's, which says whether a row out of view is above
-    /// or below the ones in view.
+    /// Where each branch's row is among the rows of branches, the ones here
+    /// first and then the ones only on remotes, which says whether a row out
+    /// of view is above or below the ones in view.
     @ObservationIgnored private var rowOrder: [String: Int] = [:]
     /// The full names of the branches whose rows are in view.
     @ObservationIgnored private var visibleRows: Set<String> = []
@@ -182,6 +190,10 @@ final class RefsModel {
     private func show(_ new: Content) {
         guard new != content else { return }
         content = new
+        if case .loaded(let details) = new {
+            let order = RemoteOrder(details.remotes.map(\.name))
+            if order != remoteOrder { remoteOrder = order }
+        }
         sorted = nil
         grouped = nil
         // A picked branch that's gone, as one just deleted is, isn't picked.
@@ -197,7 +209,7 @@ final class RefsModel {
 
     /// Something the pointer can rest on that has rows or a tab tied to it.
     enum Pointing: Hashable {
-        /// A local or remote branch's row, by the branch's full name.
+        /// A branch's row, by the branch's full name.
         case ref(String)
         /// A worktree's tab, by the worktree's folder.
         case worktree(String)
@@ -210,9 +222,10 @@ final class RefsModel {
         var refs: [String] = []
         /// The folder of the worktree whose tab glows.
         var worktree: String?
-        /// Whether they're the branch checked out here and its upstream, which
-        /// light up in its green rather than in sky.
-        var isCurrent = false
+        /// The slot in `RemoteOrder` of the remote whose color they light up
+        /// in, which is the color of the branch's badge: its upstream's remote's,
+        /// or gray for nil (decision 134).
+        var slot: Int?
     }
 
     /// The pill at the edge of the list.
@@ -221,7 +234,8 @@ final class RefsModel {
         var name: String
         /// Whether its row is below the rows in view rather than above them.
         var isBelow: Bool
-        var isCurrent: Bool
+        /// The slot of the remote whose color its edge takes, as `Links` has it.
+        var slot: Int?
     }
 
     /// How long the pointer rests on something before what goes with it lights
@@ -295,54 +309,49 @@ final class RefsModel {
             // local ones and a local one above the remotes.
             target.hasPrefix(Ref.remoteBranchPrefix)
         }
-        return Pill(name: Ref.shortName(target), isBelow: isBelow, isCurrent: links.isCurrent)
+        return Pill(name: Ref.shortName(target), isBelow: isBelow, slot: links.slot)
     }
 
-    /// What lights up with what the pointer rests on. A local branch lights up
-    /// its upstream's row and the tab of the worktree that has it. A remote
-    /// branch lights up the local branches that track it and the tab of the
-    /// first of them that a worktree has. A tab lights up its branch's row.
+    /// What lights up with what the pointer rests on. A branch here lights up
+    /// the tab of the worktree that has it. Its upstream is in its own row now
+    /// rather than a row of its own (decision 135), so nothing else in the
+    /// panel lights up with it, and a branch only on remotes lights up
+    /// nothing. A tab lights up its branch's row.
     static func links(for pointing: Pointing?, in details: RefDetails?) -> Links {
         guard let pointing, let details else { return Links() }
+        let order = RemoteOrder(details.remotes.map(\.name))
         switch pointing {
         case .ref(let name):
-            if let branch = details.branches.first(where: { $0.name == name }) {
-                let isListed = details.remotes.contains { $0.branches.contains { $0.name == branch.upstream } }
-                return Links(
-                    refs: isListed ? branch.upstream.map { [$0] } ?? [] : [],
-                    worktree: branch.worktree,
-                    isCurrent: name == details.currentBranch
-                )
-            }
-            let trackers = details.branches.filter { $0.upstream == name }
-            return Links(
-                refs: trackers.map(\.name),
-                worktree: trackers.first { $0.worktree != nil }?.worktree,
-                isCurrent: trackers.contains { $0.name == details.currentBranch }
-            )
+            guard let branch = details.branches.first(where: { $0.name == name }) else { return Links() }
+            return Links(worktree: branch.worktree, slot: Self.slot(of: branch, in: order))
         case .worktree(let path):
             guard let branch = details.branches.first(where: { $0.worktree == path }) else { return Links() }
-            return Links(refs: [branch.name], isCurrent: branch.name == details.currentBranch)
+            return Links(refs: [branch.name], slot: Self.slot(of: branch, in: order))
         }
     }
 
-    /// The color that a row or tab lights up in: the current branch's green
-    /// (decision 27), or the sky that a local branch's name has in history.
-    var linkColor: Color { links.isCurrent ? Palette.current : Palette.otherBranch }
+    /// The slot of the remote whose color a local branch takes: its
+    /// upstream's, while the remote still has it, or nil, which is gray, for a
+    /// branch without one (decision 134).
+    static func slot(of branch: BranchDetails, in order: RemoteOrder) -> Int? {
+        branch.upstream.flatMap(order.slot(ofRemoteBranch:))
+    }
+
+    /// The slot of the remote whose color a local branch takes, in the order
+    /// the panel's remotes have.
+    func slot(of branch: BranchDetails) -> Int? {
+        Self.slot(of: branch, in: remoteOrder)
+    }
+
+    /// The color that a row or tab lights up in, which is the branch's own:
+    /// its upstream's remote's, or gray (decision 134).
+    var linkColor: Color { Palette.remote(links.slot).mark }
 
     /// The tint of a branch's row while what the pointer rests on lights it
     /// up, which is the selection's strength in the link's color, so that it
     /// can't be taken for a selection.
     func linkTint(for name: String) -> Color? {
         links.refs.contains(name) ? linkColor.opacity(0.14) : nil
-    }
-
-    /// The local branches that track each remote branch, by the remote
-    /// branch's full name, from the lists as git gave them, so that the filter
-    /// doesn't change what a remote branch's row says.
-    var trackers: [String: [BranchDetails]] {
-        guard case .loaded(let details) = content else { return [:] }
-        return Dictionary(grouping: details.branches.filter { $0.upstream != nil }, by: { $0.upstream ?? "" })
     }
 
     /// The full names of the merged branches that no worktree has, which the
@@ -426,7 +435,7 @@ final class RefsModel {
         return sorted.map { Self.filtered($0.details, by: filter) }
     }
 
-    /// The rows of the branches that `shown(sort:)` lists, in folders. While
+    /// The rows of the branches, in folders, with what `filter` leaves. While
     /// the filter has text, every folder that has a match in it is open, and
     /// shows only its matches.
     ///
@@ -436,10 +445,12 @@ final class RefsModel {
         if let grouped, grouped.sort == sort, grouped.filter == filter, grouped.collapsed == collapsed {
             return grouped.rows
         }
-        guard let details = shown(sort: sort) else { return nil }
-        let rows = Self.branchRows(details, sort: sort, collapsed: filter.isEmpty ? collapsed : [])
+        guard case .loaded(let details) = content else { return nil }
+        if sorted?.sort != sort { sorted = (sort, Self.sorted(details, by: sort)) }
+        guard let sorted else { return nil }
+        let rows = Self.branchRows(sorted.details, filter: filter, sort: sort, collapsed: filter.isEmpty ? collapsed : [])
         grouped = (sort, filter, collapsed, rows)
-        let names = rows.local.compactMap(\.branch?.name) + details.remotes.flatMap { (rows.remotes[$0.name] ?? []).compactMap(\.branch?.name) }
+        let names = (rows.local + rows.onlyOnRemotes).compactMap(\.branch?.name)
         rowOrder = Dictionary(names.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         return rows
     }
@@ -551,17 +562,35 @@ final class RefsModel {
         return descendingNames ? order == .orderedDescending : order == .orderedAscending
     }
 
-    /// The rows of the panel's local branches and of each remote's, in folders.
-    static func branchRows(_ details: RefDetails, sort: Sort, collapsed: Set<String>) -> BranchRows {
-        BranchRows(
-            local: rows(of: details.branches, under: Ref.branchPrefix, current: details.currentBranch, sort: sort, collapsed: collapsed),
-            remotes: Dictionary(
-                details.remotes.map { remote in
-                    let prefix = Ref.remoteBranchPrefix + remote.name + "/"
-                    return (remote.name, rows(of: remote.branches, under: prefix, current: nil, sort: sort, collapsed: collapsed))
-                },
-                uniquingKeysWith: { first, _ in first }
-            )
+    /// What the full names of the branches only on remotes start with ahead of
+    /// their folders, for the folders' names, since a folder there is the
+    /// same folder on every remote. A branch's name can't have an asterisk, so
+    /// it can't clash with a remote's.
+    static let onlyOnRemotesPrefix = Ref.remoteBranchPrefix + "*/"
+
+    /// A folder's path for its tooltip, as in `tm/` or `origin/tm/`.
+    ///
+    /// - Parameter ref: What the full names of the branches in it start with.
+    static func folderPath(_ ref: String) -> String {
+        ref.hasPrefix(onlyOnRemotesPrefix) ? String(ref.dropFirst(onlyOnRemotesPrefix.count)) : Ref.shortName(ref)
+    }
+
+    /// The rows of the branches here and of the branches only on remotes, in
+    /// folders, each standing for every remote's copy of it (decision 135).
+    ///
+    /// - Parameter filter: The text that the rows that stay match, by the
+    ///   branch's name or a copy's name with its remote.
+    static func branchRows(_ details: RefDetails, filter: String = "", sort: Sort, collapsed: Set<String>) -> BranchRows {
+        var (local, onlyOnRemotes) = BranchLine.lines(of: details)
+        if !filter.isEmpty {
+            local.removeAll { !$0.matches(filter) }
+            onlyOnRemotes.removeAll { !$0.matches(filter) }
+        }
+        return BranchRows(
+            local: rows(of: local, under: Ref.branchPrefix, current: details.currentBranch, sort: sort, collapsed: collapsed),
+            onlyOnRemotes: rows(of: onlyOnRemotes, under: onlyOnRemotesPrefix, current: nil, sort: sort, collapsed: collapsed),
+            localLines: local,
+            onlyOnRemotesCount: onlyOnRemotes.count
         )
     }
 
@@ -663,20 +692,15 @@ final class RefsModel {
         }
     }
 
-    /// Keeps what matches `filter`, ignoring case: branches and tags by name,
-    /// and stashes by message. A remote stays with all its branches when its
-    /// own name matches, and otherwise with the branches that match.
+    /// Keeps what matches `filter`, ignoring case: remotes and tags by name,
+    /// and stashes by message. The branches all stay, because their rows
+    /// match by their copies' names as well as their own, which
+    /// `branchRows(_:filter:sort:collapsed:)` sees to.
     static func filtered(_ details: RefDetails, by filter: String) -> RefDetails {
         guard !filter.isEmpty else { return details }
         func matches(_ text: String) -> Bool { text.range(of: filter, options: .caseInsensitive) != nil }
         var result = details
-        result.branches.removeAll { !matches($0.shortName) }
-        result.remotes = details.remotes.compactMap { remote in
-            if matches(remote.name) { return remote }
-            var kept = remote
-            kept.branches.removeAll { !matches($0.shortName) }
-            return kept.branches.isEmpty ? nil : kept
-        }
+        result.remotes.removeAll { !matches($0.name) }
         result.tags.removeAll { !matches($0.shortName) }
         result.stashes.removeAll { !matches($0.message) }
         return result
@@ -695,7 +719,6 @@ protocol ListedBranch {
 }
 
 extension BranchDetails: ListedBranch {}
-extension RemoteBranchDetails: ListedBranch {}
 
 /// A row of a list of branches in folders: a folder, or a branch in the
 /// folders above it.
@@ -727,17 +750,25 @@ struct BranchRow<Branch: ListedBranch>: Identifiable {
     }
 }
 
-/// The rows of the panel's branches, in folders.
+/// The rows of the panel's branches, in folders (decision 135).
 struct BranchRows {
-    var local: [BranchRow<BranchDetails>]
-    /// Each remote's, by the remote's name.
-    var remotes: [String: [BranchRow<RemoteBranchDetails>]]
+    /// The rows under Branches.
+    var local: [BranchRow<BranchLine>]
+    /// The rows under Only on remotes.
+    var onlyOnRemotes: [BranchRow<BranchLine>]
+    /// Every branch here that the filter leaves, in closed folders too, for
+    /// the section's count and a folder's menu.
+    var localLines: [BranchLine]
+    /// How many branches only on remotes the filter leaves.
+    var onlyOnRemotesCount: Int
 }
 
 extension BranchDetails {
     /// What a branch's row says after its name (decision 119).
     enum RowState: Equatable {
-        /// The branch checked out here, which has a checkmark.
+        /// The branch checked out here, which says nothing after its name: the
+        /// name itself is filled, as its badge in history is (decision 134), and
+        /// the title row has its counts.
         case checkedOut
         /// Commits to pull from its upstream and commits to push to it, in
         /// gray, as a tab has them. For a branch without an upstream, it's the
@@ -786,27 +817,6 @@ extension BranchDetails {
             lines.append("Merged into \(main.other)")
         } else if let main, upstream != nil || goneUpstream != nil || main.ahead > 0 || main.behind > 0 {
             lines.append(main.summary.capitalizedFirst)
-        }
-        if let date { lines.append("Last commit " + RefDates.relative(date, now: now)) }
-        return lines
-    }
-}
-
-extension RemoteBranchDetails {
-    /// Its tooltip, after its whole name: which local branches track it, whether
-    /// it's merged, and when it last changed. The date used to be at the end of
-    /// its row (decision 119).
-    ///
-    /// - Parameter trackers: The short names of the local branches that track it.
-    func details(trackedBy trackers: [String], now: Date = Date()) -> [String] {
-        var lines: [String] = []
-        switch trackers.count {
-        case 0: lines.append("No branch here tracks it")
-        case 1: lines.append("Tracked by \(trackers[0])")
-        default: lines.append("Tracked by \(trackers[0]) and \(trackers.count - 1) more")
-        }
-        if isMerged, let main {
-            lines.append("Merged into \(main.other)")
         }
         if let date { lines.append("Last commit " + RefDates.relative(date, now: now)) }
         return lines

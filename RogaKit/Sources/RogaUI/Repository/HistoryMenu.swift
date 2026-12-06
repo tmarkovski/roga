@@ -96,6 +96,19 @@ enum HistoryMenu {
         /// branch (decision 120).
         var rename: (() -> Void)?
         var delete: Delete?
+        /// Deletes each remote's copy of the branch, after `delete`, for a row in
+        /// the refs panel that stands for the copies too (decision 135).
+        var deleteFromRemotes: [Delete] = []
+        /// Checks out the branch from one remote or another, in place of Check
+        /// out, for a branch only on remotes that more than one remote has, since
+        /// git can't tell which to track (decision 135).
+        var checkOutFrom: [Choice] = []
+    }
+
+    /// One of the rows of a submenu that says which of a few to act on.
+    struct Choice {
+        var title: String
+        var action: () -> Void
     }
 
     /// The row that deletes what the menu acts on, which history and the refs panel
@@ -135,7 +148,7 @@ enum HistoryMenu {
         if target.refIsLocalBranch, let rename = actions.rename {
             rows.append(.command("Rename…", isEnabled: !situation.isBusy, action: rename))
         }
-        if let delete = actions.delete {
+        for delete in [actions.delete].compactMap(\.self) + actions.deleteFromRemotes {
             rows.append(.command(RefMenu.Title(delete.title), isDestructive: true, isEnabled: delete.isEnabled, action: delete.action))
         }
         return rows
@@ -174,6 +187,10 @@ enum HistoryMenu {
         if target.refIsBranch, let name {
             if let show = actions.showOtherWorktree {
                 rows.append(.command("Show worktree", action: show))
+            } else if !actions.checkOutFrom.isEmpty {
+                rows.append(.submenu("Check out from", isEnabled: situation.canChange, entries: actions.checkOutFrom.map { choice in
+                    .command(RefMenu.Title(choice.title), action: choice.action)
+                }))
             } else if !situation.isRemoteCopyOfCurrentBranch {
                 rows.append(.command("Check out", isEnabled: situation.canChange, action: actions.checkOut))
             }
@@ -296,6 +313,10 @@ extension RepositoryModel {
         let ref = badge?.refName ?? current ?? content.branches.first
         let target = HistoryMenu.Target(commit: commit, shortID: content.shortID, subject: content.subject, ref: ref)
         var actions = actions(for: target, pasteboard: pasteboard, showWorktree: showWorktree)
+        // Away from the badges, the ref's own badge says whether there's a remote to choose.
+        if let badge = badge ?? ref.flatMap({ ref in content.badges.first { $0.cloudRefs.contains(ref) } }) {
+            actions.checkOutFrom = checkingOutFrom(badge, showWorktree: showWorktree)
+        }
         // Every branch on a row has the same history.
         if let branch = content.branches.first {
             actions.replay = { [weak self] in self?.replayHistory(ofBranch: branch) }
@@ -311,15 +332,39 @@ extension RepositoryModel {
         return HistoryMenu.entries(for: target, in: situation, actions: actions)
     }
 
-    /// What right-clicking a branch or remote branch in the refs panel offers. Only
-    /// the commit at its tip is known here, and whether `HEAD` has it comes from
-    /// how the branch stands against `HEAD`.
+    /// The remotes' branches to choose from when checking out a badge that
+    /// stands for more than one, since git can't tell which to track, as the
+    /// row of a branch only on remotes asks (decision 135). With a branch here
+    /// of their name, each one checks that out, so there's nothing to choose.
+    func checkingOutFrom(_ badge: CommitRowContent.Badge, showWorktree: @escaping (String, ObjectID?) -> Void) -> [HistoryMenu.Choice] {
+        guard badge.kind == .remoteBranch, badge.cloudRefs.count > 1, let first = badge.refName,
+              let name = Ref.nameOnItsRemote(first),
+              history?.refs.refs.contains(where: { $0.name == Ref.branchPrefix + name }) == false
+        else { return [] }
+        return badge.cloudRefs.map { ref in
+            HistoryMenu.Choice(title: Ref.shortName(ref)) { [weak self] in self?.checkOut(ref: ref, showWorktree: showWorktree) }
+        }
+    }
+
+    /// What right-clicking a branch's row in the refs panel offers. Only the
+    /// commit at its tip is known here, and whether `HEAD` has it comes from how
+    /// the branch stands against `HEAD`.
+    ///
+    /// - Parameters:
+    ///   - name: The full name of the branch, or for a branch only on remotes,
+    ///     of the remote's copy the menu acts on.
+    ///   - deleteFromRemotes: The rows that delete each remote's copy, after
+    ///     `delete`.
+    ///   - checkOutFrom: The remotes' copies to check out from, when there's a
+    ///     choice to make.
     func menuEntries(
         forBranch name: String,
         tip: ObjectID,
         otherWorktree: String? = nil,
         review: (() -> Void)? = nil,
-        delete: HistoryMenu.Delete,
+        delete: HistoryMenu.Delete?,
+        deleteFromRemotes: [HistoryMenu.Delete] = [],
+        checkOutFrom: [HistoryMenu.Choice] = [],
         pasteboard: NSPasteboard = .general,
         showWorktree: @escaping (String, ObjectID?) -> Void
     ) -> [RefMenu.Entry] {
@@ -331,6 +376,8 @@ extension RepositoryModel {
         if let review { actions.review = review }
         actions.replay = { [weak self] in self?.replayHistory(ofBranch: name) }
         actions.delete = delete
+        actions.deleteFromRemotes = deleteFromRemotes
+        actions.checkOutFrom = checkOutFrom
         return HistoryMenu.entries(for: target, in: situation, actions: actions)
     }
 

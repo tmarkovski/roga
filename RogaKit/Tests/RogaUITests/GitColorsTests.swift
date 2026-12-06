@@ -6,7 +6,7 @@ import Testing
 import ThemeUI
 
 /// The graph's and the branches' colors, which have to read in both appearances
-/// in every color theme (decisions 27 and 71).
+/// in every color theme (decisions 27, 71 and 134).
 @Suite(.timeLimit(.minutes(1)))
 struct GitColorsTests {
     /// An appearance, with what a graph's lines and a row's text sit on.
@@ -59,7 +59,9 @@ struct GitColorsTests {
     func everyLaneReadsOnARowAndOnASelectedOne(theme: ColorTheme) throws {
         let colors = theme.colors
         for look in Self.looks {
-            for lane in colors.lanes + [colors.current] {
+            // A remote's color marks clouds, icons and the ring around HEAD's
+            // dot, which sit where the lanes do.
+            for lane in colors.lanes + [colors.current] + (colors.remotes + [colors.noRemote]).map(\.mark) {
                 let value = try luminance(lane.color, in: look)
                 #expect(contrast(value, luminance(ofGray: look.surface)) >= 3, "\(theme) in \(look.name.rawValue)")
                 #expect(contrast(value, luminance(ofGray: look.selection)) >= 3, "\(theme) in \(look.name.rawValue)")
@@ -75,10 +77,28 @@ struct GitColorsTests {
             #expect(try contrast(luminance(colors.onCurrent.color, in: look), luminance(colors.current.color, in: look)) >= 4.5)
             #expect(try contrast(luminance(colors.onDanger.color, in: look), luminance(colors.removed.color, in: look)) >= 4.5)
             let plain = try luminance(GitColors.color(light: look.plainFill, dark: look.plainFill), in: look)
-            #expect(try contrast(luminance(colors.otherBranch.color, in: look), plain) >= 4.5)
+            // A branch's name on an outlined badge, and on the filled badge
+            // and name of the branch checked out here.
+            for remote in colors.remotes + [colors.noRemote] {
+                #expect(try contrast(luminance(remote.text.color, in: look), plain) >= 4.5, "\(theme) in \(look.name.rawValue)")
+                #expect(try contrast(luminance(colors.onCurrent.color, in: look), luminance(remote.fill.color, in: look)) >= 4.5, "\(theme) in \(look.name.rawValue)")
+            }
             for color in [colors.added, colors.removed, colors.moved, colors.ok, colors.ours, colors.theirs] {
                 #expect(try contrast(luminance(color.color, in: look), surface) >= 4.5, "\(theme) in \(look.name.rawValue)")
             }
+        }
+    }
+
+    /// Every theme has a color for as many remotes as Monokai, which is how
+    /// many history's colors go round in, and each differs from the next.
+    @Test(arguments: ColorTheme.allCases)
+    func everyThemeColorsTheSameNumberOfRemotes(theme: ColorTheme) throws {
+        let remotes = theme.colors.remotes
+        #expect(remotes.count == GitColors.remoteColorCount)
+        #expect(remotes.count >= 5)
+        for look in Self.looks {
+            let marks = try remotes.map { try components($0.mark.color, in: look) }
+            #expect(Set(marks.map { $0.map { ($0 * 255).rounded() } }).count == marks.count)
         }
     }
 
@@ -122,10 +142,14 @@ struct GitColorsTests {
         let look = Self.looks[1]
         #expect(try components(GitColors.current, in: look) == components(ColorTheme.current.colors.current.color, in: look))
         #expect(try components(GitColors.lanes[0], in: look) == components(ColorTheme.current.colors.lanes[0].color, in: look))
+        #expect(try components(GitColors.remote(1).fill, in: look) == components(ColorTheme.current.colors.remotes[1].fill.color, in: look))
+        // Past the last remote's color, they go round again.
+        #expect(try components(GitColors.remote(GitColors.remoteColorCount).mark, in: look) == components(GitColors.remote(0).mark, in: look))
+        #expect(try components(GitColors.remote(nil).mark, in: look) == components(ColorTheme.current.colors.noRemote.mark.color, in: look))
     }
 
-    /// The ring is the color of the current branch's badge, and the dot inside it
-    /// keeps its lane's color.
+    /// The ring is the color of the current branch's badge, which is its
+    /// upstream's remote's, and the dot inside it keeps its lane's color.
     @Test func theRingHasTheCurrentBranchsColorInLight() throws {
         try checkTheRing(in: Self.looks[0])
     }
@@ -139,7 +163,7 @@ struct GitColorsTests {
         var failure: (any Error)?
         NSAppearance(named: look.name)?.performAsCurrentDrawingAppearance {
             do {
-                drawing = try CurrentCommitRowTests.Drawing(CurrentCommitRowTests.straightDown, isCurrent: true)
+                drawing = try CurrentCommitRowTests.Drawing(CurrentCommitRowTests.straightDown, isCurrent: true, ringColor: GitColors.remote(1).mark)
             } catch {
                 failure = error
             }
@@ -161,8 +185,9 @@ struct GitColorsTests {
                 + abs(pixel.blueComponent - target.blueComponent)
         }
         let lane = GitColors.lanes[CurrentCommitRowTests.straightDown.color]
-        #expect(try distance(ring, to: GitColors.current) < distance(ring, to: lane))
-        #expect(try distance(dot, to: lane) < distance(dot, to: GitColors.current))
+        let remote = GitColors.remote(1).mark
+        #expect(try distance(ring, to: remote) < distance(ring, to: lane))
+        #expect(try distance(dot, to: lane) < distance(dot, to: remote))
     }
 
     /// A line is drawn in its lane's color, whichever column it moves into,

@@ -49,11 +49,24 @@ enum Palette {
     // The color theme's colors (decision 71). Each reads the theme as a view's
     // body asks for it, so the view draws again when the theme changes.
 
-    /// The current branch, in the color of its badge in history (decision 27).
-    static var current: Color { themed(\.current) }
-    /// The name of any local branch but the current one, as in history's badges
-    /// (decision 27), and the refs panel's icons for them (decision 119).
-    static var otherBranch: Color { themed(\.otherBranch) }
+    /// A remote's colors, which its branches and the local branches that track
+    /// them take, as their badges in history do (decision 134).
+    struct Remote {
+        /// Icons, clouds and what lights up with a branch.
+        let mark: Color
+        /// The filled name of the branch checked out here.
+        let fill: Color
+    }
+
+    /// The colors of the remote in a slot of `RemoteOrder`, or gray for nil,
+    /// which is no remote (decision 134).
+    static func remote(_ slot: Int?) -> Remote {
+        let color = ColorTheme.observed.colors.remote(slot)
+        return Remote(mark: Color(nsColor: color.mark.color), fill: Color(nsColor: color.fill.color))
+    }
+
+    /// Text on the filled name of the branch checked out here.
+    static var onCurrent: Color { themed(\.onCurrent) }
     /// What was added, and commits ahead of the upstream.
     static var green: Color { themed(\.added) }
     /// What was removed, and commits behind the upstream.

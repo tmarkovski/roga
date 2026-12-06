@@ -428,6 +428,9 @@ final class BranchModel {
     @ObservationIgnored var remotesChanged: () -> Void = {}
     /// The names of the repository's remotes, as the menus last read them.
     @ObservationIgnored var remoteNames: () -> [String] = { [] }
+    /// The order the remotes take colors in, as history has it, which the
+    /// branch row's icon and cloud go by (decision 134).
+    var remoteOrder = RemoteOrder([String]())
     /// A deletion that's waiting for someone to choose what goes.
     var branchChoice: BranchChoice?
     /// Whether the popover for a new branch shows.
@@ -1674,25 +1677,96 @@ final class BranchModel {
     /// line that doesn't fit is cut at its end, so the counts always show. A
     /// branch without an upstream says why instead, as in `Not pushed yet`.
     ///
+    /// The other remotes that have a branch of its name follow, with how far
+    /// it is from each, and remotes it stands the same with share their
+    /// counts, as in `3 ahead of ng, up to date with ado` (decision 136).
+    ///
     /// It never says when Roga last fetched, or that a fetch failed, which
     /// the Fetch button's tooltip and the branch's popover say.
     func upstreamLine() -> String {
-        guard let status else { return "" }
-        guard let fullUpstream = status.upstream else {
-            if status.upstreamIsGone { return "Upstream branch missing" }
-            return status.pushRemote == nil ? "No remote" : "Not pushed yet"
+        upstreamLinePieces().map { piece in
+            switch piece {
+            case .words(let words): words
+            case .remote(let name, _, _): name
+            }
+        }.joined()
+    }
+
+    /// One piece of the line under the branch's name: words, or a remote's
+    /// branch, which the branch row puts its remote's cloud before
+    /// (decision 134).
+    enum LinePiece: Hashable {
+        case words(String)
+        /// A remote's branch: what the line calls it, the slot in
+        /// `RemoteOrder` of its remote, whose color its cloud takes, and
+        /// whether the branch tracks it, which fills the cloud.
+        case remote(name: String, slot: Int?, isTracked: Bool)
+    }
+
+    /// The line under the branch's name, in pieces, the upstream first and
+    /// then the other remotes' branches of its name in the order remotes take
+    /// their colors in.
+    func upstreamLinePieces() -> [LinePiece] {
+        guard let status else { return [] }
+        // The remotes' branches, by how far the branch is from them, in the
+        // order each count first comes up.
+        var groups: [(ahead: Int, behind: Int, remotes: [LinePiece])] = []
+        func add(ahead: Int, behind: Int, _ piece: LinePiece) {
+            if let index = groups.firstIndex(where: { $0.ahead == ahead && $0.behind == behind }) {
+                groups[index].remotes.append(piece)
+            } else {
+                groups.append((ahead, behind, [piece]))
+            }
         }
-        let upstream = if let remote = status.remote, status.upstreamOnRemote == status.branch {
-            remote
+        var pieces: [LinePiece] = []
+        if let fullUpstream = status.upstream {
+            let name = if let remote = status.remote, status.upstreamOnRemote == status.branch {
+                remote
+            } else {
+                Ref.shortName(fullUpstream)
+            }
+            add(ahead: status.ahead, behind: status.behind, .remote(name: name, slot: upstreamSlot, isTracked: true))
+        } else if status.upstreamIsGone {
+            pieces.append(.words("Upstream branch missing"))
+        } else if !status.copies.isEmpty {
+            pieces.append(.words("No upstream"))
         } else {
-            Ref.shortName(fullUpstream)
+            pieces.append(.words(status.pushRemote == nil ? "No remote" : "Not pushed yet"))
         }
-        switch (status.ahead, status.behind) {
-        case (0, 0): return "Up to date with \(upstream)"
-        case (let ahead, 0): return "\(ahead.formatted()) ahead of \(upstream)"
-        case (0, let behind): return "\(behind.formatted()) behind \(upstream)"
-        case (let ahead, let behind): return "\(ahead.formatted()) ahead, \(behind.formatted()) behind \(upstream)"
+        let copies = status.copies.sorted {
+            (remoteOrder.slot(of: $0.remote) ?? .max, $0.remote) < (remoteOrder.slot(of: $1.remote) ?? .max, $1.remote)
         }
+        for copy in copies {
+            add(ahead: copy.ahead, behind: copy.behind, .remote(name: copy.remote, slot: remoteOrder.slot(of: copy.remote), isTracked: false))
+        }
+        for group in groups {
+            let isFirst = pieces.isEmpty
+            pieces.append(.words((isFirst ? "" : ", ") + Self.lead(ahead: group.ahead, behind: group.behind, isFirst: isFirst)))
+            for (index, remote) in group.remotes.enumerated() {
+                if index > 0 { pieces.append(.words(index == group.remotes.count - 1 ? " and " : ", ")) }
+                pieces.append(remote)
+            }
+        }
+        return pieces
+    }
+
+    /// What the line says before the remotes a branch is that far from. The
+    /// first counts start the line, and later ones join theirs with "and",
+    /// since commas part the remotes.
+    private static func lead(ahead: Int, behind: Int, isFirst: Bool) -> String {
+        switch (ahead, behind) {
+        case (0, 0): isFirst ? "Up to date with " : "up to date with "
+        case (let ahead, 0): "\(ahead.formatted()) ahead of "
+        case (0, let behind): "\(behind.formatted()) behind "
+        case (let ahead, let behind): "\(ahead.formatted()) ahead\(isFirst ? "," : " and") \(behind.formatted()) behind "
+        }
+    }
+
+    /// The slot in `RemoteOrder` of the remote the branch's upstream is on,
+    /// whose color the branch takes, or nil, which is gray, without one
+    /// (decision 134).
+    var upstreamSlot: Int? {
+        status?.upstream.flatMap(remoteOrder.slot(ofRemoteBranch:))
     }
 
     // MARK: How far the branch is from main

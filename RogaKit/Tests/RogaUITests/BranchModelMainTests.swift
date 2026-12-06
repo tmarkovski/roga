@@ -72,6 +72,38 @@ extension BranchModelTests {
         #expect(model.branch.mainDetail()?.value == "2 ahead, 0 behind origin/main")
     }
 
+    /// After the upstream, the line names every other remote that has a
+    /// branch of its name and how far it is from each, and remotes it's as
+    /// far from share their counts (decision 136).
+    @Test func theLineSaysHowFarTheBranchIsFromEachRemote() async throws {
+        let clones = try await clones()
+        // A second remote at the same address, which has main too.
+        try await git("remote", "add", "backup", clones.remote, in: clones.work)
+        try await git("fetch", "--quiet", "backup", in: clones.work)
+        var model = try await measuredModel(clones)
+        #expect(model.branch.upstreamLine() == "Up to date with origin and backup")
+        #expect(model.branch.upstreamLinePieces().last == .remote(name: "backup", slot: 1, isTracked: false))
+
+        try await commit("Mine", in: clones.work, file: "mine.txt", text: "1\n")
+        model = try await measuredModel(clones)
+        #expect(model.branch.upstreamLine() == "1 ahead of origin and backup")
+
+        // That updates backup/main, but not origin/main until a fetch.
+        try await git("push", "--quiet", "backup", "HEAD:main", in: clones.work)
+        model = try await measuredModel(clones)
+        #expect(model.branch.upstreamLine() == "1 ahead of origin, up to date with backup")
+    }
+
+    @Test func aBranchWithoutAnUpstreamSaysHowFarItIsFromTheRemotesThatHaveIt() async throws {
+        let clones = try await clones()
+        try await git("switch", "--quiet", "--create", "agent/fix", in: clones.work)
+        try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
+        try await git("push", "--quiet", "origin", "HEAD", in: clones.work)
+        try await commit("Two", in: clones.work, file: "two.txt", text: "2\n")
+        let model = try await measuredModel(clones)
+        #expect(model.branch.upstreamLine() == "No upstream, 1 ahead of origin")
+    }
+
     @Test func theLineSaysAheadFirstThenBehindThenTheUpstream() async throws {
         let clones = try await clones()
         try await commit("Mine", in: clones.work, file: "mine.txt", text: "1\n")

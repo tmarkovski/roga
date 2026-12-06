@@ -111,38 +111,46 @@ struct RefsPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     let isFiltering = !refs.filter.isEmpty
                     let submodules = refs.shownSubmodules
-                    let first = firstSection(details, submodules: submodules.count)
-                    if isFiltering, details.isEmpty, submodules.isEmpty {
+                    let first = firstSection(details, rows, submodules: submodules.count)
+                    if isFiltering, rows.localLines.isEmpty, rows.onlyOnRemotesCount == 0, details.isEmpty, submodules.isEmpty {
                         Text("No refs match “\(refs.filter)”")
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .padding(16)
                             .frame(maxWidth: .infinity)
                     }
-                    section(.branches, count: details.branches.count, first: first, command: deleteMergedCommand) {
+                    section(.branches, count: rows.localLines.count, first: first, command: deleteMergedCommand) {
                         ForEach(rows.local) { row in
                             switch row.content {
                             case .folder(let ref, let name, let count, let isCollapsed):
-                                folderRow(ref: ref, name: name, count: count, isCollapsed: isCollapsed, depth: row.depth, menu: folderMenu(ref, in: details))
-                            case .branch(let branch, let title):
-                                branchRow(branch, title: title, depth: row.depth, isCurrent: branch.name == details.currentBranch, lists: details)
+                                folderRow(ref: ref, name: name, count: count, isCollapsed: isCollapsed, depth: row.depth, menu: folderMenu(ref, in: rows, current: details.currentBranch))
+                            case .branch(let line, let title):
+                                if let branch = line.local {
+                                    branchRow(branch, line: line, title: title, depth: row.depth, isCurrent: branch.name == details.currentBranch, lists: details)
+                                }
+                            }
+                        }
+                    }
+                    section(.onlyOnRemotes, count: rows.onlyOnRemotesCount, first: first) {
+                        ForEach(rows.onlyOnRemotes) { row in
+                            switch row.content {
+                            case .folder(let ref, let name, let count, let isCollapsed):
+                                folderRow(ref: ref, name: name, count: count, isCollapsed: isCollapsed, depth: row.depth)
+                            case .branch(let line, let title):
+                                onlyOnRemotesRow(line, title: title, depth: row.depth)
                             }
                         }
                     }
                     section(.remotes, count: details.remotes.count, first: first, command: SectionCommand(title: "Add Remote…", icon: .plus, help: "Add a remote") {
                         model.branch.remoteDraft = BranchModel.RemoteDraft()
                     }) {
-                        let trackers = refs.trackers
                         ForEach(details.remotes, id: \.name) { remote in
-                            RefRemoteRow(name: remote.name, detail: remote.address ?? "Remote configuration missing", menu: remoteMenu(remote))
-                            ForEach(rows.remotes[remote.name] ?? []) { row in
-                                switch row.content {
-                                case .folder(let ref, let name, let count, let isCollapsed):
-                                    folderRow(ref: ref, name: name, count: count, isCollapsed: isCollapsed, depth: row.depth)
-                                case .branch(let branch, let title):
-                                    remoteBranchRow(branch, title: title, depth: row.depth, trackers: trackers[branch.name] ?? [], current: details.currentBranch)
-                                }
-                            }
+                            RefRemoteRow(
+                                name: remote.name,
+                                detail: remote.address ?? "Remote configuration missing",
+                                color: Palette.remote(refs.remoteOrder.slot(of: remote.name)).mark,
+                                menu: remoteMenu(remote)
+                            )
                         }
                     }
                     section(.tags, count: details.tags.count, first: first) {
@@ -207,9 +215,10 @@ struct RefsPanel: View {
 
     /// The section at the top of the list, which needs no line above its
     /// heading, because the panel's header ends in one.
-    private func firstSection(_ details: RefDetails, submodules: Int) -> RefsModel.Section? {
+    private func firstSection(_ details: RefDetails, _ rows: BranchRows, submodules: Int) -> RefsModel.Section? {
         let counts: [RefsModel.Section: Int] = [
-            .branches: details.branches.count,
+            .branches: rows.localLines.count,
+            .onlyOnRemotes: rows.onlyOnRemotesCount,
             .remotes: details.remotes.count,
             .tags: details.tags.count,
             .stashes: details.stashes.count,
@@ -231,7 +240,7 @@ struct RefsPanel: View {
 
     /// A folder of branches, which opens and closes.
     private func folderRow(ref: String, name: String, count: Int, isCollapsed: Bool, depth: Int, menu: [RefMenu.Entry] = []) -> some View {
-        RefFolderRow(name: name, path: Ref.shortName(ref), count: count, isCollapsed: isCollapsed, indent: RefIndent.of(depth), menu: menu) {
+        RefFolderRow(name: name, path: RefsModel.folderPath(ref), count: count, isCollapsed: isCollapsed, indent: RefIndent.of(depth), menu: menu) {
             isListFocused = true
             setCollapsed(!isCollapsed, folder: ref)
         }
@@ -240,14 +249,15 @@ struct RefsPanel: View {
 
     /// What right-clicking a folder of local branches offers: deleting the
     /// branches in it that the panel lists, which a filter narrows as it narrows
-    /// the folder (decision 121). A folder of a remote's branches has no menu.
-    private func folderMenu(_ ref: String, in details: RefDetails) -> [RefMenu.Entry] {
+    /// the folder (decision 121). A folder of branches only on remotes has no
+    /// menu.
+    private func folderMenu(_ ref: String, in rows: BranchRows, current: String?) -> [RefMenu.Entry] {
         guard ref.hasPrefix(Ref.branchPrefix) else { return [] }
         let path = Ref.shortName(ref)
-        let branches = details.branches.filter { $0.name.hasPrefix(ref) }
+        let branches = rows.localLines.compactMap(\.local).filter { $0.name.hasPrefix(ref) }
         return [
             .header(RefMenu.Title(path)),
-            deleteSeveral(branches, current: details.currentBranch, as: .folder(path)),
+            deleteSeveral(branches, current: current, as: .folder(path)),
         ]
     }
 
@@ -273,26 +283,32 @@ struct RefsPanel: View {
         }
     }
 
-    /// A local branch, on one line (decision 119). Its icon says whose it is and
-    /// where it's checked out: the current branch's green, or sky, and the icon
-    /// of the tab of a worktree that has it. What it says after its name is in
-    /// `BranchDetails.RowState`, and the rest is in its tooltip.
+    /// A local branch, on one line (decision 119). Its icon says where it's
+    /// checked out, with the icon of the tab of a worktree that has it, and
+    /// which remote it tracks, in that remote's color, or gray without an
+    /// upstream (decision 134). The branch checked out here has its name
+    /// filled in that color, as its badge in history is. What it says after
+    /// its name is in `BranchDetails.RowState`, then a cloud for each remote's
+    /// copy of it (decision 135), and the rest is in its tooltip.
     ///
-    /// - Parameter title: What's left of the branch's name after the folders
-    ///   it's in.
-    private func branchRow(_ branch: BranchDetails, title: String, depth: Int, isCurrent: Bool, lists: RefDetails) -> some View {
+    /// - Parameters:
+    ///   - line: The branch with its remotes' copies.
+    ///   - title: What's left of the branch's name after the folders it's in.
+    private func branchRow(_ branch: BranchDetails, line: BranchLine, title: String, depth: Int, isCurrent: Bool, lists: RefDetails) -> some View {
         let otherWorktree = isCurrent ? nil : branch.worktree
         let isPicked = refs.picked.contains(branch.name)
         let icon: Icon = if otherWorktree == nil { .branch } else if branch.isWorktreeLocked { .lock } else { .worktree }
-        let details = branch.details(isCurrent: isCurrent)
+        let details = branch.details(isCurrent: isCurrent) + line.untrackedCopiesDetails
+        let slot = refs.slot(of: branch)
         return RefRow(
             icon: icon,
-            imageColor: isCurrent ? Palette.current : Palette.otherBranch,
+            imageColor: slot == nil ? .secondary : Palette.remote(slot).mark,
             title: title,
+            titleFill: isCurrent ? Palette.remote(slot).fill : nil,
             help: ([branch.shortName] + details).joined(separator: "\n"),
             accessibilityDetails: details.joined(separator: ", "),
-            menu: isPicked ? pickedMenu(in: lists) : branchMenu(branch, isCurrent: isCurrent, otherWorktree: otherWorktree),
-            isSelected: (refs.picked.isEmpty ? isSelected(branch.name, branch.tip) : isPicked) || model.reviewedBranch == branch.name,
+            menu: isPicked ? pickedMenu(in: lists) : branchMenu(branch, copies: line.copies, isCurrent: isCurrent, otherWorktree: otherWorktree),
+            isSelected: (refs.picked.isEmpty ? isSelected(line) : isPicked) || model.reviewedBranch == branch.name,
             isDone: branch.isDone(isCurrent: isCurrent),
             indent: RefIndent.of(depth),
             linking: RefRowLinking(refs: refs, name: branch.name),
@@ -303,9 +319,13 @@ struct RefsPanel: View {
             doubleAction: isCurrent ? nil : {
                 if !Self.clickModifiers.isDisjoint(with: [.command, .shift]) { return }
                 checkOut(branch.name)
-            }
+            },
+            extraActions: selectingCopies(line.copies)
         ) {
-            BranchRowState(state: branch.rowState(isCurrent: isCurrent))
+            HStack(spacing: 6) {
+                BranchRowState(state: branch.rowState(isCurrent: isCurrent))
+                CopyClouds(line: line, order: refs.remoteOrder, select: selectCopy)
+            }
         } commands: {
             // Reviewing a branch is in its menu, and Branch > Review Against main
             // with Shift-Command-R for the one the worktree is on (decision 80).
@@ -356,7 +376,7 @@ struct RefsPanel: View {
         model.review(branch: name)
     }
 
-    private func branchMenu(_ branch: BranchDetails, isCurrent: Bool, otherWorktree: String?) -> [RefMenu.Entry] {
+    private func branchMenu(_ branch: BranchDetails, copies: [RemoteCopy], isCurrent: Bool, otherWorktree: String?) -> [RefMenu.Entry] {
         model.menuEntries(
             forBranch: branch.name,
             tip: branch.tip,
@@ -366,8 +386,20 @@ struct RefsPanel: View {
             delete: HistoryMenu.Delete(title: "Delete branch", isEnabled: !isCurrent && branch.worktree == nil && !model.branch.isBusy) {
                 model.branch.askToDelete(ref: branch.name)
             },
+            deleteFromRemotes: deletingFromRemotes(copies),
             showWorktree: showWorktree
         )
+    }
+
+    /// Deleting each remote's copy of a branch, which its row stands for along
+    /// with the branch here (decision 135). An upstream that's gone has nothing
+    /// left to delete.
+    private func deletingFromRemotes(_ copies: [RemoteCopy]) -> [HistoryMenu.Delete] {
+        copies.filter { $0.branch != nil }.map { copy in
+            HistoryMenu.Delete(title: "Delete from \(copy.remote)…", isEnabled: !model.branch.isBusy) {
+                model.branch.askToDelete(ref: copy.name)
+            }
+        }
     }
 
     /// What right-clicking a remote offers. One that has branches left but isn't
@@ -383,48 +415,68 @@ struct RefsPanel: View {
         return rows
     }
 
-    /// A remote branch, on one line. Its icon's color says whether a local
-    /// branch tracks it, in the colors of that branch (decision 119), and its
-    /// date is in its tooltip rather than at the end of its row.
-    ///
-    /// - Parameters:
-    ///   - trackers: The local branches that track it.
-    ///   - current: The full name of the branch checked out here.
-    private func remoteBranchRow(_ branch: RemoteBranchDetails, title: String, depth: Int, trackers: [BranchDetails], current: String?) -> some View {
-        let color: Color = if trackers.contains(where: { $0.name == current }) {
-            Palette.current
-        } else if trackers.isEmpty {
-            .secondary
-        } else {
-            Palette.otherBranch
-        }
-        let details = branch.details(trackedBy: trackers.map(\.shortName))
+    /// A branch that only remotes have, on one line (decision 135): a dashed
+    /// branch where a branch here has its icon, its name in gray, `merged` when
+    /// it's merged on every remote that has it, and an outlined cloud for each
+    /// of those remotes. Clicking it selects the first remote's copy, and
+    /// double-clicking checks that copy out. Its menu asks which remote to check
+    /// out from when there's more than one.
+    private func onlyOnRemotesRow(_ line: BranchLine, title: String, depth: Int) -> some View {
+        let details = line.detailsOnlyOnRemotes()
+        let first = line.copies[0]
         return RefRow(
             icon: .branch,
-            imageColor: color,
+            isIconDashed: true,
             title: title,
-            help: ([Ref.shortName(branch.name)] + details).joined(separator: "\n"),
+            help: ([line.shortName] + details).joined(separator: "\n"),
             accessibilityDetails: details.joined(separator: ", "),
-            // Its heading has the full name, because the row's title leaves out the remote.
-            menu: model.menuEntries(
-                forBranch: branch.name,
-                tip: branch.tip,
-                delete: HistoryMenu.Delete(title: "Delete from remote…", isEnabled: !model.branch.isBusy) {
-                    model.branch.askToDelete(ref: branch.name)
-                },
-                showWorktree: showWorktree
-            ),
-            isSelected: isSelected(branch.name, branch.tip),
-            isDone: branch.isMerged,
+            menu: onlyOnRemotesMenu(line),
+            isSelected: isSelected(line),
+            isDone: true,
             indent: RefIndent.of(depth),
-            linking: RefRowLinking(refs: refs, name: branch.name),
-            action: { select(branch.name, branch.tip) },
-            doubleAction: { checkOut(branch.name) }
+            action: line.tip.map { tip in { select(first.name, tip) } },
+            doubleAction: { checkOut(first.name) },
+            // Its own action selects the first.
+            extraActions: selectingCopies(Array(line.copies.dropFirst()))
         ) {
-            BranchRowState(state: branch.isMerged ? .merged : .quiet)
+            HStack(spacing: 6) {
+                BranchRowState(state: line.isMerged ? .merged : .quiet)
+                CopyClouds(line: line, order: refs.remoteOrder, select: selectCopy)
+            }
         } commands: {
         }
-        .id(branch.name)
+        .id(line.name)
+    }
+
+    /// What right-clicking a branch only on remotes offers: the menu of its
+    /// first remote's copy, with Check out from in place of Check out when
+    /// more than one remote has it, and a row that deletes it from each.
+    private func onlyOnRemotesMenu(_ line: BranchLine) -> [RefMenu.Entry] {
+        guard let first = line.copies.first, let tip = first.branch?.tip else { return [] }
+        return model.menuEntries(
+            forBranch: first.name,
+            tip: tip,
+            delete: nil,
+            deleteFromRemotes: deletingFromRemotes(line.copies),
+            checkOutFrom: line.copies.count < 2 ? [] : line.copies.map { copy in
+                HistoryMenu.Choice(title: Ref.shortName(copy.name)) { checkOut(copy.name) }
+            },
+            showWorktree: showWorktree
+        )
+    }
+
+    /// Selecting each remote's copy, for VoiceOver, which can't click a cloud.
+    private func selectingCopies(_ copies: [RemoteCopy]) -> [RefRowAction] {
+        copies.filter { $0.branch != nil }.map { copy in
+            RefRowAction(title: "Select \(Ref.shortName(copy.name))") { selectCopy(copy) }
+        }
+    }
+
+    /// Selects a remote's copy of a branch, from its cloud, which leaves the
+    /// branch's row selected while history shows the copy's commit.
+    private func selectCopy(_ copy: RemoteCopy) {
+        guard let tip = copy.branch?.tip else { return }
+        select(copy.name, tip)
     }
 
     /// A tag on a commit has the menu its badge in history has. One on something
@@ -509,6 +561,14 @@ struct RefsPanel: View {
         refs.selectedRef == name && model.selectedCommit.id == commit
     }
 
+    /// Whether a branch's row shows as selected, which it does while history
+    /// has the branch's commit selected, or a remote's copy's, after a click on
+    /// the copy's cloud.
+    private func isSelected(_ line: BranchLine) -> Bool {
+        if let local = line.local, isSelected(local.name, local.tip) { return true }
+        return line.copies.contains { copy in copy.branch.map { isSelected(copy.name, $0.tip) } ?? false }
+    }
+
     private func select(_ name: String, _ commit: ObjectID) {
         isListFocused = true
         model.select(ref: name, commit: commit)
@@ -534,7 +594,7 @@ struct RefsPanel: View {
     private func step(by step: Int) {
         guard let details = refs.shown(sort: sort), let branchRows = refs.branchRows(sort: sort, collapsed: closedFolders) else { return }
         let rows = selectableRows(details, branchRows)
-        let selected = rows.firstIndex { isSelected($0.name, $0.commit) }
+        let selected = rows.firstIndex(where: \.isSelected)
         let index = selected.map { $0 + step } ?? (step > 0 ? 0 : rows.count - 1)
         guard rows.indices.contains(index) else { return }
         refs.step(to: rows[index].name)
@@ -543,18 +603,13 @@ struct RefsPanel: View {
 
     /// The rows that have a commit to select, which leaves out a closed
     /// folder's branches along with the folder.
-    private func selectableRows(_ details: RefDetails, _ branchRows: BranchRows) -> [(name: String, commit: ObjectID)] {
-        var rows: [(name: String, commit: ObjectID)] = []
-        if !isCollapsed(.branches) {
-            rows += branchRows.local.compactMap(\.branch).map { ($0.name, $0.tip) }
-        }
-        if !isCollapsed(.remotes) {
-            rows += details.remotes.flatMap { remote in
-                (branchRows.remotes[remote.name] ?? []).compactMap(\.branch).map { ($0.name, $0.tip) }
-            }
+    private func selectableRows(_ details: RefDetails, _ branchRows: BranchRows) -> [(name: String, commit: ObjectID, isSelected: Bool)] {
+        var rows: [(name: String, commit: ObjectID, isSelected: Bool)] = []
+        for (section, lines) in [(RefsModel.Section.branches, branchRows.local), (.onlyOnRemotes, branchRows.onlyOnRemotes)] where !isCollapsed(section) {
+            rows += lines.compactMap(\.branch).compactMap { line in line.tip.map { (line.name, $0, isSelected(line)) } }
         }
         if !isCollapsed(.tags) {
-            rows += details.tags.compactMap { tag in tag.commit.map { (tag.name, $0) } }
+            rows += details.tags.compactMap { tag in tag.commit.map { (tag.name, $0, isSelected(tag.name, $0)) } }
         }
         return rows
     }
@@ -644,9 +699,9 @@ enum RefsPanelSettings {
 }
 
 extension RefDetails {
-    /// Whether every section has nothing to list.
+    /// Whether the sections other than the branches' have nothing to list.
     fileprivate var isEmpty: Bool {
-        branches.isEmpty && remotes.isEmpty && tags.isEmpty && stashes.isEmpty
+        remotes.isEmpty && tags.isEmpty && stashes.isEmpty
     }
 }
 
@@ -750,8 +805,8 @@ struct SectionCommand {
 /// heading stays at the top while the rows scroll under it, and it's pushed
 /// away by the next section's.
 ///
-/// Each section is a stack of its own, so that remotes and tags, the sections
-/// that can have thousands of rows, have rows of one height, and the stack can
+/// Each section is a stack of its own, so that Only on remotes and Tags, the
+/// sections that can have thousands of rows, have rows of one height, and the stack can
 /// tell how tall it is without having laid them all out. A folder's row is
 /// shorter than a local branch's, but there are seldom many of either.
 private struct RefSection<Rows: View>: View {
@@ -768,11 +823,22 @@ private struct RefSection<Rows: View>: View {
     /// loose.
     @State private var isPinned = false
 
+    /// The room under a section's last row, which is the room at a row's
+    /// sides, between its highlight and the panel's edges.
+    static var endGap: Double { 6 }
+
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
             Section {
                 if !isCollapsed {
                     rows
+                    if count > 0 {
+                        // Room under the last row, as much as at its sides, so
+                        // that its highlight doesn't touch the next heading's line.
+                        Color.clear
+                            .frame(height: Self.endGap)
+                            .accessibilityHidden(true)
+                    }
                 }
             } header: {
                 RefSectionHeader(section: section, count: count, isCollapsed: isCollapsed, isFirst: isFirst, isPinned: isPinned, command: command, toggle: toggle)
@@ -901,6 +967,9 @@ private struct RefSectionHeader: View {
 enum RefIcon {
     /// The size of the font the icon is drawn at.
     static let size = 11.0
+    /// The size of Lucide's box for the dashed branch, which is drawn as a path
+    /// rather than at a font's size, to look as big as the icon.
+    static let dashedSize = 13.0
     static let width = 14.0
     static let gap = 6.0
 }
@@ -922,8 +991,14 @@ struct RefRowLinking {
 /// and both lines make room for them.
 private struct RefRow<Trailing: View, Commands: View>: View {
     let icon: Icon
+    /// Whether its icon is a dashed branch in light gray in place of `icon`,
+    /// for a branch only on remotes (decision 135).
+    var isIconDashed = false
     var imageColor = Color.secondary
     let title: String
+    /// The color its title is filled with, as a badge is, for the branch
+    /// checked out here (decision 134).
+    var titleFill: Color?
     var subtitle: String?
     /// Its tooltip, when it says more than the title does. The tooltip is the
     /// title's alone, so that a command's button shows its own.
@@ -951,6 +1026,9 @@ private struct RefRow<Trailing: View, Commands: View>: View {
     var action: (() -> Void)?
     /// What double-clicking the row does, after its first click has done `action`.
     var doubleAction: (() -> Void)?
+    /// What VoiceOver offers for the parts of the row it can't click, such
+    /// as selecting a remote's copy, which a cloud does (decision 135).
+    var extraActions: [RefRowAction] = []
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var commands: Commands
     @State private var isHovering = false
@@ -958,19 +1036,43 @@ private struct RefRow<Trailing: View, Commands: View>: View {
     var body: some View {
         let showsCommands = isHovering && hasCommands
         HStack(spacing: RefIcon.gap) {
-            icon.image
-                .font(.system(size: RefIcon.size))
-                .foregroundStyle(isDimmed ? AnyShapeStyle(.tertiary) : AnyShapeStyle(imageColor))
+            Group {
+                if isIconDashed {
+                    DashedBranchMark()
+                        .frame(width: RefIcon.dashedSize, height: RefIcon.dashedSize)
+                } else {
+                    icon.image
+                        .font(.system(size: RefIcon.size))
+                }
+            }
+                .foregroundStyle(isDimmed || isIconDashed ? AnyShapeStyle(.tertiary) : AnyShapeStyle(imageColor))
                 .frame(width: RefIcon.width)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    // A title that doesn't fit fades out at its end
-                    // (decision 51).
-                    FadingText(title)
-                        .font(.system(size: 13))
-                        .foregroundStyle(isDimmed || isDone ? .secondary : .primary)
-                        .help(help ?? title)
+                    if let titleFill {
+                        // Filled as its badge is, it's cut short rather than
+                        // faded, since a fade would show in the fill.
+                        Text(title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.onCurrent)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .padding(.horizontal, 7)
+                            .frame(height: 20)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(titleFill))
+                            // The fill reaches back toward the icon, so that
+                            // the name stays where the other branches' are.
+                            .padding(.leading, -3)
+                            .help(help ?? title)
+                    } else {
+                        // A title that doesn't fit fades out at its end
+                        // (decision 51).
+                        FadingText(title)
+                            .font(.system(size: 13))
+                            .foregroundStyle(isDimmed || isDone ? .secondary : .primary)
+                            .help(help ?? title)
+                    }
                     Spacer(minLength: 0)
                     if !showsCommands {
                         HStack(spacing: 0) { trailing }
@@ -1025,6 +1127,9 @@ private struct RefRow<Trailing: View, Commands: View>: View {
             if let doubleAction {
                 Button("Check Out", action: doubleAction)
             }
+            ForEach(extraActions, id: \.title) { extra in
+                Button(extra.title, action: extra.action)
+            }
             refMenuActions(menu)
         }
     }
@@ -1036,6 +1141,12 @@ private struct RefRow<Trailing: View, Commands: View>: View {
         if let linking, let color = linking.refs.linkTint(for: linking.name) { return color }
         return isHovering && action != nil ? Palette.hover : .clear
     }
+}
+
+/// Something VoiceOver can do with a row that its clicks and menu don't cover.
+private struct RefRowAction {
+    let title: String
+    let action: () -> Void
 }
 
 /// Tells the panel's model whether a row that can light up is in view, which
@@ -1066,7 +1177,8 @@ private enum RefIndent {
     }
 }
 
-/// A remote, on one line: the cloud where a branch has its icon, the remote's
+/// A remote, on one line: the cloud where a branch has its icon, filled in
+/// the remote's color, which its branches take (decision 134), the remote's
 /// name, and its address in gray right after it, rather than at the right,
 /// where its branches have their dates. On one line it's as tall as its
 /// branches, so the section's rows are all one height. An address that doesn't
@@ -1076,16 +1188,17 @@ private struct RefRemoteRow: View {
     let name: String
     /// Its address, or what to say when it has none.
     let detail: String
+    /// Its color, which its branches take.
+    let color: Color
     /// What right-clicking it offers.
     let menu: [RefMenu.Entry]
 
     var body: some View {
         HStack(spacing: RefIcon.gap) {
-            Icon.remote.image
-                .font(.system(size: RefIcon.size))
-                .foregroundStyle(.secondary)
+            CloudMark(isFilled: true)
+                .foregroundStyle(color)
+                .frame(width: 13, height: 13)
                 .frame(width: RefIcon.width)
-                .accessibilityHidden(true)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 FadingText(name)
                     .font(.system(size: 13))
@@ -1173,18 +1286,53 @@ private struct RefFolderRow: View {
     }
 }
 
-/// What a branch's row says after its name (decision 119): a checkmark for the
-/// branch checked out here, its counts, or that it's merged.
+/// A cloud for each remote's copy of a branch, after its counts (decision 135),
+/// in the remote's color: filled for the upstream, dashed for an upstream
+/// that's gone, and outlined for a copy that nothing here tracks. A branch
+/// whose upstream has another name has that name after the clouds. Each cloud
+/// has a tooltip of its own, and clicking one selects its copy's commit.
+private struct CopyClouds: View {
+    let line: BranchLine
+    let order: RemoteOrder
+    let select: (RemoteCopy) -> Void
+
+    var body: some View {
+        if !line.copies.isEmpty {
+            HStack(spacing: 1) {
+                ForEach(line.copies, id: \.name) { copy in
+                    CloudMark(isFilled: copy.kind == .upstream, isDashed: copy.kind == .gone)
+                        .foregroundStyle(Palette.remote(order.slot(of: copy.remote)).mark)
+                        .frame(width: 14, height: 14)
+                        .frame(width: 15)
+                        .contentShape(Rectangle())
+                        .onTapGesture { select(copy) }
+                        .help(([Ref.shortName(copy.name)] + copy.details(of: line.local)).joined(separator: "\n"))
+                }
+                if let upstreamName = line.upstreamName {
+                    Text(upstreamName)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.leading, 3)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+/// What a branch's row says after its name (decision 119): its counts, or that
+/// it's merged. The branch checked out here says nothing, since its filled
+/// name says it's here (decision 134), and its tooltip and VoiceOver say
+/// "Checked out here".
 private struct BranchRowState: View {
     let state: BranchDetails.RowState
 
     var body: some View {
         switch state {
         case .checkedOut:
-            Icon.check.image
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Checked out")
+            EmptyView()
         case .counts(let behind, let ahead):
             AheadBehind(ahead: ahead, behind: behind)
         case .merged:
@@ -1236,7 +1384,7 @@ private struct RefsPill: View {
         let pill = refs.pill.flatMap { $0.isBelow == isBelow ? $0 : nil }
         ZStack {
             if let pill {
-                let color = pill.isCurrent ? Palette.current : Palette.otherBranch
+                let color = Palette.remote(pill.slot).mark
                 HStack(spacing: 5) {
                     // The arrows the counts have.
                     Text(isBelow ? "↓" : "↑")

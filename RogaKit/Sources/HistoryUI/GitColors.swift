@@ -13,13 +13,47 @@ public enum GitColors {
         ColorTheme.following { $0.lanes[lane] }
     }
 
-    /// The current branch wherever it shows: its badge's fill, the ring around the
-    /// commit `HEAD` is on, and its icon in the refs panel.
+    /// A remote's colors, which its branches and the local branches that track
+    /// them take (decision 134).
+    public struct Remote: Sendable {
+        /// Clouds, icons, an outlined badge's edge and the ring around `HEAD`.
+        public let mark: NSColor
+        /// An outlined badge's name.
+        public let text: NSColor
+        /// The badge and name of the branch checked out here.
+        public let fill: NSColor
+    }
+
+    /// Each slot of `RemoteOrder`'s colors, which every theme has as many of.
+    private static let remotes: [Remote] = ColorTheme.monokai.colors.remotes.indices.map { slot in
+        remote { $0.remote(slot) }
+    }
+
+    private static let noRemote = remote { $0.noRemote }
+
+    private static func remote(_ color: @escaping @Sendable (ThemeColors) -> RemoteColor) -> Remote {
+        Remote(
+            mark: ColorTheme.following { color($0).mark },
+            text: ColorTheme.following { color($0).text },
+            fill: ColorTheme.following { color($0).fill }
+        )
+    }
+
+    /// The colors of the remote in a slot of `RemoteOrder`, going round again
+    /// past the last, or Roga's gray for nil, which is no remote.
+    public static func remote(_ slot: Int?) -> Remote {
+        guard let slot else { return noRemote }
+        return remotes[slot % remotes.count]
+    }
+
+    /// How many colors there are for remotes, past which they go round again.
+    public static var remoteColorCount: Int { remotes.count }
+
+    /// Text on the filled badge and name of the branch checked out here.
+    public static let onCurrent = ColorTheme.following(\.onCurrent)
+    /// The tip of the branch being pulled in a pull's dialog, and `HEAD` in the
+    /// first run's lane, which are pictures of no branch in particular.
     public static let current = ColorTheme.following(\.current)
-    /// Text on the current branch's badge.
-    static let onCurrent = ColorTheme.following(\.onCurrent)
-    /// The name of any other local branch.
-    static let otherBranch = ColorTheme.following(\.otherBranch)
 
     /// What was added, and commits ahead of the upstream.
     public static let green = ColorTheme.following(\.added)
