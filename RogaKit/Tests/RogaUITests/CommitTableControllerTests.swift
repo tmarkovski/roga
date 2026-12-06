@@ -553,7 +553,7 @@ struct CommitTableBadgeTests {
         #expect(here.isCloudFilled(0))
         #expect(!here.isCloudFilled(1))
 
-        let tracked = Badge(title: "backup/fix", kind: .remoteBranch, refName: "refs/remotes/backup/fix", isTracked: true).colored(by: order)
+        let tracked = Badge(title: "backup/fix", kind: .remoteBranch, refName: "refs/remotes/backup/fix", tracked: ["refs/remotes/backup/fix"]).colored(by: order)
         #expect(tracked.colors.slot == 1)
         #expect(tracked.colors.clouds == [1])
         #expect(tracked.isCloudFilled(0))
@@ -565,6 +565,35 @@ struct CommitTableBadgeTests {
         #expect(Badge(title: "HEAD", kind: .detachedHead).colored(by: order).colors.slot == nil)
         // The ring around HEAD's dot takes the current branch's color.
         #expect(CommitRowContent(shortID: "a", badges: [tracking, here]).currentSlot == 0)
+    }
+
+    /// A badge for more than one remote's branch puts them in the order remotes
+    /// take colors in, is named for the first, and has a cloud for each, filled
+    /// for the ones a branch here tracks (decision 135).
+    @Test func aBadgeForRemotesBranchesOfOneNameTakesTheRemotesOrder() {
+        let order = RemoteOrder(["upstream", "origin", "backup"])
+        let badge = Badge(
+            title: "backup/fix", kind: .remoteBranch, refName: "refs/remotes/backup/fix",
+            otherRemoteBranches: ["refs/remotes/origin/fix", "refs/remotes/upstream/fix"],
+            tracked: ["refs/remotes/upstream/fix"]
+        ).colored(by: order)
+        #expect(badge.refName == "refs/remotes/origin/fix")
+        #expect(badge.title == "origin/fix")
+        #expect(badge.otherRemoteBranches == ["refs/remotes/backup/fix", "refs/remotes/upstream/fix"])
+        #expect(badge.cloudCount == 3)
+        #expect(badge.colors.slot == 0)
+        #expect(badge.colors.clouds == [0, 1, 2])
+        #expect((0..<3).map(badge.isCloudFilled) == [false, false, true])
+        #expect(badge.nameAndRemote.name == "fix")
+        #expect(badge.nameAndRemote.remote == nil)
+        #expect(badge.spokenTitle == "upstream/fix, tracked by a branch here, and origin/fix and backup/fix, not tracked here")
+
+        let untracked = Badge(
+            title: "origin/fix", kind: .remoteBranch, refName: "refs/remotes/origin/fix", otherRemoteBranches: ["refs/remotes/upstream/fix"]
+        ).colored(by: order)
+        #expect(untracked.spokenTitle == "origin/fix and upstream/fix, not tracked here")
+        // The row's dialog for deleting branches lists each of them.
+        #expect(CommitRowContent(shortID: "a", badges: [badge]).branches == ["refs/remotes/backup/fix", "refs/remotes/origin/fix", "refs/remotes/upstream/fix"])
     }
 
     /// With more remotes than colors, a remote's branch names its remote again

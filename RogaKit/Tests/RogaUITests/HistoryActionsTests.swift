@@ -711,6 +711,32 @@ struct HistoryActionsTests {
         #expect(titles(entries).contains("Cherry-pick into main"))
     }
 
+    /// A badge for a branch on two remotes asks which to check out from, until
+    /// there's a branch here of its name, which either would check out
+    /// (decision 135).
+    @Test func aBadgeForTwoRemotesBranchesAsksWhichToCheckOutFrom() async throws {
+        let work = try await worktree()
+        try await git("update-ref", "refs/remotes/upstream/feature", addNotes.hex, in: work.path)
+        await changedBehindItsBack(work)
+        let row = try #require((0..<work.model.rowCount).first { work.model.commit(atRow: $0) == addNotes })
+        let badge = try #require(work.model.rowContent(row).badges.first)
+        #expect(work.model.rowContent(row).badges.count == 1)
+        #expect(badge.cloudRefs == [originFeature, "refs/remotes/upstream/feature"])
+        let entries = work.model.menuEntries(forRow: row, badge: badge) { _, _ in }
+        #expect(titles(entries).first == "Check out from")
+        #expect(!titles(entries).contains("Check out"))
+        // Away from the badge, the row asks the same.
+        #expect(titles(work.model.menuEntries(forRow: row, badge: nil) { _, _ in }).first == "Check out from")
+
+        try await git("branch", "--no-track", "feature", addTheApp.hex, in: work.path)
+        await changedBehindItsBack(work)
+        let row2 = try #require((0..<work.model.rowCount).first { work.model.commit(atRow: $0) == addNotes })
+        let badge2 = try #require(work.model.rowContent(row2).badges.first)
+        let entries2 = work.model.menuEntries(forRow: row2, badge: badge2) { _, _ in }
+        #expect(titles(entries2).first == "Check out")
+        #expect(!titles(entries2).contains("Check out from"))
+    }
+
     @Test func aCommitOnHeadsLineHasNothingToCherryPick() async throws {
         let work = try await worktree()
         let row = try #require((0..<work.model.rowCount).first { work.model.commit(atRow: $0) == addTheApp })

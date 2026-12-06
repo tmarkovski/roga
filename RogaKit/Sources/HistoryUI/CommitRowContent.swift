@@ -33,16 +33,20 @@ public struct CommitRowContent: Hashable {
         /// because the branch tracks it and both are on this commit.
         public var upstream: String?
         /// The full names of other remotes' branches that this badge stands for
-        /// too, because they have the branch's name and are on this commit.
+        /// too, because they have its name and are on this commit: for a
+        /// branch, those besides its upstream, and for a remote's branch, the
+        /// other remotes' branches of its name that no branch's badge takes
+        /// (decision 135).
         public var otherRemoteBranches: [String]
         /// The full name of the remote's branch that a local branch tracks,
         /// wherever it is, as long as it exists. Its remote gives the badge its
         /// color (decision 134). Nil for a branch with no upstream, or whose
         /// upstream is gone or is a branch here.
         public var tracks: String?
-        /// Whether a branch here tracks this remote's branch, which fills its
-        /// cloud. A remote's branch that nothing tracks has an outlined one.
-        public var isTracked: Bool
+        /// Which of a remote's branches the badge stands for a branch here
+        /// tracks, which fills their clouds. A remote's branch that nothing
+        /// tracks has an outlined one.
+        public var tracked: Set<String>
         /// The colors it takes from the remotes, which `colored(by:)` gives it
         /// as the row shows, since that's what knows the remotes' order.
         public var colors = Colors()
@@ -74,7 +78,7 @@ public struct CommitRowContent: Hashable {
             upstream: String? = nil,
             otherRemoteBranches: [String] = [],
             tracks: String? = nil,
-            isTracked: Bool = false
+            tracked: Set<String> = []
         ) {
             self.title = title
             self.kind = kind
@@ -82,30 +86,44 @@ public struct CommitRowContent: Hashable {
             self.upstream = upstream
             self.otherRemoteBranches = otherRemoteBranches
             self.tracks = tracks
-            self.isTracked = isTracked
+            self.tracked = tracked
         }
 
         /// The same badge in the colors of its remotes, in the order they take
         /// colors in. A local branch takes its upstream's remote's color, even
         /// when its upstream is on another commit, and a remote's branch its own
-        /// remote's, which its cloud says rather than its name.
+        /// remote's, which its cloud says rather than its name. A badge for
+        /// more than one remote's branch stands for the first of them in that
+        /// order, which it's named for and which checking it out goes to.
         public func colored(by order: RemoteOrder) -> Badge {
             var badge = self
+            if kind == .remoteBranch, let refName, !otherRemoteBranches.isEmpty {
+                let copies = ([refName] + otherRemoteBranches).sorted {
+                    (order.slot(ofRemoteBranch: $0) ?? .max, $0) < (order.slot(ofRemoteBranch: $1) ?? .max, $1)
+                }
+                badge.refName = copies[0]
+                badge.title = Ref.shortName(copies[0])
+                badge.otherRemoteBranches = Array(copies.dropFirst())
+            }
             let slot: Int? = switch kind {
             case .currentBranch, .branch: tracks.flatMap(order.slot(ofRemoteBranch:))
-            case .remoteBranch: refName.flatMap(order.slot(ofRemoteBranch:))
+            case .remoteBranch: badge.refName.flatMap(order.slot(ofRemoteBranch:))
             case .detachedHead, .tag, .mark: nil
             }
-            let namesRemote = kind == .remoteBranch && slot.map { order.sharesColor($0, among: GitColors.remoteColorCount) } ?? true
-            badge.colors = Colors(slot: slot, clouds: cloudRefs.map(order.slot(ofRemoteBranch:)), namesRemote: namesRemote)
+            // With more than one cloud, the badge says what its clouds do, as
+            // a branch's does.
+            let namesRemote = kind == .remoteBranch && otherRemoteBranches.isEmpty
+                && slot.map { order.sharesColor($0, among: GitColors.remoteColorCount) } ?? true
+            badge.colors = Colors(slot: slot, clouds: badge.cloudRefs.map(order.slot(ofRemoteBranch:)), namesRemote: namesRemote)
             return badge
         }
 
         /// The full names of the remote branches its clouds stand for: a local
         /// branch's upstream and the other remotes' branches of its name, while
-        /// they're on this commit, or a remote's branch itself.
-        private var cloudRefs: [String] {
-            if kind == .remoteBranch { return refName.map { [$0] } ?? [] }
+        /// they're on this commit, or a remote's branch itself and the other
+        /// remotes' branches of its name.
+        public var cloudRefs: [String] {
+            if kind == .remoteBranch { return refName.map { [$0] + otherRemoteBranches } ?? [] }
             guard let upstream else { return [] }
             return [upstream] + otherRemoteBranches
         }
@@ -118,10 +136,12 @@ public struct CommitRowContent: Hashable {
 
         /// Whether a cloud is filled. A local branch's first cloud is its
         /// upstream, which it tracks, and the rest are other remotes' branches
-        /// of its name, which it doesn't. A remote's branch's one cloud is
-        /// filled when a branch here tracks it.
+        /// of its name, which it doesn't. A remote's branch's cloud is filled
+        /// when a branch here tracks it.
         func isCloudFilled(_ index: Int) -> Bool {
-            kind == .remoteBranch ? isTracked : index == 0
+            guard kind == .remoteBranch else { return index == 0 }
+            let refs = cloudRefs
+            return refs.indices.contains(index) && tracked.contains(refs[index])
         }
 
         /// The slot of a cloud's remote, or nil while the badge hasn't been
@@ -161,21 +181,35 @@ public struct CommitRowContent: Hashable {
 
         /// What the badge's tooltip says, and VoiceOver reads. A remote's
         /// branch says its whole name, which names its remote, since its badge
-        /// shows that only as a color.
+        /// shows that only as a color. A badge for more than one remote's
+        /// branch names each, the tracked ones first.
         var spokenTitle: String {
+            if kind == .remoteBranch, !cloudRefs.isEmpty {
+                let refs = cloudRefs
+                let tracked = refs.filter(self.tracked.contains).map(Ref.shortName)
+                let untracked = refs.filter { !self.tracked.contains($0) }.map(Ref.shortName)
+                var parts: [String] = []
+                if !tracked.isEmpty { parts.append(Self.listed(tracked) + (tracked.count == 1 ? ", tracked by a branch here" : ", tracked by branches here")) }
+                if !untracked.isEmpty { parts.append(Self.listed(untracked) + ", not tracked here") }
+                return parts.joined(separator: ", and ")
+            }
             var parts = [title]
             switch kind {
             case .currentBranch: parts.append("current branch")
             case .detachedHead: parts.append("on no branch")
-            case .remoteBranch: parts.append(isTracked ? "tracked by a branch here" : "not tracked here")
+            case .remoteBranch: parts.append("not tracked here")
             case .branch, .tag, .mark: break
             }
             if let upstream {
-                let names = ([upstream] + otherRemoteBranches).map(Ref.shortName)
-                let list = names.dropLast().joined(separator: ", ")
-                parts.append("in sync with " + (list.isEmpty ? names[0] : "\(list) and \(names[names.count - 1])"))
+                parts.append("in sync with " + Self.listed(([upstream] + otherRemoteBranches).map(Ref.shortName)))
             }
             return parts.joined(separator: ", ")
+        }
+
+        /// Names in a list, as in "a, b and c".
+        private static func listed(_ names: [String]) -> String {
+            guard let last = names.last, names.count > 1 else { return names.first ?? "" }
+            return names.dropLast().joined(separator: ", ") + " and " + last
         }
     }
 
@@ -259,7 +293,7 @@ public struct CommitRowContent: Hashable {
         let branches = badges.filter(\.isBranch)
         let local = branches.filter { $0.kind != .remoteBranch }
         let remote = branches.filter { $0.kind == .remoteBranch }.compactMap(\.refName)
-            + local.flatMap { [$0.upstream].compactMap(\.self) + $0.otherRemoteBranches }
+            + local.compactMap(\.upstream) + branches.flatMap(\.otherRemoteBranches)
         return local.compactMap(\.refName) + remote.sorted()
     }
 

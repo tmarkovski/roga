@@ -313,6 +313,10 @@ extension RepositoryModel {
         let ref = badge?.refName ?? current ?? content.branches.first
         let target = HistoryMenu.Target(commit: commit, shortID: content.shortID, subject: content.subject, ref: ref)
         var actions = actions(for: target, pasteboard: pasteboard, showWorktree: showWorktree)
+        // Away from the badges, the ref's own badge says whether there's a remote to choose.
+        if let badge = badge ?? ref.flatMap({ ref in content.badges.first { $0.cloudRefs.contains(ref) } }) {
+            actions.checkOutFrom = checkingOutFrom(badge, showWorktree: showWorktree)
+        }
         // Every branch on a row has the same history.
         if let branch = content.branches.first {
             actions.replay = { [weak self] in self?.replayHistory(ofBranch: branch) }
@@ -326,6 +330,20 @@ extension RepositoryModel {
         var situation = situation(for: target)
         situation.headContains = situation.relation.map { $0.ahead == 0 } ?? headContains(row: row)
         return HistoryMenu.entries(for: target, in: situation, actions: actions)
+    }
+
+    /// The remotes' branches to choose from when checking out a badge that
+    /// stands for more than one, since git can't tell which to track, as the
+    /// row of a branch only on remotes asks (decision 135). With a branch here
+    /// of their name, each one checks that out, so there's nothing to choose.
+    func checkingOutFrom(_ badge: CommitRowContent.Badge, showWorktree: @escaping (String, ObjectID?) -> Void) -> [HistoryMenu.Choice] {
+        guard badge.kind == .remoteBranch, badge.cloudRefs.count > 1, let first = badge.refName,
+              let name = Ref.nameOnItsRemote(first),
+              history?.refs.refs.contains(where: { $0.name == Ref.branchPrefix + name }) == false
+        else { return [] }
+        return badge.cloudRefs.map { ref in
+            HistoryMenu.Choice(title: Ref.shortName(ref)) { [weak self] in self?.checkOut(ref: ref, showWorktree: showWorktree) }
+        }
     }
 
     /// What right-clicking a branch's row in the refs panel offers. Only the

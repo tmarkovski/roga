@@ -1234,8 +1234,39 @@ struct RowBadgeTests {
     @Test func anotherRemotesBranchKeepsItsOwnBadgeWithoutAnUpstreamToJoin() {
         // The upstream has moved to another commit, so the branch has no cloud.
         #expect(titles(ref("refs/heads/main", upstream: "refs/remotes/origin/main"), ref("refs/remotes/upstream/main")) == ["main", "upstream/main"])
-        #expect(titles(ref("refs/heads/fix"), ref("refs/remotes/origin/fix"), ref("refs/remotes/upstream/fix")) == ["fix", "origin/fix", "upstream/fix"])
-        #expect(titles(ref("refs/remotes/origin/main"), ref("refs/remotes/upstream/main")) == ["origin/main", "upstream/main"])
+    }
+
+    /// The remotes' branches of one name that no branch's badge takes share a
+    /// badge, as they share a row in the refs panel (decision 135).
+    @Test func theRemotesBranchesOfOneNameShareABadgeOfTheirOwn() {
+        let onlyOnRemotes = RepositoryModel.badges(for: [
+            ref("refs/remotes/backup/release/2.2"),
+            ref("refs/remotes/origin/release/2.2"),
+            ref("refs/remotes/upstream/release/2.2"),
+        ], currentBranch: nil)
+        #expect(onlyOnRemotes.map(\.title) == ["backup/release/2.2"])
+        #expect(onlyOnRemotes.first?.kind == .remoteBranch)
+        #expect(onlyOnRemotes.first?.otherRemoteBranches == ["refs/remotes/origin/release/2.2", "refs/remotes/upstream/release/2.2"])
+        // A branch with no upstream here has no cloud for them to join.
+        #expect(titles(ref("refs/heads/fix"), ref("refs/remotes/origin/fix"), ref("refs/remotes/upstream/fix")) == ["fix", "origin/fix"])
+        // Other names keep badges of their own.
+        #expect(titles(ref("refs/remotes/origin/fix"), ref("refs/remotes/upstream/main"), ref("refs/remotes/upstream/tm/fix")) == ["origin/fix", "upstream/main", "upstream/tm/fix"])
+    }
+
+    @Test func aSharedBadgeSaysWhichOfItsBranchesAreTracked() {
+        let badges = RepositoryModel.badges(
+            for: [
+                ref("refs/heads/fix", upstream: "refs/remotes/origin/tm/fix"),
+                ref("refs/remotes/origin/tm/fix"),
+                ref("refs/remotes/upstream/tm/fix"),
+            ],
+            currentBranch: nil,
+            remoteBranches: ["refs/remotes/origin/tm/fix", "refs/remotes/upstream/tm/fix"],
+            tracked: ["refs/remotes/origin/tm/fix"]
+        )
+        #expect(badges.map(\.title) == ["fix", "origin/tm/fix"])
+        #expect(badges.last?.otherRemoteBranches == ["refs/remotes/upstream/tm/fix"])
+        #expect(badges.last?.tracked == ["refs/remotes/origin/tm/fix"])
     }
 
     @Test func aTagIsUnaffected() {
@@ -1262,6 +1293,6 @@ struct RowBadgeTests {
         // main's upstream is on another commit, but its badge still takes its
         // color. An upstream that's gone, or a branch here, gives none.
         #expect(badges.map(\.tracks) == ["refs/remotes/origin/main", nil, nil, nil, nil])
-        #expect(badges.map(\.isTracked) == [false, false, false, true, false])
+        #expect(badges.map(\.tracked) == [[], [], [], ["refs/remotes/upstream/fix"], []])
     }
 }

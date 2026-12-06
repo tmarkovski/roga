@@ -24,6 +24,8 @@ A remote's branch goes with the branches here that track it. One that nothing tr
 
 **The menus act on the copies too.** A branch's menu ends with **Delete from origin…** for each remote's copy, after **Delete branch**, since those copies don't have rows of their own any more. A branch only on remotes has the menu of its first remote's copy, with **Delete from origin…** for each remote that has it. When more than one remote has it, **Check out from** › with each remote's copy takes the place of **Check out**, because git can't tell which one the new branch should track. `git switch release/2.2` refuses for the same reason, unless `checkout.defaultRemote` says which.
 
+**History's badges join the same way.** The remotes' branches of one name on a commit that no branch's badge takes share one badge, where each had its own before. It has a cloud for each, filled for the ones a branch here tracks, and it's named for the first in the order remotes take their colors, which double-clicking it checks out. Its menu has **Check out from** › when there's no branch here of their name, as the row under Only on remotes does.
+
 **The filter matches a branch by its name or by a copy's name with its remote,** so `upstream/` finds every branch that upstream has, whether a branch here tracks it or not, and `tm/fix-labels` finds `fix-labels`. A remote's row matches by its own name.
 
 **Pointing at a branch lights up its worktree's tab,** in its color. Decision 119 also tinted its upstream's row, which is now its own row. Pointing at a tab still tints its branch's row.
