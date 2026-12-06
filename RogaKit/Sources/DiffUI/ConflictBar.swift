@@ -19,9 +19,11 @@ public enum ConflictRequest: Sendable, Hashable {
 /// scrolls sideways, and so that its label can be centered in a band that's taller
 /// than a row of text.
 ///
-/// It's drawn as a hunk's band is: a gap that sets it apart from what's above, then
-/// what it says in bold from the view's left edge, and its buttons as words, over a
-/// thin line.
+/// It's drawn as the canvas's Resolving conflicts page draws it (decision 140):
+/// what it says in the system's type from the view's left edge, and buttons with
+/// borders, the two that keep a side in that side's color. The band's gray fill
+/// and the lines above and below it are the rows' under it, so that an agent's
+/// outline around the conflict shows over them.
 final class ConflictBar: NSView {
     enum Action {
         case keep(ConflictedFile.Choice)
@@ -48,19 +50,19 @@ final class ConflictBar: NSView {
     private var sides: ConflictSides?
     private var canResolve = false
     private let label = NSTextField(labelWithString: "")
-    /// The measures of the document's code font, which the label is in, as a
-    /// hunk's header is.
-    private var metrics = DiffMetrics.current
     /// How much of the band's right end a scroller covers, which the buttons keep clear of.
     private var covered: CGFloat = 0
 
-    /// As far apart and from the edge as a hunk's buttons.
-    private static let spacing: CGFloat = 4
+    private static let spacing: CGFloat = 6
+    /// As far from the edge as a hunk's buttons.
     private static let trailing: CGFloat = 6
     private static let iconSize: CGFloat = 12
-    private static let iconGap: CGFloat = 6
+    private static let iconGap: CGFloat = 7
     /// A label's words start this far into its field.
     private static let labelPadding: CGFloat = 2
+    /// How tall a button is, as on the canvas, unless the band is too thin for it.
+    private static let buttonHeight: CGFloat = 22
+    private static let fontSize: CGFloat = 12.5
 
     init() {
         super.init(frame: .zero)
@@ -86,9 +88,8 @@ final class ConflictBar: NSView {
         }
     }
 
-    /// Sets which conflict it's for, in the measures of the document's code font,
-    /// and makes its buttons if they've changed.
-    func show(_ band: ConflictBand, sides: ConflictSides, of count: Int, canResolve: Bool, metrics: DiffMetrics = .current) {
+    /// Sets which conflict it's for, and makes its buttons if they've changed.
+    func show(_ band: ConflictBand, sides: ConflictSides, of count: Int, canResolve: Bool) {
         let changed = sides != self.sides || band.isResolved != isResolved || band.showsSides != showsSides
             || canResolve != self.canResolve || (buttons.isEmpty && canResolve)
         if band.isResolved != isResolved { needsDisplay = true }
@@ -100,44 +101,51 @@ final class ConflictBar: NSView {
         showsSides = band.showsSides
         self.canResolve = canResolve
         self.sides = sides
-        self.metrics = metrics
         if changed { makeButtons(sides) }
         let which = "Conflict \(band.conflict + 1) of \(count)"
-        label.attributedStringValue = Self.title(which: which, kept: band.isResolved ? band.kept : nil, metrics: metrics)
+        label.attributedStringValue = Self.title(which: which, kept: band.isResolved ? band.kept : nil)
+        arrange()
         for button in buttons { button.setAccessibilityLabel("\(button.title), conflict \(band.conflict + 1) of \(count)") }
     }
 
-    /// The label says which conflict it is, or, once it's resolved, how, and which.
-    /// It's in bold in the code font, as a hunk's header is, and in red until the
-    /// conflict is resolved.
-    private static func title(which: String, kept: String?, metrics: DiffMetrics) -> NSAttributedString {
-        let paragraph = metrics.paragraph.mutableCopy() as! NSMutableParagraphStyle
+    /// The label says which conflict it is, in red and semibold until it's
+    /// resolved, and then what was kept, then which conflict, in gray.
+    static func title(which: String, kept: String?) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
-        let text = kept.map { "\($0)  \(which)" } ?? which
-        return NSAttributedString(string: text, attributes: [
-            .font: metrics.boldFont,
-            .foregroundColor: kept == nil ? ConflictColors.unresolved : NSColor.secondaryLabelColor,
+        guard let kept else {
+            return NSAttributedString(string: which, attributes: [
+                .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
+                .foregroundColor: ConflictColors.unresolved,
+                .paragraphStyle: paragraph,
+            ])
+        }
+        let gray: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: fontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
             .paragraphStyle: paragraph,
-        ])
+        ]
+        // Two spaces put them about as far apart as the icon and the words.
+        return NSAttributedString(string: "\(kept)  \(which)", attributes: gray)
     }
 
     private func makeButtons(_ sides: ConflictSides) {
         buttons.forEach { $0.removeFromSuperview() }
-        let made: [(String, NSColor, Action)]
+        let made: [(String, BarButton.Look, Action)]
         if !canResolve {
             made = []
         } else if isResolved {
-            made = [(showsSides ? "Hide Sides" : "Show Sides", .labelColor, .showSides(!showsSides)), ("Undo", .labelColor, .undo)]
+            made = [(showsSides ? "Hide Sides" : "Show Sides", .plain, .showSides(!showsSides)), ("Undo", .link, .undo)]
         } else {
             made = [
-                (sides.ours.keepTitle, ConflictColors.ours, .keep(.ours)),
-                (sides.theirs.keepTitle, ConflictColors.theirs, .keep(.theirs)),
-                ("Keep Both", .labelColor, .keep(.both)),
-                ("Edit…", .labelColor, .edit),
+                (sides.ours.keepTitle, .side(ConflictColors.ours), .keep(.ours)),
+                (sides.theirs.keepTitle, .side(ConflictColors.theirs), .keep(.theirs)),
+                ("Keep Both", .plain, .keep(.both)),
+                ("Edit…", .plain, .edit),
             ]
         }
-        buttons = made.map { title, color, action in
-            let button = BarButton(title: title, color: color)
+        buttons = made.map { title, look, action in
+            let button = BarButton(title: title, look: look)
             button.target = self
             button.action = #selector(pressed)
             button.barAction = action
@@ -156,26 +164,25 @@ final class ConflictBar: NSView {
         arrange()
     }
 
-    /// How tall a row of the text under the band is.
-    private var lineHeight: CGFloat { bounds.height / CGFloat(ConflictBand.rowCount) }
-
     /// Where the icon and the label start: the icon at a hunk's header's place, and
     /// the label after it.
     private static var labelStart: CGFloat { DiffStyle.bandInset + iconSize + iconGap }
 
+    /// Puts the buttons at the right and the label at the left, each centered in
+    /// the band between its lines.
     private func arrange() {
-        let content = HunkBand.content(lineHeight: lineHeight)
-        let height = HunkBand.buttonHeight(lineHeight: lineHeight)
+        let height = min(Self.buttonHeight, bounds.height - 6)
         var x = bounds.width - covered - Self.trailing
         for button in buttons.reversed() {
             let width = button.width
             x -= width
-            button.frame = NSRect(x: x, y: (content.top + (content.height - height) / 2).rounded(), width: width, height: height)
+            button.frame = NSRect(x: x, y: ((bounds.height - height) / 2).rounded(), width: width, height: height)
             x -= Self.spacing
         }
+        let labelHeight = label.attributedStringValue.size().height.rounded(.up)
         label.frame = NSRect(
-            x: Self.labelStart - Self.labelPadding, y: HunkBand.headingTop(lineHeight: lineHeight),
-            width: max(x - 8 - Self.labelStart + Self.labelPadding, 0), height: lineHeight
+            x: Self.labelStart - Self.labelPadding, y: ((bounds.height - labelHeight) / 2).rounded(),
+            width: max(x - 8 - Self.labelStart + Self.labelPadding, 0), height: labelHeight
         )
     }
 
@@ -204,15 +211,12 @@ final class ConflictBar: NSView {
         NSCursor.arrow.set()
     }
 
-    /// The line under the band, as a hunk's has, and the icon before the label.
+    /// The icon before the label: a warning until the conflict is resolved, then a check.
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill(using: .sourceOver)
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let content = HunkBand.content(lineHeight: lineHeight)
         // Drawn on a 24-point grid, as the canvas's icons are.
         context.saveGState()
-        context.translateBy(x: DiffStyle.bandInset, y: (content.top + (content.height - Self.iconSize) / 2).rounded())
+        context.translateBy(x: DiffStyle.bandInset, y: ((bounds.height - Self.iconSize) / 2).rounded())
         context.scaleBy(x: Self.iconSize / 24, y: Self.iconSize / 24)
         context.addPath(isResolved ? Self.check : Self.warning)
         context.setStrokeColor((isResolved ? ConflictColors.kept : ConflictColors.unresolved).cgColor)
@@ -247,11 +251,21 @@ final class ConflictBar: NSView {
     }()
 }
 
-/// A button on a conflict's band, drawn as a hunk's buttons are: only its words,
-/// in the color of the side it keeps if it keeps one, filled with gray while the
-/// pointer is on it.
+/// A button on a conflict's band, as the canvas draws it: the panel's color with a
+/// thin border, in the color of the side it keeps if it keeps one, or Undo's orange
+/// words alone. Each fills with gray while the pointer is on it.
 private final class BarButton: NSButton {
+    enum Look {
+        /// Words in the text's color, with a gray border.
+        case plain
+        /// Words and border in a side's color.
+        case side(NSColor)
+        /// Orange words with no border or fill, for what runs at once.
+        case link
+    }
+
     var barAction: ConflictBar.Action?
+    private let look: Look
     private var isHovering = false {
         didSet { updateColors() }
     }
@@ -265,14 +279,20 @@ private final class BarButton: NSButton {
         (attributedTitle.size().width + Self.padding * 2).rounded(.up)
     }
 
-    init(title: String, color: NSColor) {
+    init(title: String, look: Look) {
+        self.look = look
         super.init(frame: .zero)
         self.title = title
         isBordered = false
         wantsLayer = true
         setButtonType(.momentaryChange)
+        let color: NSColor = switch look {
+        case .plain: .labelColor
+        case .side(let color): color
+        case .link: ConflictColors.action
+        }
         attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 12),
+            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
             .foregroundColor: color,
         ])
         toolTip = title
@@ -312,8 +332,22 @@ private final class BarButton: NSButton {
     /// A layer's colors don't follow the appearance by themselves.
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.cornerRadius = 6
-            layer?.backgroundColor = HunkButton.fill(isHovering: isHovering, isPressing: isPressing).cgColor
+            guard let layer else { return }
+            layer.cornerRadius = 6
+            let border: NSColor? = switch look {
+            case .plain: .separatorColor
+            case .side(let color): color
+            case .link: nil
+            }
+            layer.borderWidth = border == nil ? 0 : 1
+            layer.borderColor = border?.cgColor
+            layer.backgroundColor = if isHovering || isPressing {
+                HunkButton.fill(isHovering: isHovering, isPressing: isPressing).cgColor
+            } else if border != nil {
+                ConflictColors.button.cgColor
+            } else {
+                NSColor.clear.cgColor
+            }
         }
     }
 }

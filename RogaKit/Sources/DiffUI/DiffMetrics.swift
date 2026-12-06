@@ -21,6 +21,9 @@ nonisolated final class DiffMetrics: @unchecked Sendable {
     let lineHeight: CGFloat
     /// How far below the top of a row its text stands.
     let baseline: CGFloat
+    /// How much of a row is above its text, which keeps one line off the next.
+    /// A conflict's side moves it under its lines (decision 140).
+    let air: CGFloat
     /// The width of one column of text.
     let columnWidth: CGFloat
     let paragraph: NSParagraphStyle
@@ -53,7 +56,9 @@ nonisolated final class DiffMetrics: @unchecked Sendable {
         paragraph.defaultTabInterval = columnWidth * CGFloat(DiffStyle.tabWidth)
         paragraph.tabStops = []
         self.paragraph = paragraph
-        baseline = Self.baseline(of: font, in: paragraph)
+        let baseline = Self.baseline(of: font, in: paragraph)
+        self.baseline = baseline
+        air = max(0, (baseline - font.ascender).rounded())
 
         let numberFont = NSFont.monospacedDigitSystemFont(ofSize: CGFloat(codeFont.size) - 1, weight: .regular)
         self.numberFont = numberFont

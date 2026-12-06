@@ -19,6 +19,8 @@ public final class DiffTextController: NSObject {
     private var hunkButtons: [HunkButton] { [hunkButton, stagingHunkButton] }
     /// What each hunk's band says, over the gutter and the text.
     let hunkHeaders = HunkHeaders()
+    /// What each side of a conflict is, over the gutter and the text.
+    let conflictSideLabels = ConflictSideLabels()
     public private(set) var document: DiffDocument?
     /// Whether the view only shows a diff, as the sample in Settings does: its
     /// text can't be selected, and it has no scrollers.
@@ -114,7 +116,9 @@ public final class DiffTextController: NSObject {
         scrollView.autohidesScrollers = true
 
         gutter = LineNumberGutter(textView: textView)
-        sides = SideBySideView(gutter: gutter, scrollView: scrollView, headers: hunkHeaders, hunkButtons: [hunkButton, stagingHunkButton])
+        sides = SideBySideView(
+            gutter: gutter, scrollView: scrollView, headers: [hunkHeaders, conflictSideLabels], hunkButtons: [hunkButton, stagingHunkButton]
+        )
         view = sides
 
         super.init()
@@ -436,6 +440,7 @@ public final class DiffTextController: NSObject {
     /// while the conflicts can't be resolved from here.
     func updateConflictBars() {
         updateConflictOutlines()
+        updateConflictSideLabels()
         guard let document, let conflicts = document.conflicts, !document.conflictBands.isEmpty else {
             conflictBars.forEach { $0.isHidden = true }
             return
@@ -461,11 +466,35 @@ public final class DiffTextController: NSObject {
                 continue
             }
             let band = bands[index]
-            bar.show(band, sides: conflicts.sides, of: count, canResolve: resolveConflict != nil, metrics: metrics)
+            bar.show(band, sides: conflicts.sides, of: count, canResolve: resolveConflict != nil)
             let top = origin + CGFloat(band.row) * metrics.lineHeight
             let row = view.convert(NSRect(x: 0, y: top, width: 1, height: ConflictBar.height(lineHeight: metrics.lineHeight)), from: textView)
             bar.place(in: NSRect(x: 0, y: row.minY, width: visible.maxX, height: row.height), covered: scrollerCover(of: visible))
             bar.isHidden = row.maxY <= visible.minY || row.minY >= visible.maxY
+        }
+    }
+
+    /// Puts what each side in view is on the row above its lines, from the view's
+    /// left edge to the scroller.
+    private func updateConflictSideLabels() {
+        guard let document, let conflicts = document.conflicts, !conflicts.labels.isEmpty else {
+            conflictSideLabels.labels = []
+            return
+        }
+        let lineHeight = metrics.lineHeight
+        let origin = textView.textContainerOrigin.y
+        let shown = textView.visibleRect
+        let firstRow = Int(((shown.minY - origin) / lineHeight).rounded(.down))
+        let lastRow = Int(((shown.maxY - origin) / lineHeight).rounded(.up))
+        let clip = scrollView.contentView
+        let visible = view.convert(clip.bounds, from: clip)
+        let end = visible.maxX - scrollerCover(of: visible) - 8
+        conflictSideLabels.labels = conflicts.labels.filter { firstRow...lastRow ~= $0.key }.sorted { $0.key < $1.key }.map { row, label in
+            let box = conflictSideLabels.convert(NSRect(x: 0, y: origin + CGFloat(row) * lineHeight, width: 1, height: lineHeight), from: textView)
+            return ConflictSideLabels.Label(
+                label: label,
+                box: NSRect(x: DiffStyle.bandInset, y: box.minY, width: max(0, end - DiffStyle.bandInset), height: lineHeight)
+            )
         }
     }
 
@@ -494,13 +523,9 @@ public final class DiffTextController: NSObject {
                 continue
             }
             let rows = blocks[index]
-            // It starts under the gap above the conflict's band, where the band does.
-            let gap = HunkBand.gap(lineHeight: metrics.lineHeight)
+            // It starts at the top of the conflict's band, which has no gap above it.
             let block = view.convert(
-                NSRect(
-                    x: 0, y: origin + CGFloat(rows.lowerBound) * metrics.lineHeight + gap,
-                    width: 1, height: CGFloat(rows.count) * metrics.lineHeight - gap
-                ),
+                NSRect(x: 0, y: origin + CGFloat(rows.lowerBound) * metrics.lineHeight, width: 1, height: CGFloat(rows.count) * metrics.lineHeight),
                 from: textView
             )
             outline.frame = NSRect(x: Self.outlineInset, y: block.minY, width: max(view.bounds.width - 2 * Self.outlineInset, 0), height: block.height)
@@ -603,17 +628,18 @@ private final class TilingScrollView: NSScrollView {
 }
 
 /// Puts the gutter on the left and the text in the rest, and the hunks' headers and
-/// buttons over those, where they don't scroll. It says when the pointer moves over
-/// any of it.
+/// buttons and the conflicts' sides' names over those, where they don't scroll. It
+/// says when the pointer moves over any of it.
 private final class SideBySideView: NSView {
     private let gutter: LineNumberGutter
     private let scrollView: NSScrollView
-    private let headers: HunkHeaders
+    /// What's drawn over the gutter and the text, as wide as both.
+    private let headers: [NSView]
     /// Says that the pointer moved, or came or went.
     var pointerChanged: () -> Void = {}
     private(set) var isPointerInside = false
 
-    init(gutter: LineNumberGutter, scrollView: NSScrollView, headers: HunkHeaders, hunkButtons: [HunkButton]) {
+    init(gutter: LineNumberGutter, scrollView: NSScrollView, headers: [NSView], hunkButtons: [HunkButton]) {
         self.gutter = gutter
         self.scrollView = scrollView
         self.headers = headers
@@ -622,7 +648,9 @@ private final class SideBySideView: NSView {
         clipsToBounds = true
         addSubview(gutter)
         addSubview(scrollView)
-        addSubview(headers)
+        for view in headers {
+            addSubview(view)
+        }
         for button in hunkButtons {
             addSubview(button)
         }
@@ -659,7 +687,9 @@ private final class SideBySideView: NSView {
         gutter.frame = NSRect(x: 0, y: 0, width: thickness, height: bounds.height)
         // Before the scroll view, because sizing it places the headers at once,
         // in their view's own coordinates, which have to be the new ones by then.
-        headers.frame = bounds
+        for view in headers {
+            view.frame = bounds
+        }
         scrollView.frame = NSRect(x: thickness, y: 0, width: max(0, bounds.width - thickness), height: bounds.height)
     }
 }

@@ -123,7 +123,7 @@ struct DiffMetricsTests {
         #expect(DiffTextBuilder.document(forShort: try patch(), in: menlo).font == menlo)
     }
 
-    @Test func aConflictsSidesAreNamedInTheFontsBoldFace() throws {
+    @Test func aConflictsBandIsTwoRowsOfTheFontTall() throws {
         let sides = ConflictSides(
             ours: .init(name: "main", detail: "a", keepTitle: "Keep main's", keptTitle: "Kept main's"),
             theirs: .init(name: "origin/main", detail: "b", keepTitle: "Keep theirs", keptTitle: "Kept theirs")
@@ -132,10 +132,7 @@ struct DiffMetricsTests {
         let metrics = DiffMetrics.of(menlo)
         let document = DiffTextBuilder.build(file, choices: [:], sides: sides, metrics: metrics)
         #expect(document.font == menlo)
-        let label = (document.storage.string as NSString).range(of: "main · a")
-        #expect(document.storage.attribute(.font, at: label.location, effectiveRange: nil) as? NSFont == metrics.boldFont)
 
-        // Its bands are two rows of that font tall.
         let controller = DiffTextController()
         controller.view.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
         controller.view.layoutSubtreeIfNeeded()

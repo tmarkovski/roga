@@ -67,7 +67,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [57](0057-the-house-drops-through-the-fetch-button.md) | The house drops through the Fetch button | Accepted |
 | [58](0058-the-mark-under-the-menus-button-and-the-count-before-it.md) | The mark under the menu's button, and the count before it | Accepted |
 | [59](0059-set-aside-changes-in-the-way-and-put-them-back.md) | Set aside changes in the way, and put them back | Its dialog for a conflict offers Resolve by [60](0060-resolve-conflicts-in-the-diff-panel.md) |
-| [60](0060-resolve-conflicts-in-the-diff-panel.md) | Resolve conflicts in the diff panel | The band and its buttons drawn as a hunk's by [79](0079-head-hunks-and-conflicts-alike-from-the-views-edge.md), and its agent the default agent of [89](0089-one-switch-for-agents.md) |
+| [60](0060-resolve-conflicts-in-the-diff-panel.md) | Resolve conflicts in the diff panel | The band and its buttons drawn as a hunk's by [79](0079-head-hunks-and-conflicts-alike-from-the-views-edge.md) and then as the canvas draws them by [140](0140-draw-a-conflicts-band-and-its-sides-as-the-canvas-does.md), which also names each side from the view's left edge, and its agent the default agent of [89](0089-one-switch-for-agents.md) |
 | [61](0061-hide-a-list-with-no-files.md) | Hide a list with no files | Accepted |
 | [62](0062-replay-a-repositorys-history.md) | Replay a repository's history, drawn in Swift | Partly superseded by [64](0064-dress-the-replay-as-a-departure-board-and-end-it-on-a-poster.md) |
 | [63](0063-ask-an-agent-to-fix-what-git-refused.md) | Ask an agent to fix what git refused | Its agent the default agent of [89](0089-one-switch-for-agents.md) |
@@ -86,7 +86,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [76](0076-keep-the-counts-in-view-while-the-title-row-says-what-happened.md) | Keep the counts in view while the title row says what just happened | The counts kept hidden until the house goes, after a pull or a push, by [93](0093-keep-the-house-going-while-the-title-row-says-pushed-or-pulled.md), and the counts moved beside Fetch, away from the words and Undo, by [124](0124-put-pull-and-push-beside-fetch.md) |
 | [77](0077-bold-branch-names-in-menus.md) | Bold branch names in menus, in place of the branch icon | Accepted |
 | [78](0078-stage-hunks-from-a-band-of-two-rows.md) | Stage and unstage hunks from a band of two rows | The header made bold and moved to the view's edge by [79](0079-head-hunks-and-conflicts-alike-from-the-views-edge.md) |
-| [79](0079-head-hunks-and-conflicts-alike-from-the-views-edge.md) | Head hunks and conflicts alike, from the view's edge | Accepted |
+| [79](0079-head-hunks-and-conflicts-alike-from-the-views-edge.md) | Head hunks and conflicts alike, from the view's edge | Partly superseded by [140](0140-draw-a-conflicts-band-and-its-sides-as-the-canvas-does.md), which draws a conflict's band gray, with buttons that have borders |
 | [80](0080-review-a-branch-from-its-menu-not-a-button-on-its-row.md) | Review a branch from its menu, not a button on its row | Accepted |
 | [81](0081-stash-in-one-click-and-put-stashes-back-from-their-menu.md) | Stash in one click, and put stashes back from their menu | Accepted |
 | [82](0082-make-worktrees-from-the-sidebar-where-theyre-listed.md) | Make worktrees from the sidebar, where they're listed | The menu bar's New Worktree… opened on a tab, and the sidebar's worktree rows made a choice, by [95](0095-a-repositorys-worktrees-as-tabs.md), and its popover drawn as a card by [139](0139-draw-the-branch-rows-popovers-as-rogas-own-cards.md) |
@@ -147,3 +147,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [137](0137-the-checked-out-branchs-name-keeps-its-rows-weight.md) | The checked-out branch's name keeps its row's weight in the refs panel | Accepted |
 | [138](0138-put-the-branch-row-on-one-line-with-the-buttons-gray-under-the-pointer.md) | Put the branch row on one line, with the buttons' gray under the pointer | Accepted |
 | [139](0139-draw-the-branch-rows-popovers-as-rogas-own-cards.md) | Draw the branch row's popovers as Roga's own cards | Accepted |
+| [140](0140-draw-a-conflicts-band-and-its-sides-as-the-canvas-does.md) | Draw a conflict's band and its sides as the canvas does | Accepted |

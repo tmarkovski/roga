@@ -363,16 +363,11 @@ nonisolated public enum DiffTextBuilder {
             text.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
         }
         if let conflicts {
-            let bold = metrics.boldFont
             for (index, row) in conflicts.rows.enumerated() {
                 guard let row, let color = ConflictLayout.textColor(row) else { continue }
                 let end = index + 1 < lineStarts.count ? lineStarts[index + 1] - 1 : length - 1
                 let range = NSRange(location: lineStarts[index], length: end - lineStarts[index])
                 text.addAttribute(.foregroundColor, value: color, range: range)
-                switch row {
-                case .label(.ours), .label(.theirs): text.addAttribute(.font, value: bold, range: range)
-                default: break
-                }
             }
         }
         // A conflicted file's sides aren't a change from one to the other.
