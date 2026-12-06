@@ -23,7 +23,7 @@ extension BranchModelTests {
         let model = try await measuredModel(clones)
         #expect(model.branch.mainDistance == nil)
         #expect(!model.branch.comparesWithMain)
-        #expect(model.branch.upstreamLine() == "Up to date with origin")
+        #expect(model.branch.upstreamLine() == "up to date with origin")
         #expect(model.branch.mainDetail() == nil)
     }
 
@@ -37,14 +37,14 @@ extension BranchModelTests {
         await model.branch.quietFetch?.value
         await model.check?.value
         #expect(model.branch.fetchRecord.lastFetched != nil)
-        #expect(model.branch.upstreamLine() == "Up to date with origin")
+        #expect(model.branch.upstreamLine() == "up to date with origin")
         #expect(model.branch.summary() == "origin/main · up to date · fetched just now")
 
         try await git("remote", "set-url", "origin", clones.folder + "/gone.git", in: clones.work)
         model.branch.fetch()
         await model.branch.running?.value
         #expect(model.branch.fetchRecord.failure != nil)
-        #expect(model.branch.upstreamLine() == "Up to date with origin")
+        #expect(model.branch.upstreamLine() == "up to date with origin")
     }
 
     /// A branch that has another name on the remote names the whole upstream.
@@ -81,7 +81,7 @@ extension BranchModelTests {
         try await git("remote", "add", "backup", clones.remote, in: clones.work)
         try await git("fetch", "--quiet", "backup", in: clones.work)
         var model = try await measuredModel(clones)
-        #expect(model.branch.upstreamLine() == "Up to date with origin and backup")
+        #expect(model.branch.upstreamLine() == "up to date with origin and backup")
         #expect(model.branch.upstreamLinePieces().last == .remote(name: "backup", slot: 1, isTracked: false))
 
         try await commit("Mine", in: clones.work, file: "mine.txt", text: "1\n")
@@ -101,7 +101,7 @@ extension BranchModelTests {
         try await git("push", "--quiet", "origin", "HEAD", in: clones.work)
         try await commit("Two", in: clones.work, file: "two.txt", text: "2\n")
         let model = try await measuredModel(clones)
-        #expect(model.branch.upstreamLine() == "No upstream, 1 ahead of origin")
+        #expect(model.branch.upstreamLine() == "no upstream, 1 ahead of origin")
     }
 
     @Test func theLineSaysAheadFirstThenBehindThenTheUpstream() async throws {
@@ -124,7 +124,7 @@ extension BranchModelTests {
         }
         try await git("fetch", "--quiet", in: clones.work)
         let model = try await measuredModel(clones)
-        #expect(model.branch.upstreamLine() == "Not pushed yet")
+        #expect(model.branch.upstreamLine() == "not pushed yet")
         let detail = try #require(model.branch.mainDetail())
         #expect(detail.value == "2 ahead, 3 behind origin/main")
         #expect(detail.detail == "origin/main has 3 commits this branch doesn't")
@@ -137,7 +137,7 @@ extension BranchModelTests {
         try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
         try await git("push", "--quiet", "--set-upstream", "origin", "HEAD", in: clones.work)
         let model = try await measuredModel(clones)
-        #expect(model.branch.upstreamLine() == "Up to date with origin")
+        #expect(model.branch.upstreamLine() == "up to date with origin")
         #expect(model.branch.mainDetail()?.detail == "Has every commit on origin/main")
         #expect(model.branch.upstreamDetail()?.value == "origin/agent/fix")
         #expect(model.branch.upstreamDetail()?.detail?.hasPrefix("Up to date") == true)
@@ -150,7 +150,7 @@ extension BranchModelTests {
         try await pushFromOther(clones, file: "src/app.txt", text: "one\ntheirs\n")
         try await git("fetch", "--quiet", in: clones.work)
         let model = try await measuredModel(clones)
-        #expect(model.branch.upstreamLine() == "Not pushed yet")
+        #expect(model.branch.upstreamLine() == "not pushed yet")
         let detail = try #require(model.branch.mainDetail())
         #expect(detail.value == "1 ahead, 1 behind origin/main")
         #expect(detail.detail == "Merging it would conflict in app.txt")

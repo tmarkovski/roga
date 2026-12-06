@@ -15,9 +15,9 @@ struct WorktreeAgent: Equatable, Identifiable {
 }
 
 /// What the branch row says about the agents in the worktree on screen
-/// (decision 100): the sidebar's second line for them, after a mark or with a
-/// light running through it, and in the popover behind it, a section for each
-/// session.
+/// (decision 100): who and what they're doing, on one line after a mark or
+/// with a light running through it (decision 138), and in the popover behind
+/// it, a section for each session.
 ///
 /// It speaks for the most urgent of them, as a sidebar row's mark does, and
 /// keeps a finished session for two minutes after someone has looked, since
@@ -100,17 +100,21 @@ struct AgentLine: Equatable {
         summary.sessions == 1 ? summary.hosts.first?.name ?? "An agent" : "\(summary.sessions) agents"
     }
 
-    /// What the branch row's two lines say (decision 120): who and what state
-    /// they're in over what they're doing, as in "Claude Code is working" and
-    /// "6 min" over "Run the test suite", and "Claude Code needs approval"
-    /// over "git push".
+    /// What the branch row's line says (decision 138): who, then what they're
+    /// doing, as in `Claude Code:` and `Run the test suite`, or `Codex needs
+    /// approval:` and `git push`. The mark, the light in the words and their
+    /// color say the rest, so the name stands alone before a colon, except
+    /// that a request to allow something says so. Several sessions in the same
+    /// state are named or counted, as in `Claude Code and Codex are working:`.
+    /// An agent that hasn't said anything is named with its state, as in
+    /// `Claude Code is working`.
     ///
-    /// `short` is the first line in a narrow column, the agent's name alone,
-    /// as in "Claude Code" or "Codex +1", which leaves the mark and the color
-    /// to say the rest. When another session in the worktree is doing
-    /// something else, the second line says so after its words, as in "git
-    /// push · Claude Code is working".
-    func lines(now: Date) -> (state: String, short: String, time: String?, words: String?) {
+    /// `short` is what leads in a narrow column, once the words have given way:
+    /// the agent's name alone, as in `Claude Code:` or `2 agents`. When another
+    /// session in the worktree is doing something else, the words say so after
+    /// a dot, as in `git push · Claude Code is working`. How long is in the
+    /// tooltip and the popover.
+    func row() -> (lead: String, short: String, words: String?) {
         let lead = agents.first
         let single = summary.sessions == 1
         let who: String
@@ -128,24 +132,21 @@ struct AgentLine: Equatable {
         case .waiting(.question): state = single ? "\(who) is waiting for you" : "\(who) are waiting for you"
         case .finished: state = hasFailed ? "\(who) stopped with an error" : "\(who) finished"
         }
-        let others = agents.count - summary.sessions
-        var short = single ? who : "\(summary.sessions) agents"
-        if others > 0 { short += " +\(others.formatted())" }
+        let short = single ? who : "\(summary.sessions) agents"
 
-        var time: String?
-        if summary.state != .finished {
-            let minutes = AgentSummary.minutes(from: summary.since, to: now)
-            if minutes > 0 { time = AgentSummary.shortDuration(minutes: minutes) }
-        }
-
-        var words = lead.flatMap(Self.detail)
         // The most urgent of the others, which the line doesn't speak for.
-        if others > 0 {
-            let other = agents[summary.sessions]
-            let doing = "\(other.host.name) \(Self.stateWords(of: other.phase))"
-            words = words.map { "\($0) · \(doing)" } ?? doing
+        let others = agents.count - summary.sessions
+        let doing = others > 0 ? agents[summary.sessions].host.name + " " + Self.stateWords(of: agents[summary.sessions].phase) : nil
+
+        guard let activity = lead?.activity else {
+            return (state, short, doing.map { "· \($0)" })
         }
-        return (state, short, time, words)
+        // The words alone would read as something it's doing, not something
+        // to allow.
+        let asksToAllow = summary.state == .waiting(.permission)
+        let named = single && !asksToAllow ? who : state
+        let words = doing.map { "\(activity) · \($0)" } ?? activity
+        return ("\(named):", "\(short):", words)
     }
 
     /// What one session is doing, after its agent's name, as in "is working".

@@ -6,17 +6,17 @@ import RepositoryEngine
 import SwiftUI
 
 /// The branch at the start of the branch's row, under the tabs (decisions 95
-/// and 119): its name, with the branch's icon before it, over how far the
-/// branch is from the main branch on the remote, as in `4 ahead, 12 behind
-/// origin/main` (decision 120). A click opens the popover about the checkout,
-/// on the press (decision 111), and its tooltip has the worktree's folder.
-/// Since a click only shows more, it fades to a row's lighter gray under the
-/// pointer rather than a button's, as the agent's line does. The
+/// and 119): its name, with the branch's icon before it, and after it how far
+/// the branch is from its upstream, as in `4 ahead, 12 behind ☁ origin`
+/// (decisions 133 and 138). A click opens the popover about the checkout, on
+/// the press (decision 111), and its tooltip has the worktree's folder. Under
+/// the pointer it takes the icon buttons' gray, as the agent's words do. The
 /// counts that pull and push are at the row's other end, before Fetch
 /// (decision 124).
 ///
 /// The icon is the branch's even for a detached `HEAD`, as the chip before
-/// it drew, since the commit's ID and `detached` already say what it is.
+/// it drew, since the commit's ID and `detached` already say what it is, and
+/// then nothing follows them.
 struct BranchControl: View {
     let branch: BranchModel
     let worktree: Worktree
@@ -29,81 +29,42 @@ struct BranchControl: View {
     @State private var isHovering = false
     @State private var showsDetail = false
 
-    /// How wide it gets, so that a long name leaves the agent room. The line
-    /// under the name is cut at its end, after how far the branch is from its
-    /// upstream, so a long upstream loses its end first.
-    private static let widest: CGFloat = 329
+    /// How wide it gets, so that a long name leaves the agent room. The
+    /// upstream after the name is cut at its end, so a long upstream loses its
+    /// end first.
+    private static let widest: CGFloat = 480
 
     var body: some View {
         // Often enough to keep the tooltip's `fetched 4 min ago` right.
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            let line = Self.secondLine(branch: branch, worktree: worktree)
+            let line = Self.upstreamWords(branch: branch, worktree: worktree)
             let pieces = Self.pieces(branch: branch, worktree: worktree)
             let slot = branch.upstreamSlot
             Button {
                 showsDetail.toggle()
             } label: {
-                VStack(alignment: .leading, spacing: BranchBar.textSpacing) {
-                    HStack(spacing: 5) {
-                        // As big as the branch's icon in the refs panel,
-                        // and in its upstream's remote's color, as there
-                        // (decision 134).
-                        Icon.branch.image
-                            .font(.system(size: RefIcon.size))
-                            .foregroundStyle(slot == nil ? .secondary : Palette.remote(slot).mark)
-                        name
+                HStack(spacing: 0) {
+                    // As big as the branch's icon in the refs panel, and in
+                    // its upstream's remote's color, as there (decision 134).
+                    Icon.branch.image
+                        .font(.system(size: RefIcon.size))
+                        .foregroundStyle(slot == nil ? .secondary : Palette.remote(slot).mark)
+                        .padding(.trailing, 5)
+                    name
+                        .layoutPriority(1)
+                    if worktree.branch != nil {
+                        upstream(line: line, pieces: pieces)
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, Self.nameGap)
                     }
-                    .font(.system(size: BranchBar.fontSize))
-                    .frame(height: BranchBar.textHeight)
-                    HStack(spacing: 0) {
-                        if worktree.isLocked {
-                            // As big as the branch's icon over it.
-                            Icon.lock.image
-                                .font(.system(size: RefIcon.size))
-                                .padding(.trailing, 4)
-                        }
-                        if let pieces {
-                            // The first counts come first and stay whole, and
-                            // each remote's branch follows its remote's cloud,
-                            // filled for the upstream, which the branch tracks.
-                            // Past that, the line gives way from its end. Each
-                            // cloud ends on the words' baseline.
-                            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                                ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
-                                    switch piece {
-                                    case .words(let words):
-                                        Text(words)
-                                            .layoutPriority(index == 0 ? 1 : -Double(index))
-                                    case .remote(let name, let slot, let isTracked):
-                                        CloudMark(isFilled: isTracked)
-                                            .foregroundStyle(Palette.remote(slot).mark)
-                                            .frame(width: 12, height: 12)
-                                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - $0.height * Cloud.bottomInset }
-                                            .padding(.trailing, 3)
-                                        Text(name)
-                                            .truncationMode(.tail)
-                                            .layoutPriority(-Double(index))
-                                    }
-                                }
-                            }
-                        } else {
-                            // A space while there's nothing to say yet, so that
-                            // the name doesn't move when the line arrives.
-                            Text(line.isEmpty ? " " : line)
-                                .truncationMode(.tail)
-                        }
-                    }
-                    .font(.system(size: BranchBar.fontSize))
-                    .frame(height: BranchBar.textHeight)
-                    .foregroundStyle(.secondary)
                 }
+                .font(.system(size: BranchBar.fontSize))
                 .lineLimit(1)
                 .accessibilityElement(children: .ignore)
-                .padding(.leading, BranchBar.leadingPadding)
-                .padding(.trailing, BranchBar.sectionPadding)
+                .padding(.horizontal, BranchBar.partPadding)
                 .modifier(WidthCap(width: Self.widest))
-                .frame(height: BranchBar.sectionHeight)
-                .background { PopoverSectionFill(isHovering: isHovering, isOpen: showsDetail) }
+                .frame(height: BranchBar.buttonSize)
+                .background { PartFill(isHovering: isHovering, isOpen: showsDetail) }
                 .contentShape(Rectangle())
                 .onHover { isHovering = $0 }
             }
@@ -141,6 +102,47 @@ struct BranchControl: View {
         }
     }
 
+    /// The space between the branch's name and its upstream, about two spaces,
+    /// so that the two read as a name and what's said about it.
+    private static let nameGap: CGFloat = 7
+
+    /// How far the branch is from its upstream, after its name, with the lock
+    /// of a locked worktree before it. The first counts come first and stay
+    /// whole, and each remote's branch follows its remote's cloud, filled for
+    /// the upstream, which the branch tracks. Past that, the line gives way
+    /// from its end. Each cloud ends on the words' baseline.
+    @ViewBuilder private func upstream(line: String, pieces: [BranchModel.LinePiece]?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            if worktree.isLocked {
+                // As big as the branch's icon.
+                Icon.lock.image
+                    .font(.system(size: RefIcon.size))
+                    .padding(.trailing, 4)
+            }
+            if let pieces {
+                ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
+                    switch piece {
+                    case .words(let words):
+                        Text(words)
+                            .layoutPriority(index == 0 ? 1 : -Double(index))
+                    case .remote(let name, let slot, let isTracked):
+                        CloudMark(isFilled: isTracked)
+                            .foregroundStyle(Palette.remote(slot).mark)
+                            .frame(width: 12, height: 12)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - $0.height * Cloud.bottomInset }
+                            .padding(.trailing, 3)
+                        Text(name)
+                            .truncationMode(.tail)
+                            .layoutPriority(-Double(index))
+                    }
+                }
+            } else if !line.isEmpty {
+                Text(line)
+                    .truncationMode(.tail)
+            }
+        }
+    }
+
     /// Whether the popover for renaming shows here or at a row, which follows
     /// the model both ways.
     private func renameBinding(atRow: Bool) -> Binding<Bool> {
@@ -166,16 +168,17 @@ struct BranchControl: View {
         }
     }
 
-    /// What the line under the name says: how far the branch is from its
-    /// upstream, and the upstream (decision 133).
-    static func secondLine(branch: BranchModel, worktree: Worktree) -> String {
-        if worktree.branch == nil { return "Not on a branch" }
-        if worktree.head == nil { return "No commits yet" }
+    /// What follows the name: how far the branch is from its upstream, and
+    /// the upstream (decision 133), in lowercase, since it goes on from the
+    /// name (decision 138).
+    static func upstreamWords(branch: BranchModel, worktree: Worktree) -> String {
+        if worktree.branch == nil { return "not on a branch" }
+        if worktree.head == nil { return "no commits yet" }
         return branch.upstreamLine()
     }
 
-    /// The line under the name in pieces, while it names a remote's branch,
-    /// so that a cloud can go before each (decision 136).
+    /// What follows the name in pieces, while it names a remote's branch, so
+    /// that a cloud can go before each (decision 136).
     private static func pieces(branch: BranchModel, worktree: Worktree) -> [BranchModel.LinePiece]? {
         guard worktree.branch != nil, worktree.head != nil else { return nil }
         let pieces = branch.upstreamLinePieces()
@@ -863,27 +866,36 @@ private enum ActivityMotion {
 
 /// The part of git's activity that follows the branch: what the worktree is
 /// stuck partway through, then the waddle of an undo, an abort or a rebase
-/// going on in its place, then Roga's words and Undo. The words fade in where
-/// they'll stay. A push's or a pull's words are beside Fetch, with its house
-/// (decision 127).
+/// going on in its place, then Roga's words and Undo. Each comes after a short
+/// line (decision 138). The words fade in where they'll stay, which is where
+/// the agent's line starts, since they take its place. A push's or a pull's
+/// words are beside Fetch, with its house (decision 127).
 struct BranchWords: View {
     let branch: BranchModel
     let shown: BranchActivityShown
 
+    /// The room after the line before Roga's words, so that they start where
+    /// the agent's name does, inside the gray its line has under the pointer.
+    private static let roomAfterLine: CGFloat = 3
+
     var body: some View {
+        let says = shown.house != nil || shown.showsWords
         HStack(spacing: 0) {
             // A worktree that's stuck comes before anything else it could do,
             // and the house that aborts or goes on with it works in its place.
             if let unfinished = branch.unfinished, shown.house == nil {
                 HStack(spacing: 0) {
-                    UnfinishedWorkControl(branch: branch, unfinished: unfinished)
                     BranchBarDivider()
+                    UnfinishedWorkControl(branch: branch, unfinished: unfinished)
                 }
                 .transition(roomOpening(keepsTrailingEnd: false))
             }
-            // Room after the line before them, while there's anything to say.
-            Color.clear
-                .frame(width: shown.house != nil || shown.showsWords ? 6 : 0, height: 1)
+            // The line before them, and room after it, while there's anything
+            // to say. It opens and closes with the words.
+            BranchBarDivider()
+                .frame(width: says ? BranchBarDivider.width + Self.roomAfterLine : 0, alignment: .leading)
+                .opacity(says ? 1 : 0)
+                .clipped()
             // It takes no room without a house, and its room opens and closes
             // along with the zoom, so that the words never run into the house.
             ZStack {
@@ -1086,12 +1098,9 @@ private struct UnfinishedWorkControl: View {
             }
             .accessibilityElement(children: .ignore)
             .foregroundStyle(unfinished.hasConflicts ? AnyShapeStyle(Palette.red) : AnyShapeStyle(.secondary))
-            .padding(.horizontal, BranchBar.sectionPadding)
-            .frame(minHeight: BranchBar.sectionHeight)
-            .background {
-                Rectangle()
-                    .fill(isHovering ? Palette.buttonHover : .clear)
-            }
+            .padding(.horizontal, BranchBar.partPadding)
+            .frame(minHeight: BranchBar.buttonSize)
+            .background { PartFill(isHovering: isHovering) }
             .contentShape(Rectangle())
             .onHover { isHovering = $0 }
         }

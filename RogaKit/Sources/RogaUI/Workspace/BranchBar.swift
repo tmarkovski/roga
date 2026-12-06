@@ -3,25 +3,26 @@ import SwiftUI
 
 /// The row under the tabs, at the top of the middle column, which says where the
 /// worktree's branch stands and acts on it (decision 95). It holds what the
-/// title row held before the tabs took that row: the branch, over how far it is
-/// from the main branch on the remote (decision 120), then at the right end
-/// the counts, which pull and push (decisions 19 and 124), Fetch and New
-/// Branch, a thin line, and the order of history. It's as tall as a panel's
-/// header and lines up with the refs panel's. Who the commits go out as isn't
-/// here, since it's the whole repository's, and the title row has it
-/// (decision 105).
+/// title row held before the tabs took that row: the branch, and after its name
+/// how far it is from its upstream (decision 133), then at the right end the
+/// counts, which pull and push (decisions 19 and 124), Fetch and New Branch, a
+/// thin line, and the order of history. It's as tall as a panel's header and
+/// lines up with the refs panel's. Who the commits go out as isn't here, since
+/// it's the whole repository's, and the title row has it (decision 105).
 ///
-/// After the branch, it says what the worktree's agent is doing, in two lines
-/// (decisions 100 and 119), except while Roga says what it's doing or just did
-/// there, whose words come first. A push's or a pull's words are beside Fetch,
-/// with its house, so the agent's line stays for those (decision 127).
+/// Everything is on one line (decision 138). After the branch, a short line
+/// like the one before the order, and then what the worktree's agent is doing,
+/// as in `Claude Code: Run the test suite` (decisions 100 and 119), except
+/// while Roga says what it's doing or just did there, whose words take the
+/// agent's place. A push's or a pull's words are beside Fetch, with its house,
+/// so the agent's words stay for those (decision 127).
 ///
-/// The branch, a worktree stuck partway and the agent's line are as tall as the
-/// row, with a line after each (decision 132). The buttons at the right end are
-/// as big as a panel header's icon buttons (decision 126). When the row is short
-/// of room, the agent's words get narrower first, and its first line gives way
-/// to its name, which stays whole, then the line under the branch's name is cut
-/// short, and then the name. The counts, Fetch and New Branch stay.
+/// The branch, a worktree stuck partway and the agent's words take the icon
+/// buttons' gray under the pointer, in a rounded box as tall as those buttons
+/// (decision 138). When the row is short of room, the agent's words get
+/// narrower first, and then its name gives way to a shorter one, then the
+/// upstream after the branch's name is cut short, and then the name. The
+/// counts, Fetch and New Branch stay.
 struct BranchBar: View {
     let model: RepositoryModel
     let worktree: Worktree
@@ -39,34 +40,26 @@ struct BranchBar: View {
     /// marks, so that turning agents off hides it too.
     var marks = AgentMarksSetting()
 
-    /// The space between the branch's buttons and the line after them, and
-    /// after the line, so that it has about 14 points on each side between New
-    /// Branch's icon and the order's.
-    private static let lineGap = 6.0
-    /// How tall the line after the branch's buttons is, about as tall as their
-    /// icons.
-    private static let lineHeight = 18.0
-    /// How tall the branch, the agent's line and a worktree stuck partway are:
-    /// as tall as the row, so that the gray under the pointer fills it from top
-    /// to bottom (decision 132).
-    static let sectionHeight = PanelSplitLayout.headerHeight
-    /// How big both lines of the branch and of the agent's line are, as in a
-    /// sidebar row with two lines, so that the same words look the same in
-    /// both (decision 132).
+    /// The space on each side of the short lines in the row: after the
+    /// branch's buttons and before the order, and between the parts after the
+    /// branch, so that there are about 14 points between the words or icons
+    /// on either side of a line.
+    static let lineGap = 6.0
+    /// How tall the short lines in the row are, about as tall as the icons.
+    static let lineHeight = 18.0
+    /// How big the words in the row are, as in a sidebar row, so that the same
+    /// words look the same in both (decision 132).
     static let fontSize: CGFloat = 13
-    /// How tall each of the two lines is, which is how tall the text is.
-    static let textHeight: CGFloat = 16
-    /// The space between the two lines, less than the sidebar's 4, since the
-    /// row is shorter than a sidebar row with two lines.
-    static let textSpacing: CGFloat = 2
-    /// The space before the words of the first part, which lines them up with
+    /// Where the words of the first part start, which lines them up with
     /// history's graph and the panels' titles.
     static let leadingPadding: CGFloat = 13
-    /// The space between a part's words and the line before or after it.
-    static let sectionPadding: CGFloat = 12
+    /// The space between a part's words and the edges of the gray under the
+    /// pointer, as on an outlined button (decision 138).
+    static let partPadding: CGFloat = 8
     /// How big the counts, Fetch, New Branch and the order are: as big as the
     /// icon buttons in a panel's header, since they're buttons of the same
-    /// kind (decision 126).
+    /// kind (decision 126). The parts that open a popover or a menu are as
+    /// tall (decision 138).
     static let buttonSize = IconButtonStyle().size
 
     var body: some View {
@@ -77,7 +70,7 @@ struct BranchBar: View {
 
     /// The row, with Roga's words after the branch and the counts before Fetch
     /// (decision 124), where a push's or a pull's words go with its house
-    /// (decision 127). The agent's line gives way while Roga says something
+    /// (decision 127). The agent's words give way while Roga says something
     /// after the branch.
     private func row(words: BranchWords, counts: BranchCounts, rogaIsSpeaking: Bool) -> some View {
         let line = agentLine
@@ -92,10 +85,10 @@ struct BranchBar: View {
             } else {
                 HStack(spacing: 0) {
                     BranchControl(branch: model.branch, worktree: worktree, repositoryName: repositoryName, switchBranch: switchBranch, unlock: unlock)
+                        .padding(.leading, Self.leadingPadding - Self.partPadding)
                         .layoutPriority(1)
-                    BranchBarDivider()
                     // Roga's words stay whole, and the branch's name is cut
-                    // short for them.
+                    // short for them. They bring their own line before them.
                     words
                         .fixedSize()
                         .layoutPriority(2)
@@ -104,11 +97,10 @@ struct BranchBar: View {
             }
             if showsLine, let line {
                 HStack(spacing: 0) {
-                    BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: repositoryName)
                     BranchBarDivider()
+                    BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: repositoryName)
                 }
-                // Its words are the first to be cut short, and the space after
-                // them takes what's left.
+                // Its words are the first to be cut short.
                 .layoutPriority(-1)
                 .transition(.opacity)
             }
@@ -132,11 +124,7 @@ struct BranchBar: View {
                 // act on, once history has loaded and they show.
                 if model.phase.isReady {
                     if !worktree.isBare {
-                        Rectangle()
-                            .fill(Palette.separator)
-                            .frame(width: 1, height: Self.lineHeight)
-                            .padding(.horizontal, Self.lineGap)
-                            .accessibilityHidden(true)
+                        BranchBarDivider()
                     }
                     HistoryCommands(model: model, buttonSize: Self.buttonSize)
                 }
@@ -163,35 +151,34 @@ struct BranchBar: View {
     }
 }
 
-/// The line after a part of the branch's row that's as tall as the row, where
-/// the gray that fills the part ends (decision 132).
+/// The short line between the parts of the branch's row, as tall as the icons
+/// and with room on each side (decision 138): after the branch, before what
+/// follows it, and before the order.
 struct BranchBarDivider: View {
+    /// How much of the row it takes, with the room on each side.
+    static let width = 2 * BranchBar.lineGap + 1
+
     var body: some View {
         Rectangle()
             .fill(Palette.separator)
-            .frame(width: 1, height: BranchBar.sectionHeight)
+            .frame(width: 1, height: BranchBar.lineHeight)
+            .padding(.horizontal, BranchBar.lineGap)
             .accessibilityHidden(true)
     }
 }
 
-/// The gray behind a part of the branch's row that opens a popover about it,
-/// as the branch and the agent's line do. It fills the part from the row's top
-/// to its bottom and from line to line, with square corners (decision 132). A
-/// click there only shows more, so it takes a row's lighter gray under the
-/// pointer rather than a button's, and a selected row's while its popover is
-/// open, which says where the popover came from. It fades in and out, so that
-/// moving the pointer along the row doesn't flash it, except for someone who
-/// asked for less motion.
-struct PopoverSectionFill: View {
+/// The gray behind a part of the branch's row that opens a popover or a menu,
+/// as the branch, a worktree stuck partway and the agent's words do. It's the
+/// icon buttons' gray, in the same rounded box as tall as they are, so that
+/// everything that can be clicked in the row lights up the same way
+/// (decision 138). It stays the pressed gray while its popover is open, which
+/// says where the popover came from, as a button that opened one does.
+struct PartFill: View {
     let isHovering: Bool
-    let isOpen: Bool
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
-
-    static let fade = Animation.easeOut(duration: 0.12)
+    var isOpen = false
 
     var body: some View {
-        Rectangle()
-            .fill(isOpen ? Palette.selection : isHovering ? Palette.hover : .clear)
-            .animation(reducesMotion ? nil : Self.fade, value: [isHovering, isOpen])
+        RoundedRectangle(cornerRadius: IconButtonStyle.cornerRadius(size: BranchBar.buttonSize), style: .continuous)
+            .fill(isOpen ? Palette.buttonPressed : isHovering ? Palette.buttonHover : .clear)
     }
 }
