@@ -141,6 +141,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [131](0131-ignore-a-file-or-folder-from-its-row-and-stop-tracking-what-it-holds.md) | Ignore a file or folder from its row, and stop tracking what it holds | Accepted |
 | [132](0132-make-the-branch-rows-parts-as-tall-as-the-row-with-a-line-after-each.md) | Make the branch row's parts as tall as the row, with a line after each | Accepted |
 | [133](0133-say-the-branchs-upstream-under-its-name-and-leave-main-to-the-popover.md) | Say the branch's upstream under its name, and leave main to the popover | Its line made to say how far the branch is from every other remote that has it, after the upstream, by [136](0136-say-how-far-the-branch-is-from-every-remote-that-has-it.md) |
-| [134](0134-color-a-branch-by-the-remote-its-upstream-is-on.md) | Color a branch by the remote its upstream is on | Accepted |
+| [134](0134-color-a-branch-by-the-remote-its-upstream-is-on.md) | Color a branch by the remote its upstream is on | The refs panel's checked-out name set in its row's weight by [137](0137-the-checked-out-branchs-name-keeps-its-rows-weight.md) |
 | [135](0135-one-row-for-each-branch-with-a-cloud-for-each-remote-that-has-it.md) | One row for each branch, with a cloud for each remote that has it | Accepted |
 | [136](0136-say-how-far-the-branch-is-from-every-remote-that-has-it.md) | Say how far the branch is from every remote that has it | Accepted |
+| [137](0137-the-checked-out-branchs-name-keeps-its-rows-weight.md) | The checked-out branch's name keeps its row's weight in the refs panel | Accepted |

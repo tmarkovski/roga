@@ -1052,9 +1052,11 @@ private struct RefRow<Trailing: View, Commands: View>: View {
                 HStack(spacing: 6) {
                     if let titleFill {
                         // Filled as its badge is, it's cut short rather than
-                        // faded, since a fade would show in the fill.
+                        // faded, since a fade would show in the fill. It keeps
+                        // the other names' weight, since the fill sets it apart
+                        // and a heavier name looked bigger (decision 137).
                         Text(title)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 13))
                             .foregroundStyle(Palette.onCurrent)
                             .lineLimit(1)
                             .truncationMode(.tail)
