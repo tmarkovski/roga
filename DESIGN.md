@@ -329,7 +329,6 @@ Sizes are explicit points on the Mac scale, not text styles. The iPhone guidance
 - **Secondary** (regular, 12): Secondary text, labels on outlined buttons and hunk buttons, and menu details.
 - **Button** (medium, 12): The Commit and Generate buttons, contextual actions and small Settings buttons.
 - **Note** (regular, 12.5, with 3 points of extra line spacing): Descriptions in dialogs. Help under a setting or a Settings heading is 13, as large as the setting's name, with 4 points of extra line spacing, so its lines are 19.5 points apart, and gray sets it apart rather than size. Every setting on a row has help.
-- **Caption** (regular, 11): The second line under the branch in the branch bar, and the agent's line of words.
 - **Badge** (medium, 11): Text on history badges. The current branch's badge is bold, and marks are regular.
 - **Mono ID** (SF Mono regular, 11.5): Short commit IDs in history, in the tertiary label color, and hashes on dialog cards.
 - **Code** (the code font, 12 by default): Diff lines and command blocks. Line numbers are one point smaller, in monospaced digits.
@@ -362,7 +361,8 @@ Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and th
 - **Knob** (black at 25%, 1-point blur, 1 point down; the slider's knob is black at 30% with a 1.5-point blur): Switch and slider knobs.
 - **Selected tab** (black at 12% in light and 40% in dark, 2-point blur, no offset): The worktree tab that's showing.
 - **Floating pill** (black at 12%, 5-point blur, 2 points down): The pill that points to a branch scrolled out of view in the refs panel.
-- **System float**: Popovers are standard `NSPopover`s, and the dropdown list is a borderless panel with the system's window shadow. Roga doesn't draw its own shadow for these.
+- **Card popover** (black at 30%, 12-point blur, 6 points down, with black at 12%, 1-point blur, 1 point down along the edge; 70% and 40% in dark): The branch row's popovers, New Branch, New Worktree, Add Repositories, the identity popover with its keys and New Key, a program's copies, and the agent popover that Generate, Resolve and Fix open, which Roga draws as cards in borderless windows of their own, with a 1-point line of 8% black (10% white in dark) around them (decision 139).
+- **System float**: The other popovers are standard `NSPopover`s, and the dropdown list is a borderless panel with the system's window shadow. Roga doesn't draw its own shadow for these.
 
 ### Named Rules
 
@@ -404,7 +404,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 
 ### Cards / Containers
 
-- **Corner Style:** 12 points for cards, notices and the dropdown list, and 10 for picker cards in popovers.
+- **Corner Style:** 12 points for cards, notices, the dropdown list and card popovers, and 10 for picker cards in popovers.
 - **Background:** Dialog Card gray inside dialogs, in setup, and for Settings' notices. The cards in Settings that list what Roga found, the git it runs, the agents and their hooks, are the page's own color with a one-point line around them and between their rows (decision 129). Picker cards in popovers take a light hover fill (black at 5%, or white at 7% in dark mode).
 - **Shadow Strategy:** none, as the Hairline Rule says.
 - **Border:** none on dialog cards and Settings' notices. Settings' lists of programs and agents have a one-point line, 12 points under their heading's words. Picker cards have a one-point line, which becomes two points of ink when the card is picked.
@@ -421,7 +421,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 
 - **Sidebar:** the system's sidebar, a shade darker than the panels, with Add Repositories and Settings at its top and repositories grouped by organization below. Rows are 32 points, or 52 with a second line that shows only while there's something to say (decision 48). A row under the pointer takes the row hover fill, and a selected row the selection fill, both with an 8-point radius. The agent's mark sits in a 24-point column at the right of the row, and the row's commands replace it on hover.
 - **Worktree tabs:** 32 points tall in the title row, with regular 13-point labels. The selected tab is white (a 23% gray in dark mode) with a one-point gray edge and the selected-tab shadow, so it stands out from the title row's gray. When the pointer is on a branch in the refs panel that a worktree has checked out, that worktree's tab lights up in the branch's color, with a 14% fill and a 1.5-point ring that pulses once, and the pointer on a tab lights up its branch's row in return (decision 119).
-- **Branch bar:** 44 points on white, with sections as tall as the bar showing the branch name over a gray second line, both at 13 points as in the sidebar, with 2 points between them, and a one-point separator after each section. A section fills with the row hover gray under the pointer, from top to bottom with square corners, fading in over 0.12 seconds. It's the one hover fill in the window's bars without rounded corners (decision 132).
+- **Branch bar:** 44 points on white, on one line at 13 points as in the sidebar: the branch's name, then how far it is from its upstream in gray and lowercase, then an 18-point separator and the agent's name and a colon before its words in gray. A section that opens a popover or a menu gets the icon button's hover fill under the pointer, in a 32-point box with an 8-point radius and 8 points of padding, and the pressed fill while its popover is open (decision 138).
 - **Menus:** commands are 28 points tall at 13 points, with a highlight inset 6 points and rounded 9. Branch names in menus are bold rather than marked with an icon (decision 77).
 
 ### Commit Graph
@@ -434,7 +434,7 @@ The mark is a 14-point figure at the right of a sidebar row. While an agent work
 
 ### Hunk Bands and the Conflict Bar
 
-A hunk's band is two rows tall and heads the lines under it from the view's left edge (decision 79). Its header is the bold code font in the secondary label color, over a one-point separator across the full width. Hunk buttons are words at 12 points, 22 points tall with a 6-point radius, and show only while the pointer is in the hunk. A conflict's band has the same shape, with a warning icon and red label until it's resolved and a check in green after, and its buttons are always visible. Keep Ours and Keep Theirs use the theme's ours and theirs colors.
+A hunk's band is two rows tall and heads the lines under it from the view's left edge (decision 79). Its header is the bold code font in the secondary label color, over a one-point separator across the full width. Hunk buttons are words at 12 points, 22 points tall with a 6-point radius, and show only while the pointer is in the hunk. A conflict's band is the same two rows, but it's filled with a light gray (`#F4F4F2`, `#2A2A29` in the dark) with a line above and below, as the canvas draws it (decision 140). Its label is the system font at 12.5 points: a warning icon and a red, semibold label until it's resolved, and a check in green with gray words after. Its buttons are always visible, 22 points tall with a 6-point radius and a 1-point border, with 12-point medium words. Keep Ours and Keep Theirs use the theme's ours and theirs colors for their words and borders, the others have the text's color and a gray border, and Undo is orange words alone. The row above each side names it from the view's left edge, in the 12-point system font, with the side's name semibold in its color and the commit in gray, on the same tint as the side's lines. A side's lines stand at the top of their rows, so that the air a row has goes under them and the last one has room under it.
 
 ### Dialogs and the Command Block
 

@@ -73,7 +73,10 @@ struct Sidebar: View {
                         isAddingRepositories = true
                     }
                 }
-                .popover(isPresented: $isAddingRepositories, arrowEdge: .trailing) {
+                // A card beside the row, so that the list stays in sight, which
+                // takes the keys as it opens, for its filter and the clone
+                // form's fields (decision 139).
+                .cardPopover(isPresented: $isAddingRepositories, placement: .trailing, takesKeys: true) {
                     AddRepositories(list: list, state: $adding, selection: $selection, lookInAnotherFolder: lookInAnotherFolder, chooseCloneFolder: chooseCloneFolder)
                 }
                 // Looks for clones as the window opens, so that the popover
@@ -167,9 +170,9 @@ struct Sidebar: View {
     }
 
     /// Asks for a folder with the open panel, and passes it to `then`. The
-    /// popover closes while the open panel is up, because a popover can close
-    /// by itself when another window takes over, and opens again after, unless
-    /// the panel was cancelled before the popover was ever open.
+    /// card closes while the open panel is up, so that it isn't left over the
+    /// window with the keys gone elsewhere, and opens again after, unless the
+    /// panel was cancelled before the card was ever open.
     private func askForFolder(choose: @escaping () -> String?, then: @escaping (String) -> Void) {
         let wasOpen = isAddingRepositories
         isAddingRepositories = false

@@ -6,7 +6,8 @@ import SwiftUI
 /// (decisions 41 and 98). It says Generate with the agent's name while the box
 /// is empty, or Generate alone when the row is short of room, and Rewrite once
 /// the box has words for the agent to start from, with a chevron beside it that
-/// opens the popover for choosing the agent, its model and its effort.
+/// opens the agent popover, as a card over the button, for choosing the agent,
+/// its model and its effort.
 ///
 /// It's a gray tile cut in two by a thin line, with the orange line around it
 /// that marks an agent's command (decision 68).
@@ -81,9 +82,6 @@ struct GenerateButton<Choices: View>: View {
             .disabled(!isEnabled)
             .help("Choose an Agent")
             .accessibilityLabel("Choose an Agent")
-            .popover(isPresented: $isChoosing, arrowEdge: .top) {
-                choices()
-            }
         }
         .buttonStyle(GenerateButtonPartStyle())
         .font(.system(size: 12, weight: .medium))
@@ -96,6 +94,13 @@ struct GenerateButton<Choices: View>: View {
         }
         .onHover { isHovering = $0 }
         .fixedSize()
+        // A card, as the branch row's popovers are (decision 139), over the
+        // whole button and lined up with it, since the message box is near
+        // the window's bottom. A press on either half while it's open is the
+        // button's: the chevron closes it, and Generate runs what was picked.
+        .cardPopover(isPresented: $isChoosing, placement: .above) {
+            choices()
+        }
     }
 
     /// The font size that draws one of Roga's icons `width` points wide, since

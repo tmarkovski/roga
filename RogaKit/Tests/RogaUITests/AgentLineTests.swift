@@ -8,9 +8,9 @@ import Testing
 @testable import RogaUI
 
 /// What the branch row says about the agents in the worktree on screen
-/// (decision 100), in two lines (decision 120): who and what state over what
-/// they're doing, the mark or the light in the words, and the popover's
-/// sections in their order.
+/// (decision 100), on one line (decision 138): who, then what they're doing,
+/// the mark or the light in the words, and the popover's sections in their
+/// order.
 struct AgentLineTests {
     let start = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -27,15 +27,15 @@ struct AgentLineTests {
         #expect(AgentLine([agent("a", .idle)]) == nil)
     }
 
-    @Test func anAgentAtWorkSaysWhatItsDoingAndForHowLong() throws {
+    @Test func anAgentAtWorkSaysWhatItsDoing() throws {
         let line = try #require(AgentLine([agent("a", .working, "Run the test suite"), agent("b", .idle)]))
-        #expect(line.lines(now: minutes(6)) == ("Claude Code is working", "Claude Code", "6 min", "Run the test suite"))
-        #expect(line.lines(now: start).time == nil)
+        #expect(line.row() == ("Claude Code:", "Claude Code:", "Run the test suite"))
         // The words shimmer rather than following a second ring under the
         // tab's.
         #expect(line.mark == nil)
         #expect(line.shimmers)
         #expect(!line.isWaiting)
+        // How long is in the tooltip rather than on the line.
         #expect(line.help(now: minutes(6)) == "Claude Code is working: Run the test suite, for 6 minutes")
         // The idle session has nothing to show in the popover either.
         #expect(line.agents.map(\.id.id) == ["a"])
@@ -43,12 +43,13 @@ struct AgentLineTests {
 
     @Test func anAgentThatHasntSaidAnythingIsNamed() throws {
         let line = try #require(AgentLine([agent("a", .working)]))
-        #expect(line.lines(now: start) == ("Claude Code is working", "Claude Code", nil, nil))
+        #expect(line.row() == ("Claude Code is working", "Claude Code", nil))
     }
 
     @Test func anAgentThatWaitsIsInAmber() throws {
         let line = try #require(AgentLine([agent("a", .waiting(.permission), host: .codex, "git push")]))
-        #expect(line.lines(now: minutes(2)) == ("Codex needs approval", "Codex", "2 min", "git push"))
+        // The name alone wouldn't say that the words are something to allow.
+        #expect(line.row() == ("Codex needs approval:", "Codex:", "git push"))
         #expect(line.isWaiting)
         #expect(!line.shimmers)
         #expect(line.mark == .agent(.waiting(.permission)))
@@ -58,9 +59,9 @@ struct AgentLineTests {
     /// doing.
     @Test func severalSessionsAtWorkAreNamedOrCounted() throws {
         let line = try #require(AgentLine([agent("a", .working, at: 60, "Edit a.swift"), agent("b", .working, host: .codex, "Read b.swift")]))
-        #expect(line.lines(now: minutes(6)) == ("Claude Code and Codex are working", "2 agents", "6 min", "Read b.swift"))
+        #expect(line.row() == ("Claude Code and Codex are working:", "2 agents:", "Read b.swift"))
         let three = try #require(AgentLine([agent("a", .working), agent("b", .working), agent("c", .working, host: .codex)]))
-        #expect(three.lines(now: start).state == "3 agents are working")
+        #expect(three.row() == ("3 agents are working", "3 agents", nil))
     }
 
     /// With another session doing something else, a bare "git push" wouldn't
@@ -71,9 +72,8 @@ struct AgentLineTests {
             agent("b", .waiting(.permission), host: .codex, at: 120, "git push"),
             agent("c", .finished(failed: false), "Added the tooltip"),
         ]))
-        // The second line says what the most urgent of the others is doing,
-        // and in a narrow column the first counts them.
-        #expect(line.lines(now: minutes(3)) == ("Codex needs approval", "Codex +2", "1 min", "git push · Claude Code is working"))
+        // The words say what the most urgent of the others is doing.
+        #expect(line.row() == ("Codex needs approval:", "Codex:", "git push · Claude Code is working"))
         #expect(line.isWaiting)
         // The line speaks for the one that waits, so its words don't shimmer
         // while Claude Code works.
@@ -82,9 +82,17 @@ struct AgentLineTests {
         #expect(line.agents.map(\.id.id) == ["b", "a", "c"])
     }
 
+    /// An agent that hasn't said anything is named with its state, and
+    /// what another session is doing follows after a dot rather than a colon,
+    /// which would make it the first one's words.
+    @Test func anAgentThatSaidNothingIsNamedBesideOthers() throws {
+        let line = try #require(AgentLine([agent("a", .waiting(.question), host: .codex), agent("b", .working, "Run the test suite")]))
+        #expect(line.row() == ("Codex is waiting for you", "Codex", "· Claude Code is working"))
+    }
+
     @Test func aFinishedAgentShowsItsReplyAfterACheck() throws {
         let line = try #require(AgentLine([agent("a", .finished(failed: false), "Added the line to the tooltip")]))
-        #expect(line.lines(now: minutes(30)) == ("Claude Code finished", "Claude Code", nil, "Added the line to the tooltip"))
+        #expect(line.row() == ("Claude Code:", "Claude Code:", "Added the line to the tooltip"))
         #expect(line.mark == .finished)
         #expect(!line.shimmers)
     }
@@ -93,7 +101,8 @@ struct AgentLineTests {
         let line = try #require(AgentLine([agent("a", .finished(failed: true))]))
         #expect(line.hasFailed)
         #expect(line.mark == .failed)
-        #expect(line.lines(now: minutes(5)) == ("Claude Code stopped with an error", "Claude Code", nil, "The agent's turn failed."))
+        // The red cross and the name say it, so nothing follows them.
+        #expect(line.row() == ("Claude Code stopped with an error", "Claude Code", nil))
         #expect(line.help(now: minutes(5)) == "Claude Code stopped with an error")
         // One that failed among others that finished is counted with them.
         let both = try #require(AgentLine([agent("a", .finished(failed: true)), agent("b", .finished(failed: false), host: .codex, "Done")]))
@@ -159,8 +168,8 @@ struct AgentLineTests {
         #expect(threeOrMore - twoLines >= twoLines - oneLine - 1)
     }
 
-    /// The line is as wide as its words up to a limit, so that a long one
-    /// fades out rather than running on to the buttons at the row's right end.
+    /// The line is as wide as its words up to a limit, so that long ones fade
+    /// out rather than running on to the buttons at the row's right end.
     @MainActor @Test func aLongLineStopsShortOfTheButtons() async throws {
         let repository = try await Fixture.repository("basic")
         let session = try await RepositorySession.open(containing: repository, git: try await TestGit.make())
@@ -169,15 +178,17 @@ struct AgentLineTests {
         func width(_ activity: String, offered: CGFloat = 900) throws -> CGFloat {
             let line = try #require(AgentLine([agent("a", .working, activity)]))
             let view = BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: "basic")
-            return NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: offered, height: BranchBar.sectionHeight)).width
+            return NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: offered, height: BranchBar.buttonSize)).width
         }
-        let widest = BranchAgentLine.widestWords + 2 * BranchBar.sectionPadding
+        let name = NSHostingController(rootView: Text("Claude Code:").font(.system(size: BranchBar.fontSize)))
+            .sizeThatFits(in: CGSize(width: 900, height: BranchBar.buttonSize)).width
+        let widest = name + BranchAgentLine.wordsGap + BranchAgentLine.widestWords + 2 * BranchBar.partPadding
         let short = try width("Run the tests")
         let long = try width("Reading BranchAgentLine.swift to see how the second line is cut short")
         #expect(short < widest)
-        #expect(long == widest)
+        #expect(abs(long - widest) < 0.5)
         // However much longer it gets, and as narrow as the row makes it.
-        #expect(try width(String(repeating: "word ", count: 24)) == widest)
+        #expect(try width(String(repeating: "word ", count: 24)) == long)
         #expect(try width(String(repeating: "word ", count: 24), offered: 200) <= 200)
     }
 }

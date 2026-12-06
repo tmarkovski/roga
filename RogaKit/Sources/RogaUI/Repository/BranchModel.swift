@@ -1669,13 +1669,14 @@ final class BranchModel {
         return parts.joined(separator: " · ")
     }
 
-    /// The line under the branch's name in the branch row (decision 133): how
-    /// far the branch is from its upstream, ahead first, and then which
-    /// remote the branch tracks, as in `1 ahead, 2 behind origin`. When the
-    /// branch has another name on the remote, as after Rename Branch…, the
+    /// What follows the branch's name in the branch row (decision 133): how
+    /// far the branch is from its upstream, ahead first, and then which remote
+    /// the branch tracks, as in `1 ahead, 2 behind origin`. It's in lowercase,
+    /// since it goes on from the name on the same line (decision 138). When
+    /// the branch has another name on the remote, as after Rename Branch…, the
     /// line names the whole upstream, as in `2 ahead of origin/agent/fix`. A
     /// line that doesn't fit is cut at its end, so the counts always show. A
-    /// branch without an upstream says why instead, as in `Not pushed yet`.
+    /// branch without an upstream says why instead, as in `not pushed yet`.
     ///
     /// The other remotes that have a branch of its name follow, with how far
     /// it is from each, and remotes it stands the same with share their
@@ -1692,7 +1693,7 @@ final class BranchModel {
         }.joined()
     }
 
-    /// One piece of the line under the branch's name: words, or a remote's
+    /// One piece of what follows the branch's name: words, or a remote's
     /// branch, which the branch row puts its remote's cloud before
     /// (decision 134).
     enum LinePiece: Hashable {
@@ -1703,9 +1704,9 @@ final class BranchModel {
         case remote(name: String, slot: Int?, isTracked: Bool)
     }
 
-    /// The line under the branch's name, in pieces, the upstream first and
-    /// then the other remotes' branches of its name in the order remotes take
-    /// their colors in.
+    /// What follows the branch's name, in pieces, the upstream first and then
+    /// the other remotes' branches of its name in the order remotes take their
+    /// colors in.
     func upstreamLinePieces() -> [LinePiece] {
         guard let status else { return [] }
         // The remotes' branches, by how far the branch is from them, in the
@@ -1727,11 +1728,11 @@ final class BranchModel {
             }
             add(ahead: status.ahead, behind: status.behind, .remote(name: name, slot: upstreamSlot, isTracked: true))
         } else if status.upstreamIsGone {
-            pieces.append(.words("Upstream branch missing"))
+            pieces.append(.words("upstream branch missing"))
         } else if !status.copies.isEmpty {
-            pieces.append(.words("No upstream"))
+            pieces.append(.words("no upstream"))
         } else {
-            pieces.append(.words(status.pushRemote == nil ? "No remote" : "Not pushed yet"))
+            pieces.append(.words(status.pushRemote == nil ? "no remote" : "not pushed yet"))
         }
         let copies = status.copies.sorted {
             (remoteOrder.slot(of: $0.remote) ?? .max, $0.remote) < (remoteOrder.slot(of: $1.remote) ?? .max, $1.remote)
@@ -1755,7 +1756,7 @@ final class BranchModel {
     /// since commas part the remotes.
     private static func lead(ahead: Int, behind: Int, isFirst: Bool) -> String {
         switch (ahead, behind) {
-        case (0, 0): isFirst ? "Up to date with " : "up to date with "
+        case (0, 0): "up to date with "
         case (let ahead, 0): "\(ahead.formatted()) ahead of "
         case (0, let behind): "\(behind.formatted()) behind "
         case (let ahead, let behind): "\(ahead.formatted()) ahead\(isFirst ? "," : " and") \(behind.formatted()) behind "

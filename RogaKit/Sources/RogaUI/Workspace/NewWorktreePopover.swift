@@ -65,15 +65,17 @@ struct NewWorktreePopover: View {
     }
 }
 
-/// Hangs the popover for a new worktree from a sidebar row, at the row's right
-/// edge, so that it opens into the window as Add Repositories' does.
+/// Hangs the card for a new worktree from a sidebar row, at the row's right
+/// edge, so that it opens into the window as Add Repositories' does
+/// (decision 139). A press on the row closes it, since the row's menu opened
+/// it.
 struct NewWorktreePopoverModifier: ViewModifier {
     @Binding var isPresented: Bool
     let start: String?
     let create: (String) async -> String?
 
     func body(content: Content) -> some View {
-        content.popover(isPresented: $isPresented, arrowEdge: .trailing) {
+        content.cardPopover(isPresented: $isPresented, placement: .trailing, takesKeys: true, opensOnPress: false) {
             NewWorktreePopover(start: start, create: create) { isPresented = false }
         }
     }

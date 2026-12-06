@@ -80,7 +80,7 @@ struct ConflictNaming {
     }
 
     private func named(_ name: String, detail: String) -> ConflictSides.Side {
-        ConflictSides.Side(name: name, detail: detail, keepTitle: "Keep version from \(name)", keptTitle: "Kept version from \(name)")
+        ConflictSides.Side(name: name, detail: detail, keepTitle: "Keep \(name)'s", keptTitle: "Kept \(name)'s")
     }
 
     /// A commit's short hash and subject, or only the hash when its subject isn't known.

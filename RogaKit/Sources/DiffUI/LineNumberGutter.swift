@@ -92,7 +92,8 @@ final class LineNumberGutter: NSView {
         var stripedBars: [CGRect] = []
         // The bars beside a conflict's sides, by their color (decision 60).
         var coloredBars: [NSColor: [CGRect]] = [:]
-        // The lines at the bottom of hunks' bands, which run on from the text's.
+        // The lines at the bottom of hunks' bands, and above and below conflicts'
+        // bands, which run on from the text's.
         var bandLines: [CGRect] = []
 
         // This view is flipped, and glyphs would come out upside down. Their
@@ -124,12 +125,19 @@ final class LineNumberGutter: NSView {
             if line.kind == .hunkHeader, let band = document.hunkBand(atRow: index), index == band.row + HunkBand.rowCount - 1 {
                 bandLines.append(CGRect(x: 0, y: row.maxY - 1, width: row.width, height: 1))
             }
-            let baseline = -(row.minY + metrics.baseline)
+            // A conflict's side's numbers stand as high as its lines do.
+            let raise = document.conflicts?.rows[index]?.raisesText == true ? metrics.air : 0
+            let baseline = -(row.minY + metrics.baseline - raise)
             add(line.oldNumber, right: oldRight, baseline: baseline)
             add(line.newNumber, right: newRight, baseline: baseline)
             let bar = CGRect(x: 0, y: row.minY, width: Self.barWidth, height: row.height)
             if let conflicts = document.conflicts {
-                if let color = conflicts.rows[index]?.bar { coloredBars[color, default: []].append(bar) }
+                let kind = conflicts.rows[index]
+                if let color = kind?.bar { coloredBars[color, default: []].append(bar) }
+                if case .band = kind { bandLines.append(CGRect(x: 0, y: row.minY, width: row.width, height: 1)) }
+                if kind?.endsBand(before: conflicts.row(after: index)) == true {
+                    bandLines.append(CGRect(x: 0, y: row.maxY - 1, width: row.width, height: 1))
+                }
                 return
             }
             switch line.kind {

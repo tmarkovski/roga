@@ -208,7 +208,8 @@ struct ProgramSelect: View {
             isOpen.toggle()
         }
         .buttonStyle(ProgramSelectStyle(isOpen: isOpen, hasChevrons: true, isOnCard: isOnCard))
-        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+        // A card, as the branch row's popovers are (decision 139).
+        .cardPopover(isPresented: $isOpen) {
             ProgramPopover(picker: picker) { isOpen = false }
         }
         .onAppear {

@@ -147,7 +147,14 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
         waitingReport?.invalidate()
         waitingReport = nil
         isSettingSelection = true
+        // AppKit drops the selection as it reloads. The model's selection, which
+        // comes next, would then look new to the list and be scrolled to, such
+        // as when the pointer over Push tints the commits it would send while
+        // the selected commit is further down.
+        let selected = selectedRows
         tableView.reloadData()
+        let kept = selected.filteredIndexSet { $0 < tableView.numberOfRows }
+        if kept != selectedRows { tableView.selectRowIndexes(kept, byExtendingSelection: false) }
         isSettingSelection = false
         requestedRows = nil
         loadVisibleText()

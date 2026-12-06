@@ -72,6 +72,13 @@ struct MessageEditorTests {
         }
     }
 
+    /// Writing Tools is off, so that macOS 27 doesn't put its Write with Siri
+    /// bubble at the cursor.
+    @Test func leavesOutWritingTools() throws {
+        let editor = try Editor()
+        #expect(editor.textView.writingToolsBehavior == .none)
+    }
+
     @Test func undoingAnAgentsMessageGivesBackYourWords() throws {
         let editor = try Editor()
         editor.type("my words")

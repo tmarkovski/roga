@@ -26,10 +26,10 @@ struct ConflictNamingTests {
 
     @Test func aMergeNamesTheBranchAndWhatsMergedIn() {
         let sides = naming.sides(oursLabel: "HEAD", theirsLabel: "origin/main")
-        #expect(sides.ours == .init(name: "main", detail: "a17f9d3 · Add a retry button", keepTitle: "Keep version from main", keptTitle: "Kept version from main"))
+        #expect(sides.ours == .init(name: "main", detail: "a17f9d3 · Add a retry button", keepTitle: "Keep main's", keptTitle: "Kept main's"))
         #expect(sides.theirs.name == "origin/main")
         #expect(sides.theirs.detail == "86b3386 · Show the error")
-        #expect(sides.theirs.keepTitle == "Keep version from origin/main")
+        #expect(sides.theirs.keepTitle == "Keep origin/main's")
     }
 
     @Test func aPullThatMergesNamesTheUpstreamForItsHash() {
@@ -49,7 +49,7 @@ struct ConflictNamingTests {
         #expect(sides.ours.detail == "86b3386 · Show the error")
         #expect(sides.theirs.name == "a17f9d3")
         #expect(sides.theirs.detail == "Commit being rebased · Add a retry button")
-        #expect(sides.theirs.keepTitle == "Keep version from a17f9d3")
+        #expect(sides.theirs.keepTitle == "Keep a17f9d3's")
     }
 
     @Test func aRebaseFurtherAlongSaysSo() {

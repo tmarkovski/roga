@@ -90,7 +90,7 @@ struct GenerateButtonTests {
     // MARK: The popover
 
     @Test func describesEachAgentsModelAndEffort() {
-        #expect(AgentPopover.detail(.claude, model: "haiku", effort: "low", codexDefaultModel: nil) == "haiku · low effort")
+        #expect(AgentPopover.detail(.claude, model: "haiku", effort: "low", codexDefaultModel: nil) == "Haiku · low effort")
         #expect(AgentPopover.detail(.claude, model: "", effort: "", codexDefaultModel: "gpt-6-astra") == "default model · default effort")
         #expect(AgentPopover.detail(.codex, model: "", effort: "", codexDefaultModel: "gpt-6-astra") == "gpt-6-astra · default effort")
         #expect(AgentPopover.detail(.codex, model: "", effort: "high", codexDefaultModel: nil) == "default model · high effort")
@@ -125,7 +125,7 @@ struct GenerateButtonTests {
         #expect(AgentPopover.modelTitle("", kind: .codex, codexDefaultModel: "gpt-6-astra") == "Default · gpt-6-astra")
         #expect(AgentPopover.modelTitle("", kind: .codex, codexDefaultModel: nil) == "Default")
         #expect(AgentPopover.modelTitle("", kind: .claude, codexDefaultModel: "gpt-6-astra") == "Default")
-        #expect(AgentPopover.modelTitle("sonnet", kind: .claude, codexDefaultModel: nil) == "sonnet")
+        #expect(AgentPopover.modelTitle("sonnet", kind: .claude, codexDefaultModel: nil) == "Sonnet")
     }
 
     @Test func showsTheCommandOfThePickedAgent() throws {
@@ -174,12 +174,12 @@ struct GenerateButtonTests {
             return
         }
         #expect(model.plain == "Model")
-        #expect(modelValue == "haiku")
+        #expect(modelValue == "Haiku")
         #expect(effort.plain == "Effort")
         #expect(effortValue == "Low")
         #expect(settings.plain == "Claude Code settings…")
         let modelOptions = Self.options(models)
-        #expect(modelOptions.map(\.title) == ["Default", "haiku", "sonnet", "opus"])
+        #expect(modelOptions.map(\.title) == ["Default", "Haiku", "Sonnet", "Opus"])
         #expect(modelOptions.map(\.isChecked) == [false, true, false, false])
         modelOptions[2].action()
         #expect(picked.model == "sonnet")
@@ -278,13 +278,13 @@ struct GenerateButtonTests {
             ))
         }
         #expect(Set(commands).count > 1, "The commands are all \(commands) tall, so this shows nothing")
-        // Resolve's and Fix's popovers keep their height too, with their own commands.
+        // Resolve's and Fix's cards keep their height too, with their own commands.
         for job in [AgentJob.generate(hasDraft: false), .resolve, .fix] {
             var popovers: [CGFloat] = []
             for kind in AgentKind.allCases {
                 provider.setDefaultAgent(.known(kind))
                 popovers.append(height(
-                    AgentPopover(agents: provider, job: job, worktree: "/Users/someone/git/acme/api", openAgentSettings: { _ in }, close: {})
+                    AgentPopover(agents: provider, job: job, worktree: "/Users/someone/git/acme/api", openAgentSettings: { _ in })
                 ))
             }
             #expect(Set(popovers).count == 1, "\(job)'s popover is \(popovers) tall")
@@ -375,14 +375,14 @@ struct GenerateButtonTests {
         // Codex on its own default, which its config.toml names.
         provider.setStateForTests(codexDefaultModel: .some("gpt-6-astra"))
         #expect(RepositoryCommands.generateWithItems(provider) == [
-            .init(id: .known(.claude), title: "Claude Code · haiku", isCurrent: true),
+            .init(id: .known(.claude), title: "Claude Code · Haiku", isCurrent: true),
             .init(id: .known(.codex), title: "Codex · gpt-6-astra", isCurrent: false),
         ])
         defaults.set("o5-mini", forKey: AgentPreferences.modelKey(.codex))
         provider.reloadSettings()
         provider.setDefaultAgent(.known(.codex))
         #expect(RepositoryCommands.generateWithItems(provider) == [
-            .init(id: .known(.claude), title: "Claude Code · haiku", isCurrent: false),
+            .init(id: .known(.claude), title: "Claude Code · Haiku", isCurrent: false),
             .init(id: .known(.codex), title: "Codex · o5-mini", isCurrent: true),
         ])
     }
@@ -391,7 +391,7 @@ struct GenerateButtonTests {
         defer { clean() }
         let provider = provider()
         #expect(provider.codexDefaultModel == nil)
-        #expect(RepositoryCommands.generateWithItems(provider).map(\.title) == ["Claude Code · haiku", "Codex"])
+        #expect(RepositoryCommands.generateWithItems(provider).map(\.title) == ["Claude Code · Haiku", "Codex"])
         // Claude Code's own default isn't one Roga can read.
         defaults.set("", forKey: AgentPreferences.modelKey(.claude))
         provider.reloadSettings()
@@ -402,7 +402,7 @@ struct GenerateButtonTests {
     @Test func generateWithLeavesOutAgentsThatCantRun() {
         defer { clean() }
         let provider = provider([.claude: found(.claude), .codex: .notFound])
-        #expect(RepositoryCommands.generateWithItems(provider).map(\.title) == ["Claude Code · haiku"])
+        #expect(RepositoryCommands.generateWithItems(provider).map(\.title) == ["Claude Code · Haiku"])
         // With agents off, it offers none.
         provider.setUsesAgents(false)
         #expect(RepositoryCommands.generateWithItems(provider).isEmpty)
@@ -413,7 +413,7 @@ struct GenerateButtonTests {
         let provider = provider([.claude: found(.claude), .codex: .notFound])
         let ollama = provider.addCustomAgent(name: "Ollama", command: "ollama run qwen2.5-coder:7b")
         #expect(RepositoryCommands.generateWithItems(provider) == [
-            .init(id: .known(.claude), title: "Claude Code · haiku", isCurrent: true),
+            .init(id: .known(.claude), title: "Claude Code · Haiku", isCurrent: true),
             .init(id: .custom(ollama.id), title: "Ollama", isCurrent: false),
         ])
         provider.setDefaultAgent(.custom(ollama.id))

@@ -174,6 +174,30 @@ struct CommitTableControllerTests {
         #expect(rows.location <= 50 && 50 < rows.location + rows.length)
     }
 
+    @Test func keepsTheSelectionWhenItReloads() {
+        // AppKit drops it, and the list puts it back without reporting it.
+        let list = List(count: 10)
+        list.controller.select(rows: IndexSet([3, 4]))
+        list.controller.reloadData()
+        #expect(list.controller.selectedRows == IndexSet([3, 4]))
+        waitForReport(list.controller)
+        #expect(list.reported.isEmpty)
+    }
+
+    @Test func keepsWhereItsScrolledWhenItReloadsWithTheSelectionOutOfView() {
+        // The pointer over Push tints the commits it would send, at the top,
+        // which reloads history while the selected commit is further down. The
+        // window then gives the list the model's selection, which is the same.
+        let list = List(count: 100)
+        _ = giveHeight(to: list)
+        list.controller.select(row: 50)
+        list.table.scrollRowToVisible(0)
+        list.controller.reloadData()
+        list.controller.select(row: 50)
+        #expect(list.controller.rowsInView.lowerBound == 0)
+        #expect(list.controller.selectedRow == 50)
+    }
+
     @Test func reportsAgainAfterChangingTheSelection() {
         let list = List(count: 10)
         list.controller.select(row: 1)

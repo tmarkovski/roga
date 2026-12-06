@@ -109,7 +109,7 @@ struct ConflictResolutionTests {
         await work.settled()
         #expect(try work.read("a.txt") == "one\nTHEIRS\nthree\n")
         #expect(work.summary?.left == 0)
-        #expect(work.document?.conflictBands.first?.kept == "Kept version from other")
+        #expect(work.document?.conflictBands.first?.kept == "Kept other's")
         // Writing isn't marking it resolved.
         #expect(work.changes.loaded?.conflicted.map(\.path) == ["a.txt"])
 
@@ -205,7 +205,7 @@ struct ConflictResolutionTests {
         work.changes.resolve(.showSides(0, true))
         await work.settled()
         #expect(work.rows.contains("OURS"))
-        #expect(work.rows.contains { $0.hasPrefix("other") })
+        #expect(work.document?.conflicts?.labels.values.contains { $0.name == "other" } == true)
         #expect(try work.read("a.txt") == "one\nOURS\nTHEIRS\nthree\n")
 
         work.changes.putConflictsBack(in: try #require(work.selectedFile.file))

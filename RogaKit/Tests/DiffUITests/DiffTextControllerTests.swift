@@ -113,10 +113,10 @@ struct DiffTextControllerTests {
         #expect(outlines.count == 1)
         let outline = try #require(outlines.first)
         #expect(!outline.isHidden)
-        // It starts under the gap above the band, where the band does.
-        let gap = HunkBand.gap(lineHeight: DiffMetrics.current.lineHeight)
-        #expect(outline.frame.height == 6 * DiffMetrics.current.lineHeight - gap)
-        #expect(controller.view.convert(outline.frame, to: textView).minY == textView.textContainerOrigin.y + DiffMetrics.current.lineHeight + gap)
+        // It starts at the top of the band, which has no gap above it.
+        // Its band's two rows, then each side's name and line.
+        #expect(outline.frame.height == 6 * DiffMetrics.current.lineHeight)
+        #expect(controller.view.convert(outline.frame, to: textView).minY == textView.textContainerOrigin.y + DiffMetrics.current.lineHeight)
         #expect(outline.frame.minX == DiffTextController.outlineInset)
         #expect(outline.frame.maxX == controller.view.bounds.width - DiffTextController.outlineInset)
         // The text starts after the line numbers, which the outline has to go around.
@@ -124,6 +124,31 @@ struct DiffTextControllerTests {
 
         controller.makeConflictOutline = nil
         #expect(controller.view.subviews.count == others)
+    }
+
+    /// Each side's name is drawn on the row above its lines, from the view's left
+    /// edge over the line numbers rather than where the text starts (decision 140).
+    @Test func namesEachSideFromTheViewsLeftEdge() throws {
+        let (controller, file, sides) = conflicted()
+        controller.show(DiffTextBuilder.build(file, choices: [:], sides: sides))
+        let textView = text(of: controller)
+        let lineHeight = DiffMetrics.current.lineHeight
+        let labels = controller.conflictSideLabels.labels
+        #expect(labels.map(\.label.name) == ["main", "origin/main"])
+        #expect(labels.map(\.label.detail) == ["a", "b"])
+        let first = try #require(labels.first)
+        #expect(first.box.minX == DiffStyle.bandInset)
+        #expect(first.box.minX < controller.scrollView.frame.minX)
+        // The band takes rows 1 and 2, so ours is named on row 3, and theirs on row
+        // 5, after ours' line.
+        let rows = labels.map { controller.conflictSideLabels.convert($0.box, to: textView).minY }
+        #expect(rows == [3, 5].map { textView.textContainerOrigin.y + CGFloat($0) * lineHeight })
+
+        // A file without conflicts names no sides.
+        controller.show(DiffTextBuilder.build(FilePatch(bytes: Array("a\n".utf8), lines: [
+            FilePatch.Line(kind: .context, oldNumber: 1, newNumber: 1, text: 0..<1),
+        ])))
+        #expect(controller.conflictSideLabels.labels.isEmpty)
     }
 
     private func conflicted() -> (controller: DiffTextController, file: ConflictedFile, sides: ConflictSides) {
@@ -151,9 +176,9 @@ struct DiffTextControllerTests {
     }
 
     /// A band is as tall as the canvas draws it, with room around its buttons,
-    /// and it starts on its row. It's laid out as a hunk's band is: its buttons
-    /// are under the gap that sets it apart, at the edge, and its label is at the
-    /// view's left edge, after the icon, rather than where the text starts.
+    /// and it starts on its row. Its buttons are centered in it, at the edge, and
+    /// its label is at the view's left edge, after the icon, rather than where the
+    /// text starts (decision 140).
     @Test func aConflictsBandIsTallerThanARow() throws {
         let (controller, file, sides) = conflicted()
         controller.resolveConflict = { _ in }
@@ -165,23 +190,22 @@ struct DiffTextControllerTests {
         #expect(bar.frame.minX == 0)
         #expect(titles(of: bar) == ["Keep main's", "Keep theirs", "Keep Both", "Edit…"])
         #expect(try label(of: bar) == "Conflict 1 of 1")
-        let content = HunkBand.content(lineHeight: DiffMetrics.current.lineHeight)
         let buttons = bar.subviews.compactMap { $0 as? NSButton }
-        #expect(buttons.allSatisfy { $0.frame.height == 22 && $0.frame.minY == content.top + (content.height - 22) / 2 })
+        #expect(buttons.allSatisfy { $0.frame.height == 22 && $0.frame.minY == (bar.bounds.height - 22) / 2 })
         #expect(try #require(buttons.last).frame.maxX == bar.bounds.width - 6)
         let field = try #require(bar.subviews.compactMap { $0 as? NSTextField }.first)
         #expect(field.frame.minX < controller.scrollView.frame.minX)
         #expect(field.frame.minX > DiffStyle.bandInset)
     }
 
-    /// The gap above a band shows what's around it, as a hunk's does, so the band's
-    /// rows have no color of their own.
-    @Test func aConflictsBandHasNoBackground() throws {
+    /// A band's rows are filled with gray under the bar, so that an agent's
+    /// outline shows over the fill rather than under it.
+    @Test func aConflictsBandIsFilledWithGray() throws {
         let (_, file, sides) = conflicted()
         let document = DiffTextBuilder.build(file, choices: [:], sides: sides)
         let band = try #require(document.conflictBands.first)
-        #expect(document.background(ofRow: band.row) == nil)
-        #expect(document.background(ofRow: band.row + 1) == nil)
+        #expect(document.background(ofRow: band.row) == ConflictColors.band)
+        #expect(document.background(ofRow: band.row + 1) == ConflictColors.band)
     }
 
     /// An overlay scroller draws over the text's right edge while the text scrolls,

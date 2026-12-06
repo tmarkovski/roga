@@ -45,6 +45,11 @@ nonisolated enum ConflictColors {
     static let kept = ColorTheme.following(\.added)
     /// The panel's own color, which a band's buttons are filled with at rest.
     static let button = color(light: 0xFFFFFF, dark: 0x222222)
+    /// The light gray a band is filled with, which sets it apart from the lines
+    /// above it and the sides under it.
+    static let band = color(light: 0xF4F4F2, dark: 0x2A2A29)
+    /// The brand's orange, for what a click would run right now, as Undo does.
+    static let action = color(light: 0xC94402, dark: 0xF0813F)
 
     private static func color(light: Int, dark: Int) -> NSColor {
         NSColor(name: nil) { appearance in
@@ -71,35 +76,66 @@ nonisolated enum ConflictRow: Sendable, Hashable {
     case band(Int, isResolved: Bool, showsSides: Bool = false, kept: String? = nil)
     /// The rest of a band, which is taller than a row of text.
     case bandRest
-    /// The row that names a side.
+    /// The row that names a side. It's empty in the text, and `ConflictSideLabels`
+    /// says what it is.
     case label(Part)
     /// One of a side's lines.
     case line(Part)
     /// What a side with no lines shows.
     case empty(Part)
 
+    /// A band is filled with gray across the gutter and the text, under what
+    /// `ConflictBar` puts on it. A side's row has the same tint as its lines, so
+    /// that the row reads as the side's heading.
     var background: NSColor? {
         switch self {
-        // A band is drawn as a hunk's is, with a gap above it, by `ConflictBar`.
-        case .band, .bandRest: nil
-        case .label(.ours): NSColor.systemBlue.withAlphaComponent(0.18)
-        case .label(.theirs): NSColor.systemPurple.withAlphaComponent(0.18)
-        case .label(.base): NSColor.secondaryLabelColor.withAlphaComponent(0.06)
-        case .line(.ours), .empty(.ours): NSColor.systemBlue.withAlphaComponent(0.08)
-        case .line(.theirs), .empty(.theirs): NSColor.systemPurple.withAlphaComponent(0.08)
-        case .label(.kept), .line(.base), .empty(.base), .line(.kept), .empty(.kept): nil
+        case .band, .bandRest: ConflictColors.band
+        case .label(.ours), .line(.ours), .empty(.ours): NSColor.systemBlue.withAlphaComponent(0.08)
+        case .label(.theirs), .line(.theirs), .empty(.theirs): NSColor.systemPurple.withAlphaComponent(0.08)
+        case .label(.base), .label(.kept), .line(.base), .empty(.base), .line(.kept), .empty(.kept): nil
         }
     }
 
-    /// The color of the bar beside it in the gutter.
+    /// The color of the bar beside it in the gutter, which runs through the row
+    /// that names a side as well as its lines.
     var bar: NSColor? {
         switch self {
-        case .line(.ours), .empty(.ours): ConflictColors.ours
-        case .line(.theirs), .empty(.theirs): ConflictColors.theirs
+        case .label(.ours), .line(.ours), .empty(.ours): ConflictColors.ours
+        case .label(.theirs), .line(.theirs), .empty(.theirs): ConflictColors.theirs
         case .line(.kept), .empty(.kept): DiffStyle.addedBar
-        case .band, .bandRest, .label, .line(.base), .empty(.base): nil
+        case .band, .bandRest, .label(.base), .label(.kept), .line(.base), .empty(.base): nil
         }
     }
+
+    /// Whether its text stands at the top of its row rather than the bottom, as a
+    /// side's lines do. A row has some air above its text, which keeps one line
+    /// off the next, and this puts it under a side's lines instead, so that the
+    /// side's last line has room under it before the next side's row or the
+    /// file's next line (decision 140).
+    var raisesText: Bool {
+        switch self {
+        case .line(.ours), .line(.base), .line(.theirs), .empty(.ours), .empty(.base), .empty(.theirs): true
+        case .band, .bandRest, .label, .line(.kept), .empty(.kept): false
+        }
+    }
+
+    /// Whether it's the last row of a band, which has the band's line under it.
+    func endsBand(before next: ConflictRow?) -> Bool {
+        switch self {
+        case .band, .bandRest:
+            if case .bandRest = next { false } else { true }
+        default:
+            false
+        }
+    }
+}
+
+/// What the row above a side's lines says: the side's name, in its color, then
+/// more about it, such as a commit's short hash and subject.
+nonisolated struct ConflictSideLabel: Sendable, Hashable {
+    var part: ConflictRow.Part
+    var name: String
+    var detail: String
 }
 
 /// A conflict's band, and which conflict it starts.
@@ -153,6 +189,7 @@ nonisolated extension DiffTextBuilder {
         var bytes: [UInt8] = []
         var lines: [FilePatch.Line] = []
         var rows: [ConflictRow?] = []
+        var labels: [Int: ConflictSideLabel] = [:]
         var edits: [Int: String] = [:]
 
         func add(_ text: some Collection<UInt8>, _ row: ConflictRow?, number: Int?) {
@@ -182,13 +219,25 @@ nonisolated extension DiffTextBuilder {
             for _ in 1..<ConflictBand.rowCount { add([], .bandRest, number: nil) }
         }
 
-        func addSide(_ part: ConflictRow.Part, _ label: String, _ text: ArraySlice<UInt8>, from number: Int, numbered: Bool = true) -> Int {
-            add(Array(label.utf8), .label(part), number: nil)
+        func addSide(_ part: ConflictRow.Part, _ name: String, _ detail: String, _ text: ArraySlice<UInt8>, from number: Int, numbered: Bool) -> Int {
+            labels[rows.count] = ConflictSideLabel(part: part, name: name, detail: detail)
+            add([], .label(part), number: nil)
+            let end: Int
             if text.isEmpty {
                 add(Array("No lines".utf8), .empty(part), number: nil)
-                return number
+                end = number
+            } else {
+                end = addLines(text, .line(part), from: number, numbered: numbered)
             }
-            return addLines(text, .line(part), from: number, numbered: numbered)
+            return end
+        }
+        func addSides(of conflict: ConflictedFile.Conflict, from number: Int, numbered: Bool = true) -> Int {
+            // Each marker is a line of the file, which the numbers count.
+            var number = addSide(.ours, sides.ours.name, sides.ours.detail, file.bytes[conflict.ours], from: number + 1, numbered: numbered)
+            if let base = conflict.base {
+                number = addSide(.base, "Common ancestor", conflict.baseLabel ?? "", file.bytes[base], from: number + 1, numbered: numbered)
+            }
+            return addSide(.theirs, sides.theirs.name, sides.theirs.detail, file.bytes[conflict.theirs], from: number + 1, numbered: numbered) + 1
         }
 
         var position = 0
@@ -213,11 +262,7 @@ nonisolated extension DiffTextBuilder {
                 }
                 // The sides aren't in the file any more, so their lines have no numbers.
                 if showsSides {
-                    _ = addSide(.ours, sides.ours.name + " · " + sides.ours.detail, file.bytes[conflict.ours], from: 0, numbered: false)
-                    if let base = conflict.base {
-                        _ = addSide(.base, conflict.baseLabel.map { "Common ancestor, \($0)" } ?? "Common ancestor", file.bytes[base], from: 0, numbered: false)
-                    }
-                    _ = addSide(.theirs, sides.theirs.name + " · " + sides.theirs.detail, file.bytes[conflict.theirs], from: 0, numbered: false)
+                    _ = addSides(of: conflict, from: 0, numbered: false)
                 }
                 continue
             }
@@ -226,22 +271,12 @@ nonisolated extension DiffTextBuilder {
             edits[index] = String(decoding: startingText, as: UTF8.self)
 
             addBand(.band(index, isResolved: false))
-            // Each marker is a line of the file, which the numbers count.
-            number += 1
-            number = addSide(.ours, sides.ours.name + " · " + sides.ours.detail, file.bytes[conflict.ours], from: number)
-            if let base = conflict.base {
-                number += 1
-                let label = conflict.baseLabel.map { "Common ancestor, \($0)" } ?? "Common ancestor"
-                number = addSide(.base, label, file.bytes[base], from: number)
-            }
-            number += 1
-            number = addSide(.theirs, sides.theirs.name + " · " + sides.theirs.detail, file.bytes[conflict.theirs], from: number)
-            number += 1
+            number = addSides(of: conflict, from: number)
         }
         _ = addLines(file.bytes[position...], nil, from: number)
 
         let patch = FilePatch(bytes: bytes, lines: lines)
-        return build(patch, conflicts: ConflictLayout(rows: rows, edits: edits, sides: sides), metrics: metrics)
+        return build(patch, conflicts: ConflictLayout(rows: rows, labels: labels, edits: edits, sides: sides), metrics: metrics)
     }
 }
 
@@ -249,9 +284,16 @@ nonisolated extension DiffTextBuilder {
 nonisolated struct ConflictLayout: Sendable {
     /// What each row is, or nil for a line of the file.
     var rows: [ConflictRow?]
+    /// What the rows that name a side say, by row.
+    var labels: [Int: ConflictSideLabel]
     /// The text each unresolved conflict's editor starts with: both sides.
     var edits: [Int: String]
     var sides: ConflictSides
+
+    /// What the row after one is, or nil for a line of the file or past the end.
+    func row(after row: Int) -> ConflictRow? {
+        row + 1 < rows.count ? rows[row + 1] : nil
+    }
 
     /// Which rows each unresolved conflict takes up: its band, and everything up to
     /// the next line of the file or the next conflict's band.
@@ -285,15 +327,12 @@ nonisolated struct ConflictLayout: Sendable {
         }
     }
 
-    /// The color a row's text takes, when it isn't a line of the file.
+    /// The color a row's text takes, when it isn't a line of the file. A band's
+    /// rows and a side's are empty, since what they say is drawn over them.
     static func textColor(_ row: ConflictRow) -> NSColor? {
         switch row {
-        case .band, .bandRest: nil
-        case .label(.ours): ConflictColors.ours
-        case .label(.theirs): ConflictColors.theirs
-        case .label: .secondaryLabelColor
+        case .band, .bandRest, .label, .line: nil
         case .empty: .secondaryLabelColor
-        case .line: nil
         }
     }
 }

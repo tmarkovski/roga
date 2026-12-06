@@ -358,6 +358,12 @@ struct IconButtonStyle: ButtonStyle {
     /// Whether it stays looking pressed, for as long as what it opened shows.
     var isOn = false
 
+    /// How round the gray is for a button of this size, which the branch's
+    /// row also gives the parts beside its buttons (decision 138).
+    static func cornerRadius(size: CGFloat) -> CGFloat {
+        size >= 28 ? 8 : 7
+    }
+
     func makeBody(configuration: Configuration) -> some View {
         HoverIcon(isPressed: configuration.isPressed || isOn, size: size) {
             configuration.label
@@ -508,7 +514,7 @@ struct HoverIcon<Icon: View>: View {
             .foregroundStyle(isHovered || isPressed ? .primary : .secondary)
             .frame(width: size, height: size)
             .background {
-                RoundedRectangle(cornerRadius: size >= 28 ? 8 : 7, style: .continuous)
+                RoundedRectangle(cornerRadius: IconButtonStyle.cornerRadius(size: size), style: .continuous)
                     .fill(isPressed ? Palette.buttonPressed : isHovered ? Palette.buttonHover : .clear)
             }
             .contentShape(Rectangle())

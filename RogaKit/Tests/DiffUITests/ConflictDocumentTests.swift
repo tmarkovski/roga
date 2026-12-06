@@ -36,22 +36,30 @@ struct ConflictDocumentTests {
 
     @Test func showsEachConflictWithItsSidesNamed() {
         let document = DiffTextBuilder.build(file, choices: [:], sides: sides)
+        // A band's rows and a side's are empty, since what they say is drawn over
+        // them.
         #expect(rows(document) == [
             "top",
             "",
             "",
-            "main · a17f9d3 · Add a retry button",
+            "",
             "ours",
-            "origin/main · 86b3386 · Show the error",
+            "",
             "theirs",
             "middle",
             "",
             "",
-            "main · a17f9d3 · Add a retry button",
+            "",
             "No lines",
-            "origin/main · 86b3386 · Show the error",
+            "",
             "added",
             "end",
+        ])
+        #expect(document.conflicts?.labels == [
+            3: ConflictSideLabel(part: .ours, name: "main", detail: "a17f9d3 · Add a retry button"),
+            5: ConflictSideLabel(part: .theirs, name: "origin/main", detail: "86b3386 · Show the error"),
+            10: ConflictSideLabel(part: .ours, name: "main", detail: "a17f9d3 · Add a retry button"),
+            12: ConflictSideLabel(part: .theirs, name: "origin/main", detail: "86b3386 · Show the error"),
         ])
         // The numbers are the lines on disk, where the markers take lines too.
         #expect(numbers(document) == [1, nil, nil, nil, 3, nil, 5, 7, nil, nil, nil, nil, nil, 10, 12])
@@ -95,12 +103,46 @@ struct ConflictDocumentTests {
         #expect(document.conflicts?.rows[6] == .line(.theirs))
         #expect(ConflictRow.line(.ours).bar == ConflictColors.ours)
         #expect(ConflictRow.line(.theirs).bar == ConflictColors.theirs)
+        // The row that names a side has its lines' tint and bar.
+        #expect(document.background(ofRow: 3) == document.background(ofRow: 4))
+        #expect(document.background(ofRow: 5) == document.background(ofRow: 6))
+        #expect(ConflictRow.label(.ours).bar == ConflictColors.ours)
+        #expect(ConflictRow.label(.theirs).bar == ConflictColors.theirs)
+        // A band is filled with gray, and has a line under its last row.
+        #expect(document.background(ofRow: 1) == ConflictColors.band)
+        #expect(document.conflicts?.rows[1]?.endsBand(before: document.conflicts?.row(after: 1)) == false)
+        #expect(document.conflicts?.rows[2]?.endsBand(before: document.conflicts?.row(after: 2)) == true)
+    }
+
+    /// A side's lines stand at the top of their rows, so that the air a row has
+    /// above its text goes under them, and the side's last line has room under it
+    /// (decision 140). The file's lines, and what a resolved conflict kept, stand
+    /// where a diff's lines do.
+    @Test func standsASidesLinesAtTheTopOfTheirRows() {
+        let document = DiffTextBuilder.build(file, choices: [:], sides: sides)
+        let layoutManager = document.layoutManager
+        layoutManager.ensureLayout(for: document.container)
+        func baseline(ofRow row: Int) -> CGFloat {
+            layoutManager.location(forGlyphAt: layoutManager.glyphIndexForCharacter(at: document.lineStarts[row])).y
+        }
+        let metrics = document.metrics
+        #expect(metrics.air > 0)
+        #expect(baseline(ofRow: 0) == metrics.baseline)
+        #expect(baseline(ofRow: 4) == metrics.baseline - metrics.air)
+        #expect(baseline(ofRow: 6) == metrics.baseline - metrics.air)
+        #expect(baseline(ofRow: 11) == metrics.baseline - metrics.air)
+        #expect(baseline(ofRow: 7) == metrics.baseline)
+
+        let resolved = DiffTextBuilder.build(file, choices: [0: .ours], sides: sides)
+        resolved.layoutManager.ensureLayout(for: resolved.container)
+        #expect(resolved.conflicts?.rows[3] == .line(.kept))
+        #expect(resolved.layoutManager.location(forGlyphAt: resolved.layoutManager.glyphIndexForCharacter(at: resolved.lineStarts[3])).y == metrics.baseline)
     }
 
     @Test func showsWhatBothStartedFromWhenTheFileHasIt() {
         let file = ConflictedFile.parse(Array("<<<<<<< HEAD\nours\n||||||| 18f3a41\nbase\n=======\ntheirs\n>>>>>>> x\n".utf8))
         let document = DiffTextBuilder.build(file, choices: [:], sides: sides)
-        #expect(rows(document).contains("Common ancestor, 18f3a41"))
+        #expect(document.conflicts?.labels.values.contains(ConflictSideLabel(part: .base, name: "Common ancestor", detail: "18f3a41")) == true)
         #expect(rows(document).contains("base"))
     }
 }

@@ -154,7 +154,9 @@ struct IdentityButton: View {
             .help(words.tooltip)
             .accessibilityLabel("Commit Identity")
             .accessibilityValue(words.spoken)
-            .popover(isPresented: $isEditing, arrowEdge: .bottom) {
+            // A card, as the branch row's popovers are (decision 139), which
+            // takes the keys for its fields.
+            .cardPopover(isPresented: $isEditing, takesKeys: true) {
                 IdentityPopover(repository: repository, list: list) { isEditing = false }
             }
             .transition(.opacity)
@@ -262,7 +264,8 @@ struct CommitBoxIdentityLine: View {
         .help(words.tooltip)
         .accessibilityLabel("Commit Identity")
         .accessibilityValue(words.spoken)
-        .popover(isPresented: $isEditing, arrowEdge: .top) {
+        // Over the line, since the message box is near the window's bottom.
+        .cardPopover(isPresented: $isEditing, placement: .above, takesKeys: true) {
             IdentityPopover(repository: repository, list: list) { isEditing = false }
         }
     }
@@ -346,6 +349,7 @@ struct CommitBoxIdentityWarning: View {
             }
             HStack(spacing: 14) {
                 Button(problem == .noEmail ? "Set Identity…" : "Set Key…") { isEditing = true }
+                    .opensOnPress($isEditing)
                 if problem == .noSigningKey {
                     Button("Stop Signing", action: stopSigning)
                         .help(BranchModel.command(Self.stopSigning.arguments))
@@ -357,7 +361,10 @@ struct CommitBoxIdentityWarning: View {
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(IdentityColors.warningFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .popover(isPresented: $isEditing, arrowEdge: .top) {
+        // Over the whole warning, as from the line it stands in for. A press
+        // on the warning closes it, and the button, which opens it, closes
+        // it too.
+        .cardPopover(isPresented: $isEditing, placement: .above, takesKeys: true, opensOnPress: false) {
             IdentityPopover(repository: repository, list: list) { isEditing = false }
         }
     }

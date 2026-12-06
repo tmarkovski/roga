@@ -4,23 +4,22 @@ import IconUI
 import SwiftUI
 
 /// What the agent in the worktree on screen is doing, after the branch in the
-/// branch row (decisions 100 and 124), in two lines (decision 120): who and
-/// what state they're in, with how long, over what they're doing, as in
-/// `Claude Code is working · 6 min` over `Run the test suite`. While an agent
-/// works, a light in Roga's orange runs through the second line, since the
+/// branch row (decisions 100 and 124), on one line (decision 138): who, then
+/// what they're doing, as in `Claude Code: Run the test suite`. While an agent
+/// works, a light in Roga's orange runs through its words, since the
 /// worktree's tab plays the windows at work a few points above. Otherwise the
-/// first line starts with a mark, and it's amber while an agent waits for you
-/// and red when its turn ended with an error. The second line fades out at
-/// its end past `widestWords`, or sooner when the row is short of room, and
-/// then the first gives way to the agent's name alone.
+/// line starts with a mark, and its name is amber while an agent waits for you
+/// and red when its turn ended with an error. The words fade out at their end
+/// past `widestWords`, or sooner when the row is short of room, and then the
+/// name gives way to a shorter one. How long is in the tooltip and the
+/// popover.
 ///
-/// It's a button, as tall as the row as the branch is, and a click opens a
-/// popover with a section for each session. Since that only shows
-/// more, it fades to a row's lighter gray under the pointer, as the branch
-/// does, rather than a button's, as the counts do. It redraws as an agent reaches another
-/// minute, and with each new line. When what it says changes, as when an agent
-/// finishes or starts on something else, the old words and mark fade into the
-/// new ones rather than changing at once, except for someone who asked for less
+/// It's a button, and a click opens a popover with a section for each
+/// session. Under the pointer it takes the icon buttons' gray, as the branch
+/// does. It redraws as an agent reaches another minute, for the tooltip, and
+/// with each new line. When what it says changes, as when an agent finishes
+/// or starts on something else, the old words and mark fade into the new ones
+/// rather than changing at once, except for someone who asked for less
 /// motion.
 struct BranchAgentLine: View {
     let line: AgentLine
@@ -31,13 +30,15 @@ struct BranchAgentLine: View {
     @State private var showsDetail = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
-    /// The second line's font, as AppKit has it, which the light draws the
-    /// words in again to light them up.
+    /// The words' font, as AppKit has it, which the light draws the words in
+    /// again to light them up.
     private static let wordsFont = NSFont.systemFont(ofSize: BranchBar.fontSize)
-    /// The most room the second line takes, however wide the row is, so that a
-    /// long one doesn't run on to the buttons at the row's right end. The
-    /// popover has all of it.
+    /// The most room the words take, however wide the row is, so that long
+    /// ones don't run on to the buttons at the row's right end. The popover
+    /// has all of them.
     static let widestWords: CGFloat = 280
+    /// The space between the name and the words, about a space's width.
+    static let wordsGap: CGFloat = 4
     /// How what the line says fades into what it says next.
     private static let fade = Animation.easeInOut(duration: 0.25)
 
@@ -45,48 +46,36 @@ struct BranchAgentLine: View {
     /// changes.
     private struct Shown: Equatable {
         var mark: AgentLine.Mark?
-        var state: String
+        var lead: String
         var short: String
-        var time: String?
         var words: String?
     }
 
     var body: some View {
         TimelineView(WholeMinutes(of: [line.summary])) { context in
-            let lines = line.lines(now: context.date)
+            let row = line.row()
             let help = line.help(now: context.date)
             let animation = HouseWindowAnimation.forRepository(repositoryName, on: context.date)
             Button {
                 showsDetail.toggle()
             } label: {
-                VStack(alignment: .leading, spacing: BranchBar.textSpacing) {
-                    HStack(spacing: 0) {
-                        if let mark = line.mark {
-                            AgentLineMark(mark: mark, size: 13, animation: animation)
-                                .padding(.trailing, 6)
-                                .transition(.opacity)
-                        }
-                        // The name alone stays whole, so that in a narrow
-                        // column the line under the branch's name is cut
-                        // short before it.
-                        ViewThatFits(in: .horizontal) {
-                            Text(lines.state)
-                            Text(lines.short)
-                                .fixedSize()
-                        }
-                        if let time = lines.time {
-                            Text(" · \(time)")
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                                .fixedSize()
-                        }
+                HStack(spacing: 0) {
+                    if let mark = line.mark {
+                        AgentLineMark(mark: mark, size: 13, animation: animation)
+                            .padding(.trailing, 6)
+                            .transition(.opacity)
                     }
-                    .font(.system(size: BranchBar.fontSize))
-                    .frame(height: BranchBar.textHeight)
+                    // The name stays whole while the words give way, and
+                    // then gives way to a shorter one.
+                    ViewThatFits(in: .horizontal) {
+                        Text(row.lead)
+                        Text(row.short)
+                            .fixedSize()
+                    }
                     .foregroundStyle(tone)
-                    if let words = lines.words {
+                    .layoutPriority(1)
+                    if let words = row.words {
                         FadingText(words)
-                            .font(.system(size: BranchBar.fontSize))
                             .foregroundStyle(.secondary)
                             .overlay {
                                 if line.shimmers {
@@ -94,23 +83,23 @@ struct BranchAgentLine: View {
                                 }
                             }
                             .modifier(WidthCap(width: Self.widestWords))
-                            .frame(height: BranchBar.textHeight)
+                            .padding(.leading, Self.wordsGap)
                     }
                 }
+                .font(.system(size: BranchBar.fontSize))
                 .lineLimit(1)
                 // A word that changes fades out where it was as the new one
                 // fades in, rather than the two sliding past each other.
                 .contentTransition(.opacity)
-                .padding(.horizontal, BranchBar.sectionPadding)
-                .frame(height: BranchBar.sectionHeight)
-                .background { PopoverSectionFill(isHovering: isHovering, isOpen: showsDetail) }
+                .padding(.horizontal, BranchBar.partPadding)
+                .frame(height: BranchBar.buttonSize)
+                .background { PartFill(isHovering: isHovering, isOpen: showsDetail) }
                 .contentShape(Rectangle())
                 .onHover { isHovering = $0 }
-                // Only a change in what it says fades this slowly. The gray
-                // under the pointer has its own, quicker fade.
+                // Only a change in what it says fades this slowly.
                 .animation(
                     reducesMotion ? nil : Self.fade,
-                    value: Shown(mark: line.mark, state: lines.state, short: lines.short, time: lines.time, words: lines.words)
+                    value: Shown(mark: line.mark, lead: row.lead, short: row.short, words: row.words)
                 )
             }
             .buttonStyle(.plain)
@@ -118,7 +107,8 @@ struct BranchAgentLine: View {
             .help(help)
             .accessibilityLabel(help)
             .accessibilityHint("Shows what each agent in this worktree is doing")
-            .popover(isPresented: $showsDetail, arrowEdge: .bottom) {
+            // Roga's own card, as the branch's is (decision 139).
+            .cardPopover(isPresented: $showsDetail) {
                 AgentLinePopover(line: line, monitor: monitor, model: model, repositoryName: repositoryName) {
                     showsDetail = false
                 }
@@ -126,8 +116,8 @@ struct BranchAgentLine: View {
         }
     }
 
-    /// The first line's color: amber while an agent waits for you, red when a
-    /// turn ended with an error, and the text's own otherwise.
+    /// The name's color: amber while an agent waits for you, red when a turn
+    /// ended with an error, and the text's own otherwise.
     private var tone: AnyShapeStyle {
         if line.isWaiting { return AnyShapeStyle(AgentColors.warn) }
         if line.hasFailed { return AnyShapeStyle(Palette.red) }
@@ -187,11 +177,11 @@ struct AgentLinePopover: View {
         TimelineView(line.minutes) { context in
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(line.agents.enumerated()), id: \.element.id) { index, agent in
-                    if index > 0 { Divider() }
+                    if index > 0 { CardDivider() }
                     section(agent, now: context.date)
                 }
                 if model.uncommittedFiles > 0 {
-                    Divider()
+                    CardDivider()
                     Button(review) {
                         model.selectRow(0)
                         close()

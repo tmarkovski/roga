@@ -161,7 +161,10 @@ struct AgentPreferencesTests {
 
     @Test func pickersCallTheAgentsOwnDefaultDefault() {
         #expect(AgentKind.modelTitle("") == "Default")
-        #expect(AgentKind.modelTitle("haiku") == "haiku")
+        #expect(AgentKind.modelTitle("haiku") == "Haiku")
+        // A model typed on an agent's page is named as it was typed.
+        #expect(AgentKind.modelTitle("claude-haiku-4-5") == "claude-haiku-4-5")
+        #expect(AgentKind.modelName("gpt-6-astra") == "gpt-6-astra")
         #expect(AgentKind.effortChoices.map(AgentKind.effortTitle) == ["Default", "Low", "Medium", "High"])
         #expect(AgentKind.claude.modelChoices == ["", "haiku", "sonnet", "opus"])
         #expect(AgentKind.codex.modelChoices == [""])
