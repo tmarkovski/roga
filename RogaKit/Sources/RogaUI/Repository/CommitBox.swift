@@ -851,6 +851,9 @@ struct MessageEditor: NSViewRepresentable {
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
+        // No Writing Tools, whose Write with Siri bubble macOS 27 puts at the
+        // cursor in an empty text view. The Generate button writes messages.
+        textView.writingToolsBehavior = .none
         textView.setAccessibilityLabel("Commit Message")
 
         let scrollView = NSScrollView()
