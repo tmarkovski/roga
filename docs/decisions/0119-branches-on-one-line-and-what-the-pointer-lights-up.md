@@ -14,7 +14,7 @@ Nothing said which branches were done with. Of this repository's 16 branches whe
 
 ## Decision
 
-**Every branch is one line**, 28 points tall, as a remote's rows already were. Tags, stashes and submodules keep their second lines, because their names alone don't say what they are.
+**Every branch is one line**, 28 points tall, as a remote's rows already were. So is every tag, with the subject of its commit after its name in gray, fading out where the row ends. Stashes and submodules keep their second lines, because their names alone don't say what they are.
 
 - **A branch's icon says whose it is and where it's checked out.** The branch checked out here keeps its green branch icon and its checkmark. A branch that another worktree has wears that worktree's tab's icon in place of the branch icon: the worktree icon, or the lock for a locked worktree. Every other local branch has the branch icon. They're all in sky, the color a local branch's name has in history's badges.
 - **A remote branch's icon says whether a branch here tracks it**, in that branch's colors: green when it's the upstream of the branch checked out here, sky when another branch tracks it, and gray when none does, as a remote branch's badge is gray in history.

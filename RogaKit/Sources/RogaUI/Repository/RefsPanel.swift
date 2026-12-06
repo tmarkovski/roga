@@ -479,14 +479,18 @@ struct RefsPanel: View {
         select(copy.name, tip)
     }
 
-    /// A tag on a commit has the menu its badge in history has. One on something
-    /// else, such as a tree, can only be copied. Whether `HEAD` has the commit is
-    /// only looked for as the menu opens, because that walks history.
+    /// A tag is one line, with the subject of its commit after its name, as a
+    /// branch is one line (decision 119). A tag on a commit has the menu its
+    /// badge in history has. One on something else, such as a tree, can only
+    /// be copied. Whether `HEAD` has the commit is only looked for as the menu
+    /// opens, because that walks history.
     private func tagRow(_ tag: TagDetails) -> some View {
-        RefRow(
+        let subject = tag.subject ?? "No commit to show"
+        return RefRow(
             icon: .tag,
             title: tag.shortName,
-            subtitle: tag.subject ?? "No commit to show",
+            detail: subject,
+            help: tag.shortName + "\n" + subject,
             menu: tag.commit.map { model.menuEntries(forTag: tag.name, commit: $0, looksForHead: false, showWorktree: showWorktree) } ?? [
                 .header(RefMenu.Title(tag.shortName)),
                 .command("Copy name") { copy(tag.shortName) },
@@ -1000,6 +1004,9 @@ private struct RefRow<Trailing: View, Commands: View>: View {
     /// checked out here (decision 134).
     var titleFill: Color?
     var subtitle: String?
+    /// What follows the title on its line, in gray, such as a tag's subject.
+    /// It gives way before the title and fades out where the row ends.
+    var detail: String?
     /// Its tooltip, when it says more than the title does. The tooltip is the
     /// title's alone, so that a command's button shows its own.
     var help: String?
@@ -1074,6 +1081,13 @@ private struct RefRow<Trailing: View, Commands: View>: View {
                             .font(.system(size: 13))
                             .foregroundStyle(isDimmed || isDone ? .secondary : .primary)
                             .help(help ?? title)
+                            .layoutPriority(detail == nil ? 0 : 1)
+                    }
+                    if let detail {
+                        FadingText(detail)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .help(help ?? title)
                     }
                     Spacer(minLength: 0)
                     if !showsCommands {
@@ -1122,7 +1136,7 @@ private struct RefRow<Trailing: View, Commands: View>: View {
         .modifier(ReportsVisibility(linking: linking))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(subtitle ?? accessibilityDetails ?? "")
+        .accessibilityValue(subtitle ?? detail ?? accessibilityDetails ?? "")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : action == nil ? [] : .isButton)
         .accessibilityAction(.default) { action?() }
         .accessibilityActions {
