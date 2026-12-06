@@ -398,7 +398,8 @@ private struct IdentityExceptionRowView: View {
             } else if isProblem, let repository = row.repositories.first {
                 Button("Set…") { isEditing = true }
                     .buttonStyle(.settings(small: true))
-                    .popover(isPresented: $isEditing, arrowEdge: .bottom) {
+                    .opensOnPress($isEditing)
+                    .cardPopover(isPresented: $isEditing, takesKeys: true) {
                         IdentityPopover(repository: repository, list: list) { isEditing = false }
                     }
             }

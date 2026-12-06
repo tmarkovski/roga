@@ -39,9 +39,14 @@ extension View {
 
 /// Where a card hangs from the view that opens it.
 enum CardPlacement {
-    /// Under the view, lined up with its leading edge, or over it when
+    /// Under the view, lined up with its leading edge, or with its trailing
+    /// edge when the card would reach past the window's, or over it when
     /// there's no room under it. It slides down as it comes in.
     case below
+    /// Over the view, lined up as a card under it is, or under it when
+    /// there's no room over it, for a view near the bottom of the window,
+    /// such as the top of the message box. It slides up as it comes in.
+    case above
     /// Beside the view's trailing edge, lined up with its top, or beside its
     /// leading edge when there's no room after it, so that what's under the
     /// view stays in sight. It slides in from the view's side.
@@ -216,6 +221,9 @@ final class CardPopoverController<Content: View>: NSObject {
     private weak var anchor: NSView?
     /// What the card hangs from, in `anchor`'s coordinates.
     private var anchorRect = NSRect.zero
+    /// Whether the card is over what it hangs from, so that it grows and
+    /// shrinks from its bottom.
+    private var isOverAnchor = false
     private var monitor: Any?
     /// Watches for the menu that opened the card to give up the keys.
     private var keysFromMenu: NSObjectProtocol?
@@ -268,14 +276,15 @@ final class CardPopoverController<Content: View>: NSObject {
         panel.contentView = host
         let box = Self.box(of: rect, in: anchor, window)
         let frame = Self.frame(of: host.fittingSize, placement: placement, from: box, in: window)
+        isOverAnchor = (placement == .below || placement == .above) && frame.midY > box.midY
         self.panel = panel
         self.host = host
 
-        // It comes in from the view's side of it: down from above, or in
-        // from the side the view is on.
+        // It comes in from the view's side of it: down from above it, up
+        // from under it, or in from the side the view is on.
         let travel = reducesMotion ? 0 : CardPopoverMetrics.travel
         let start = switch placement {
-        case .below: frame.offsetBy(dx: 0, dy: travel)
+        case .below, .above: frame.offsetBy(dx: 0, dy: frame.midY < box.midY ? travel : -travel)
         case .trailing, .leading: frame.offsetBy(dx: frame.midX > box.midX ? -travel : travel, dy: 0)
         }
         panel.setFrame(start, display: false)
@@ -345,13 +354,15 @@ final class CardPopoverController<Content: View>: NSObject {
         }
     }
 
-    /// Keeps the card's top-left corner where it is as its content grows or
-    /// shrinks, as when a section arrives after the branch's next look. The
-    /// size is the window's, with the room for the shadow.
+    /// Keeps the card's edge toward the view where it is as its content grows
+    /// or shrinks, as when a section arrives after the branch's next look:
+    /// its top for a card under the view or beside it, and its bottom for one
+    /// over it. The size is the window's, with the room for the shadow.
     private func resize(to size: CGSize) {
         guard let panel, size != panel.frame.size, size.width > 0, size.height > 0 else { return }
-        let top = panel.frame.maxY
-        panel.setFrame(CGRect(x: panel.frame.minX, y: top - size.height, width: size.width, height: size.height), display: true)
+        let frame = panel.frame
+        let y = isOverAnchor ? frame.minY : frame.maxY - size.height
+        panel.setFrame(CGRect(x: frame.minX, y: y, width: size.width, height: size.height), display: true)
     }
 
     /// The window for a card of this size, with the room for its shadow,
@@ -366,9 +377,13 @@ final class CardPopoverController<Content: View>: NSObject {
         var y: CGFloat
         switch placement {
         case .below:
-            x = box.minX
+            x = lined(card.width, with: box, in: window)
             let below = box.minY - gap - card.height
             y = below >= screen.minY + margin ? below : box.maxY + gap
+        case .above:
+            x = lined(card.width, with: box, in: window)
+            let above = box.maxY + gap
+            y = above + card.height <= screen.maxY - margin ? above : box.minY - gap - card.height
         case .trailing:
             let after = box.maxX + gap
             x = after + card.width <= screen.maxX - margin ? after : box.minX - gap - card.width
@@ -381,6 +396,16 @@ final class CardPopoverController<Content: View>: NSObject {
         x = min(max(x, screen.minX + margin), screen.maxX - margin - card.width)
         y = min(max(y, screen.minY + margin), screen.maxY - margin - card.height)
         return CGRect(x: x - room.leading, y: y - room.bottom, width: size.width, height: size.height)
+    }
+
+    /// Where a card under or over a view starts: at the view's leading edge,
+    /// or with its trailing edge at the view's when it would reach past the
+    /// window's right edge, as from a button at the end of the title row.
+    /// On a card, the window's edge is the card's.
+    private static func lined(_ width: CGFloat, with box: CGRect, in window: NSWindow) -> CGFloat {
+        var edge = window.frame.maxX
+        if window is CardPopoverPanel { edge -= CardPopoverMetrics.shadowRoom.trailing }
+        return box.minX + width <= edge ? box.minX : box.maxX - width
     }
 
     /// Where a rectangle in a view is on the screen.

@@ -88,7 +88,7 @@ struct SigningKeyField<Label: View>: View {
                         .padding(.trailing, 4)
                 }
             }
-            .popover(isPresented: $isMakingKey, arrowEdge: .bottom) {
+            .cardPopover(isPresented: $isMakingKey, takesKeys: true, opensOnPress: false) {
                 if let maker {
                     NewKeyPopover(format: format, email: email ?? "", maker: maker, made: made) {
                         isMakingKey = false
@@ -151,6 +151,9 @@ struct SigningKeyField<Label: View>: View {
             Button("New \(format.title) Key…") { isMakingKey = true }
                 .buttonStyle(.contextual)
                 .fixedSize()
+                // On the press, so that a press while its card is open
+                // closes it rather than opening it again.
+                .opensOnPress($isMakingKey)
                 .help("Make an Ed25519 key without a passphrase")
         }
     }
@@ -171,7 +174,9 @@ struct SigningKeyField<Label: View>: View {
         .opensOnPress($isPicking)
         .help("Keys on This Mac")
         .accessibilityLabel("Keys on This Mac")
-        .popover(isPresented: $isPicking, arrowEdge: .bottom) {
+        // A card, as the identity popover it's on is (decision 139). The
+        // field keeps the keys while it's open.
+        .cardPopover(isPresented: $isPicking) {
             KeyPickerPopover(
                 format: format,
                 keys: keys,
