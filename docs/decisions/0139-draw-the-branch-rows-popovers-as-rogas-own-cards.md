@@ -1,6 +1,6 @@
 # 139. Draw the branch row's popovers as Roga's own cards
 
-Accepted on 2026-12-06. This changes how the branch's popover from [decision 120](0120-say-how-far-the-branch-is-from-main-and-make-its-menu-a-popover.md) and the agent's popover from [decision 100](0100-say-what-the-worktrees-agent-is-doing-in-the-branch-row.md) look and move. What they hold, and that they open on the press ([decision 111](0111-open-popovers-on-the-press-as-menus-do.md)), stay as they were.
+Accepted on 2026-12-06. This changes how the branch's popover from [decision 120](0120-say-how-far-the-branch-is-from-main-and-make-its-menu-a-popover.md) and the agent's popover from [decision 100](0100-say-what-the-worktrees-agent-is-doing-in-the-branch-row.md) look and move. Add Repositories' popover from [decision 113](0113-clone-from-a-url-in-add-repositories.md) became a card too, beside its row. What they hold, and that they open on the press ([decision 111](0111-open-popovers-on-the-press-as-menus-do.md)), stay as they were.
 
 ## Context
 
@@ -12,13 +12,15 @@ Both popovers were SwiftUI's `popover`, which is an `NSPopover`. It grows out of
 
 **A card has no arrow.** It hangs 4 points under the gray box of what opened it, lined up with the box's leading edge, or over the box when there's no room under it, and stays inside the screen.
 
-**It opens in 0.16 seconds, fading in as it slides 6 points down, and closes with a 0.1-second fade.** For someone who asked for less motion, it only fades.
+**It opens in 0.16 seconds, fading in as it slides 6 points down, and goes at once,** as a menu does. For someone who asked for less motion, it only fades in. It first closed with a 0.1-second fade, but the main thread runs a window's fade, and a table or a button holds the main thread until the mouse button comes up, so a card stayed in full until then after a press on history. The window under a card that had the keys also kept the main thread busy for a moment as it got them back, so the card lingered after Cancel.
 
 **It looks like the Claude app's own menus:** white, or a step lighter than the window in the dark, with 12-point corners, a 1-point line of 8% black (10% white in the dark) that only just shows, and a soft shadow of its own: black at 12%, blurred over 12 points and 6 points down, with a closer one at 5% along its edge, and 45% and 25% in the dark. The lines between its sections stop 14 points short of its edges, where the sections' words start, so that they don't meet the line around it.
 
+**Add Repositories is a card too, beside its row rather than under it,** lined up with the row's top, so that the sidebar's list stays in sight while repositories are added to it. It slides in from the left, and it goes before its row when there's no room after it. It keeps the dialogs' white, which is a step darker than a card in the dark, because its gray buttons are the card's gray there.
+
 **It closes as a popover does:** on a press anywhere else in Roga, which still does what it does, on Escape, when Roga goes to the background, and on a press on what opened it. A press on the shadow around the card closes it and does nothing else, since it lands in the card's window rather than the one under it.
 
-**The card's window takes the keys only when something in it asks,** as for selecting text, so the main window keeps its focus and history's selection keeps its color while a card is open.
+**The card's window takes the keys only when something in it asks,** as for selecting text, so the main window keeps its focus and history's selection keeps its color while a card is open. Add Repositories' takes them as it opens, for its filter and the clone form's fields, and the main window gets them back as it closes. A dropdown's list on a card is part of it: a press there doesn't close the card, and Escape closes the list first.
 
 ## Consequences
 

@@ -48,7 +48,7 @@ struct CloneForm: View {
     /// Asks for another folder to clone into with the open panel.
     let chooseFolder: () -> Void
     @FocusState private var isURLFocused: Bool
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissCard) private var dismiss
 
     /// How far the form stands from the popover's edges, as the popover's
     /// title does.

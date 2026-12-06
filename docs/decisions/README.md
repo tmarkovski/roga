@@ -120,7 +120,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) | Line up Settings' rows on their middle, and give Git fewer sections | Its lines between rows and under headings, and the room around them, replaced by space, and most headings removed, by [129](0129-separate-settings-with-space-and-let-a-setting-lead-its-group.md) |
 | [111](0111-open-popovers-on-the-press-as-menus-do.md) | Open popovers on the press, as menus do | Accepted |
 | [112](0112-let-the-house-be-turned-off-in-settings.md) | Let the house be turned off in Settings | Its words moved after the branch, with the counts beside Fetch, by [124](0124-put-pull-and-push-beside-fetch.md) |
-| [113](0113-clone-from-a-url-in-add-repositories.md) | Clone from a URL in Add Repositories | Accepted |
+| [113](0113-clone-from-a-url-in-add-repositories.md) | Clone from a URL in Add Repositories | Its popover drawn as a card beside its row by [139](0139-draw-the-branch-rows-popovers-as-rogas-own-cards.md) |
 | [114](0114-text-a-control-would-cover-on-hover-fades-out-before-it.md) | Text that a control would cover on hover fades out before it | Accepted |
 | [115](0115-one-scroll-for-a-worktrees-files-with-headings-that-stay-in-view.md) | One scroll for a worktree's files, with headings that stay in view | Accepted |
 | [116](0116-offer-to-delete-a-locked-worktree-anyway.md) | Offer to delete a locked worktree anyway, unlock it, and show the lock in the sidebar | Accepted |

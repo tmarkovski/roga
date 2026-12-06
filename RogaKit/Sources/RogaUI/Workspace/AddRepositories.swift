@@ -46,7 +46,7 @@ struct AddRepositories: View {
     @State private var filter = ""
     @FocusState private var isFilterFocused: Bool
     @FocusState private var isListFocused: Bool
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissCard) private var dismiss
 
     /// How wide the popover is, which the clone form's fields fill.
     static let width: CGFloat = 400
