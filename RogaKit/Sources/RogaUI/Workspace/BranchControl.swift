@@ -38,7 +38,7 @@ struct BranchControl: View {
         // Often enough to keep the tooltip's `fetched 4 min ago` right.
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let line = Self.secondLine(branch: branch, worktree: worktree)
-            let upstream = Self.upstream(branch: branch, worktree: worktree)
+            let pieces = Self.pieces(branch: branch, worktree: worktree)
             let slot = branch.upstreamSlot
             Button {
                 showsDetail.toggle()
@@ -62,18 +62,30 @@ struct BranchControl: View {
                                 .font(.system(size: RefIcon.size))
                                 .padding(.trailing, 4)
                         }
-                        if let upstream {
-                            // The counts come first and stay whole, and the
-                            // upstream follows its remote's cloud, which is
-                            // filled because the branch tracks it.
-                            Text(upstream.lead)
-                                .layoutPriority(1)
-                            CloudMark(isFilled: true)
-                                .foregroundStyle(Palette.remote(slot).mark)
-                                .frame(width: 12, height: 12)
-                                .padding(.trailing, 3)
-                            Text(upstream.name)
-                                .truncationMode(.tail)
+                        if let pieces {
+                            // The first counts come first and stay whole, and
+                            // each remote's branch follows its remote's cloud,
+                            // filled for the upstream, which the branch tracks.
+                            // Past that, the line gives way from its end. Each
+                            // cloud ends on the words' baseline.
+                            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                                ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
+                                    switch piece {
+                                    case .words(let words):
+                                        Text(words)
+                                            .layoutPriority(index == 0 ? 1 : -Double(index))
+                                    case .remote(let name, let slot, let isTracked):
+                                        CloudMark(isFilled: isTracked)
+                                            .foregroundStyle(Palette.remote(slot).mark)
+                                            .frame(width: 12, height: 12)
+                                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - $0.height * Cloud.bottomInset }
+                                            .padding(.trailing, 3)
+                                        Text(name)
+                                            .truncationMode(.tail)
+                                            .layoutPriority(-Double(index))
+                                    }
+                                }
+                            }
                         } else {
                             // A space while there's nothing to say yet, so that
                             // the name doesn't move when the line arrives.
@@ -162,12 +174,12 @@ struct BranchControl: View {
         return branch.upstreamLine()
     }
 
-    /// The line under the name in two parts, while it ends with the upstream,
-    /// so that a cloud can go before the upstream.
-    private static func upstream(branch: BranchModel, worktree: Worktree) -> (lead: String, name: String)? {
+    /// The line under the name in pieces, while it names a remote's branch,
+    /// so that a cloud can go before each (decision 136).
+    private static func pieces(branch: BranchModel, worktree: Worktree) -> [BranchModel.LinePiece]? {
         guard worktree.branch != nil, worktree.head != nil else { return nil }
-        let line = branch.upstreamLineParts()
-        return line.upstream.map { (line.lead, $0) }
+        let pieces = branch.upstreamLinePieces()
+        return pieces.contains { if case .remote = $0 { true } else { false } } ? pieces : nil
     }
 
     /// The worktree's folder, then the branch's upstream and when Roga last

@@ -11,6 +11,11 @@ public enum Cloud {
     private static let box = 24.0
     /// The width of Lucide's lines in that box.
     public static let lineWidth = 2.0
+    /// How far above its box's bottom the cloud ends, as a share of the box's
+    /// height: its path ends at 19 of 24, and its line reaches one further. A
+    /// cloud beside words puts that on their baseline, as history's badges
+    /// put their icons, since the box's middle sits too high beside lowercase.
+    public static let bottomInset = (box - 19 - lineWidth / 2) / box
 
     /// The cloud in `rect`, a square that stands for Lucide's 24-point box, in
     /// coordinates whose y grows downward, as a flipped view and SwiftUI have

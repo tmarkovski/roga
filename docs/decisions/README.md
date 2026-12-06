@@ -42,7 +42,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [32](0032-ask-before-forcing-a-worktree-with-submodules.md) | Ask before forcing a worktree with submodules | A locked worktree offered to be forced too by [116](0116-offer-to-delete-a-locked-worktree-anyway.md) |
 | [33](0033-one-row-in-a-menu-and-the-choice-in-the-dialog.md) | Put one row in a menu, and the choice in the dialog | A commit's menu changed by [38](0038-one-delete-on-a-commit-with-its-branches-in-the-dialog.md) |
 | [34](0034-name-the-app-roga.md) | Name the app Roga, at roga.sh | Accepted |
-| [35](0035-one-cloud-for-each-remote-on-a-badge.md) | One cloud on a badge for each remote that has the branch | Each cloud given its remote's color, with the upstream's filled, by [134](0134-color-a-branch-by-the-remote-its-upstream-is-on.md) |
+| [35](0035-one-cloud-for-each-remote-on-a-badge.md) | One cloud on a badge for each remote that has the branch | Each cloud given its remote's color, with the upstream's filled, by [134](0134-color-a-branch-by-the-remote-its-upstream-is-on.md), and the other remotes' branches made to join a branch's badge wherever its upstream is, by [136](0136-say-how-far-the-branch-is-from-every-remote-that-has-it.md) |
 | [36](0036-a-solid-ink-tile-for-whats-selected-on-the-rail.md) | A solid ink tile for what's selected on the rail | Superseded by [53](0053-organizations-as-groups-in-the-list-and-add-and-settings-at-the-top.md), which removes the rail |
 | [37](0037-double-click-a-commit-to-go-to-it.md) | Double-click a commit to go to it | Accepted |
 | [38](0038-one-delete-on-a-commit-with-its-branches-in-the-dialog.md) | One Delete… on a commit, with its branches in the dialog | A commit's menu gets Revert… in [44](0044-revert-a-commit-from-its-menu-in-history.md) |
@@ -140,6 +140,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [130](0130-an-about-window-with-the-house-at-dusk.md) | An About window with the house at dusk | Accepted |
 | [131](0131-ignore-a-file-or-folder-from-its-row-and-stop-tracking-what-it-holds.md) | Ignore a file or folder from its row, and stop tracking what it holds | Accepted |
 | [132](0132-make-the-branch-rows-parts-as-tall-as-the-row-with-a-line-after-each.md) | Make the branch row's parts as tall as the row, with a line after each | Accepted |
-| [133](0133-say-the-branchs-upstream-under-its-name-and-leave-main-to-the-popover.md) | Say the branch's upstream under its name, and leave main to the popover | Accepted |
+| [133](0133-say-the-branchs-upstream-under-its-name-and-leave-main-to-the-popover.md) | Say the branch's upstream under its name, and leave main to the popover | Its line made to say how far the branch is from every other remote that has it, after the upstream, by [136](0136-say-how-far-the-branch-is-from-every-remote-that-has-it.md) |
 | [134](0134-color-a-branch-by-the-remote-its-upstream-is-on.md) | Color a branch by the remote its upstream is on | Accepted |
 | [135](0135-one-row-for-each-branch-with-a-cloud-for-each-remote-that-has-it.md) | One row for each branch, with a cloud for each remote that has it | Accepted |
+| [136](0136-say-how-far-the-branch-is-from-every-remote-that-has-it.md) | Say how far the branch is from every remote that has it | Accepted |

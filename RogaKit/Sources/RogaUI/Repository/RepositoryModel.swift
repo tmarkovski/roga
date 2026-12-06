@@ -1644,10 +1644,9 @@ final class RepositoryModel {
 
     /// The badges for the refs on one commit. A branch and its upstream share a
     /// badge when they have the same name, because they're the same thing here,
-    /// and every other remote's branch of that name joins them. Without its
-    /// upstream on the commit, a branch has no cloud to add to, so the remotes'
-    /// branches of its name share a badge of their own, as do the remotes'
-    /// branches of any one name that no branch takes (decision 135).
+    /// and every other remote's branch of that name joins them, whether the
+    /// upstream is on the commit or not. The remotes' branches of a name that no
+    /// branch here has share a badge of their own (decision 135).
     ///
     /// A local branch's badge takes its color from the remote branch it
     /// tracks, wherever that is, so `remoteBranches` says which ones exist,
@@ -1664,11 +1663,11 @@ final class RepositoryModel {
             let names = Set(refs.map(\.name))
             upstreams = Set(refs.compactMap(\.upstreamOfSameName)).intersection(names)
         }
-        // Other remotes' branches, by what the branch that shares a badge is called.
+        // Other remotes' branches, by the name of the branch here whose badge they join.
         var others: [String: [String]] = [:]
-        if !upstreams.isEmpty {
-            let sharing = Set(upstreams.compactMap(Ref.nameOnItsRemote))
-            for ref in refs where !upstreams.contains(ref.name) {
+        let sharing = Set(refs.lazy.filter { $0.kind == .branch }.map(\.shortName))
+        if !sharing.isEmpty {
+            for ref in refs where ref.kind == .remoteBranch && !upstreams.contains(ref.name) {
                 if let name = Ref.nameOnItsRemote(ref.name), sharing.contains(name) {
                     others[name, default: []].append(ref.name)
                 }
@@ -1695,10 +1694,10 @@ final class RepositoryModel {
             case .tag, .other: .tag
             }
             let upstream = ref.upstreamOfSameName.flatMap { upstreams.contains($0) ? $0 : nil }
-            let otherRemoteBranches: [String] = if ref.kind == .remoteBranch {
-                joined[ref.name] ?? []
-            } else {
-                upstream == nil ? [] : others[ref.shortName] ?? []
+            let otherRemoteBranches: [String] = switch ref.kind {
+            case .remoteBranch: joined[ref.name] ?? []
+            case .branch: others[ref.shortName] ?? []
+            case .tag, .other: []
             }
             return CommitRowContent.Badge(
                 title: ref.shortName,

@@ -596,6 +596,24 @@ struct CommitTableBadgeTests {
         #expect(CommitRowContent(shortID: "a", badges: [badge]).branches == ["refs/remotes/backup/fix", "refs/remotes/origin/fix", "refs/remotes/upstream/fix"])
     }
 
+    /// A branch whose upstream is on another commit has an outlined cloud for
+    /// each other remote's branch of its name here, in the order remotes take
+    /// colors in, and its color stays its upstream's (decision 135).
+    @Test func aBranchWhoseUpstreamIsElsewhereHasOnlyOutlinedClouds() {
+        let order = RemoteOrder(["ng", "ado", "backup"])
+        let badge = Badge(
+            title: "main", kind: .currentBranch, refName: "refs/heads/main",
+            otherRemoteBranches: ["refs/remotes/backup/main", "refs/remotes/ado/main"], tracks: "refs/remotes/ng/main"
+        ).colored(by: order)
+        #expect(badge.otherRemoteBranches == ["refs/remotes/ado/main", "refs/remotes/backup/main"])
+        #expect(badge.colors.slot == 2)
+        #expect(badge.colors.clouds == [0, 1])
+        #expect(badge.cloudCount == 2)
+        #expect(!badge.isCloudFilled(0))
+        #expect(!badge.isCloudFilled(1))
+        #expect(badge.spokenTitle == "main, current branch, in sync with ado/main and backup/main")
+    }
+
     /// With more remotes than colors, a remote's branch names its remote again
     /// when another remote has its color.
     @Test func aRemotesBranchNamesItsRemoteWhenAnotherSharesItsColor() {

@@ -24,6 +24,28 @@ public struct BranchStatus: Sendable, Hashable {
     /// What its upstream is called on the remote, as `refs/heads/fix-login`,
     /// when it tracks a branch on a remote that's configured.
     public var upstreamOnRemote: String?
+    /// The other remotes' branches of its name, which it doesn't track, and
+    /// how far it is from each (decision 136).
+    public var copies: [Copy]
+
+    /// A remote's branch of the branch's name that the branch doesn't track.
+    public struct Copy: Sendable, Hashable {
+        /// Its full name, as `refs/remotes/ado/main`.
+        public var name: String
+        /// The remote it's on.
+        public var remote: String
+        /// How many commits the branch has that it doesn't.
+        public var ahead: Int
+        /// How many commits it has that the branch doesn't.
+        public var behind: Int
+
+        public init(name: String, remote: String, ahead: Int = 0, behind: Int = 0) {
+            self.name = name
+            self.remote = remote
+            self.ahead = ahead
+            self.behind = behind
+        }
+    }
 
     public init(
         branch: String,
@@ -34,7 +56,8 @@ public struct BranchStatus: Sendable, Hashable {
         remote: String? = nil,
         pushRemote: String? = nil,
         pullRebase: String? = nil,
-        upstreamOnRemote: String? = nil
+        upstreamOnRemote: String? = nil,
+        copies: [Copy] = []
     ) {
         self.branch = branch
         self.upstream = upstream
@@ -45,6 +68,7 @@ public struct BranchStatus: Sendable, Hashable {
         self.pushRemote = pushRemote
         self.pullRebase = pullRebase
         self.upstreamOnRemote = upstreamOnRemote
+        self.copies = copies
     }
 
     /// Whether git would have to combine the branch with its upstream to pull,

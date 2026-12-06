@@ -34,9 +34,9 @@ public struct CommitRowContent: Hashable {
         public var upstream: String?
         /// The full names of other remotes' branches that this badge stands for
         /// too, because they have its name and are on this commit: for a
-        /// branch, those besides its upstream, and for a remote's branch, the
-        /// other remotes' branches of its name that no branch's badge takes
-        /// (decision 135).
+        /// branch, those besides its upstream, wherever that is, and for a
+        /// remote's branch, the other remotes' branches of its name, when no
+        /// branch here has it (decision 135).
         public var otherRemoteBranches: [String]
         /// The full name of the remote's branch that a local branch tracks,
         /// wherever it is, as long as it exists. Its remote gives the badge its
@@ -97,13 +97,16 @@ public struct CommitRowContent: Hashable {
         /// order, which it's named for and which checking it out goes to.
         public func colored(by order: RemoteOrder) -> Badge {
             var badge = self
+            func inOrder(_ names: [String]) -> [String] {
+                names.sorted { (order.slot(ofRemoteBranch: $0) ?? .max, $0) < (order.slot(ofRemoteBranch: $1) ?? .max, $1) }
+            }
             if kind == .remoteBranch, let refName, !otherRemoteBranches.isEmpty {
-                let copies = ([refName] + otherRemoteBranches).sorted {
-                    (order.slot(ofRemoteBranch: $0) ?? .max, $0) < (order.slot(ofRemoteBranch: $1) ?? .max, $1)
-                }
+                let copies = inOrder([refName] + otherRemoteBranches)
                 badge.refName = copies[0]
                 badge.title = Ref.shortName(copies[0])
                 badge.otherRemoteBranches = Array(copies.dropFirst())
+            } else {
+                badge.otherRemoteBranches = inOrder(otherRemoteBranches)
             }
             let slot: Int? = switch kind {
             case .currentBranch, .branch: tracks.flatMap(order.slot(ofRemoteBranch:))
@@ -119,13 +122,12 @@ public struct CommitRowContent: Hashable {
         }
 
         /// The full names of the remote branches its clouds stand for: a local
-        /// branch's upstream and the other remotes' branches of its name, while
-        /// they're on this commit, or a remote's branch itself and the other
+        /// branch's upstream and the other remotes' branches of its name, those
+        /// of them on this commit, or a remote's branch itself and the other
         /// remotes' branches of its name.
         public var cloudRefs: [String] {
             if kind == .remoteBranch { return refName.map { [$0] + otherRemoteBranches } ?? [] }
-            guard let upstream else { return [] }
-            return [upstream] + otherRemoteBranches
+            return [upstream].compactMap(\.self) + otherRemoteBranches
         }
 
         /// How many clouds the badge has, which is one for each remote it stands
@@ -135,11 +137,11 @@ public struct CommitRowContent: Hashable {
         }
 
         /// Whether a cloud is filled. A local branch's first cloud is its
-        /// upstream, which it tracks, and the rest are other remotes' branches
-        /// of its name, which it doesn't. A remote's branch's cloud is filled
-        /// when a branch here tracks it.
+        /// upstream, which it tracks, while that's on this commit, and the rest
+        /// are other remotes' branches of its name, which it doesn't. A remote's
+        /// branch's cloud is filled when a branch here tracks it.
         func isCloudFilled(_ index: Int) -> Bool {
-            guard kind == .remoteBranch else { return index == 0 }
+            guard kind == .remoteBranch else { return index == 0 && upstream != nil }
             let refs = cloudRefs
             return refs.indices.contains(index) && tracked.contains(refs[index])
         }
@@ -200,8 +202,8 @@ public struct CommitRowContent: Hashable {
             case .remoteBranch: parts.append("not tracked here")
             case .branch, .tag, .mark: break
             }
-            if let upstream {
-                parts.append("in sync with " + Self.listed(([upstream] + otherRemoteBranches).map(Ref.shortName)))
+            if !cloudRefs.isEmpty {
+                parts.append("in sync with " + Self.listed(cloudRefs.map(Ref.shortName)))
             }
             return parts.joined(separator: ", ")
         }

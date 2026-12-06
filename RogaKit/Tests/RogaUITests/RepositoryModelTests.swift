@@ -1190,10 +1190,6 @@ struct RowBadgeTests {
         #expect(badges.map(\.upstream) == ["refs/remotes/origin/main", "refs/remotes/origin/tm/fix"])
     }
 
-    @Test func aBranchThatTracksNothingKeepsItsOwnBadge() {
-        #expect(titles(ref("refs/heads/fix"), ref("refs/remotes/origin/fix")) == ["fix", "origin/fix"])
-    }
-
     @Test func anUpstreamOnAnotherCommitIsntMentioned() throws {
         let badges = RepositoryModel.badges(for: [ref("refs/heads/main", upstream: "refs/remotes/origin/main")], currentBranch: nil)
         #expect(badges.map(\.title) == ["main"])
@@ -1231,9 +1227,20 @@ struct RowBadgeTests {
         #expect(badges.map(\.otherRemoteBranches) == [[], ["refs/remotes/upstream/main"], [], []])
     }
 
-    @Test func anotherRemotesBranchKeepsItsOwnBadgeWithoutAnUpstreamToJoin() {
-        // The upstream has moved to another commit, so the branch has no cloud.
-        #expect(titles(ref("refs/heads/main", upstream: "refs/remotes/origin/main"), ref("refs/remotes/upstream/main")) == ["main", "upstream/main"])
+    /// Another remote's branch of a branch's name joins its badge wherever
+    /// the upstream is, as it's on the branch's row in the refs panel
+    /// (decision 135).
+    @Test func anotherRemotesBranchJoinsABranchWhoseUpstreamIsElsewhere() {
+        let badges = RepositoryModel.badges(
+            for: [ref("refs/heads/main", upstream: "refs/remotes/ng/main"), ref("refs/remotes/ado/main")],
+            currentBranch: "refs/heads/main"
+        )
+        #expect(badges.map(\.title) == ["main"])
+        #expect(badges.first?.upstream == nil)
+        #expect(badges.first?.otherRemoteBranches == ["refs/remotes/ado/main"])
+        #expect(badges.first?.cloudRefs == ["refs/remotes/ado/main"])
+        // A branch with no upstream at all takes them too.
+        #expect(titles(ref("refs/heads/fix"), ref("refs/remotes/origin/fix"), ref("refs/remotes/upstream/fix")) == ["fix"])
     }
 
     /// The remotes' branches of one name that no branch's badge takes share a
@@ -1247,8 +1254,6 @@ struct RowBadgeTests {
         #expect(onlyOnRemotes.map(\.title) == ["backup/release/2.2"])
         #expect(onlyOnRemotes.first?.kind == .remoteBranch)
         #expect(onlyOnRemotes.first?.otherRemoteBranches == ["refs/remotes/origin/release/2.2", "refs/remotes/upstream/release/2.2"])
-        // A branch with no upstream here has no cloud for them to join.
-        #expect(titles(ref("refs/heads/fix"), ref("refs/remotes/origin/fix"), ref("refs/remotes/upstream/fix")) == ["fix", "origin/fix"])
         // Other names keep badges of their own.
         #expect(titles(ref("refs/remotes/origin/fix"), ref("refs/remotes/upstream/main"), ref("refs/remotes/upstream/tm/fix")) == ["origin/fix", "upstream/main", "upstream/tm/fix"])
     }
