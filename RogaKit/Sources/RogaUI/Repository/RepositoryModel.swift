@@ -792,9 +792,11 @@ final class RepositoryModel {
     }
 
     /// Checks out a branch by its full name, as its badge does. The refs panel's
-    /// rows come here, since they have no badge.
+    /// rows come here, since they have no badge. In a jj workspace, it starts a
+    /// new change where the bookmark is (decision 149).
     func checkOut(ref name: String, showWorktree: @escaping (String, ObjectID?) -> Void) {
-        guard !isJJWorkspace, checkout == nil, branch.action == nil else { return }
+        if isJJWorkspace { return startChange(onBookmark: name) }
+        guard checkout == nil, branch.action == nil else { return }
         let commit = history?.refs.refs.first { $0.name == name }?.peeled
         if isRemoteCopyOfCurrentBranch(name) {
             if let commit { goTo(commit: commit) }
@@ -850,11 +852,16 @@ final class RepositoryModel {
     /// Goes to the commit of a row someone double-clicked away from its badges
     /// (decision 37). The commit `HEAD` is on, and the row for uncommitted changes,
     /// have nowhere to go. A row with another branch on it goes to that branch, as
-    /// the branch's badge does.
+    /// the branch's badge does. In a jj workspace, it starts a new change on
+    /// the row's, named by the first bookmark on it, if any (decision 149).
     func goToRow(_ row: Int, showWorktree: @escaping (String, ObjectID?) -> Void) {
         guard let history, row >= rowOffset, row - rowOffset < listedRows.count else { return }
         let position = listedRows[row - rowOffset]
         guard position != history.head else { return }
+        if isJJWorkspace {
+            let bookmark = badges[position]?.first { $0.canCheckOut }?.refName.map(Ref.jjName)
+            return startChange(on: history.graph.id(at: position), named: bookmark)
+        }
         // Colored, so that a badge for more than one remote's branch goes to
         // the first in the order remotes take colors in, as double-clicking it does.
         let other = badges[position]?.lazy.map { $0.colored(by: self.remoteOrder) }.first { badge in

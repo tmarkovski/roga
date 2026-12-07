@@ -324,8 +324,9 @@ struct RefsPanel: View {
             hasCommands: otherWorktree != nil,
             action: { click(branch, in: lists) },
             // There's nothing to do for the current branch, as for its badge,
-            // and a second click that picks isn't a double-click.
-            doubleAction: isCurrent ? nil : {
+            // or in a jj workspace for a bookmark that can't have a new change
+            // on it, and a second click that picks isn't a double-click.
+            doubleAction: isCurrent || (model.isJJWorkspace && !model.canStartChange(on: branch.tip)) ? nil : {
                 if !Self.clickModifiers.isDisjoint(with: [.command, .shift]) { return }
                 checkOut(branch.name)
             },
@@ -1155,7 +1156,8 @@ private struct RefRow<Trailing: View, Commands: View>: View {
         .accessibilityAction(.default) { action?() }
         .accessibilityActions {
             if let doubleAction {
-                Button("Check Out", action: doubleAction)
+                // In a jj workspace, it starts a new change (decision 149).
+                Button(isJJ ? "New Change" : "Check Out", action: doubleAction)
             }
             ForEach(extraActions, id: \.title) { extra in
                 Button(extra.title, action: extra.action)

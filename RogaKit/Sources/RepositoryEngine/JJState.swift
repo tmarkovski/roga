@@ -16,6 +16,11 @@ public struct JJState: Sendable, Hashable {
     /// it out, for the changes `jj log` shows by default, by their commits.
     /// jj counts within those first, so the prefixes stay short.
     public var shortestPrefixes: [ObjectID: Int]
+    /// The changes jj lets be rewritten, by their commits, which are the ones
+    /// history's menu offers to edit (decision 149). They're read with
+    /// `shortestPrefixes`, since the changes `jj log` shows by default hold
+    /// every one of them.
+    public var mutable: Set<ObjectID>
     /// jj's newest operations when this was read, by ID, as its op heads
     /// folder lists them, which every operation changes. An operation that
     /// moves no ref git has, such as describing the working copy, says it
@@ -34,6 +39,7 @@ public struct JJState: Sendable, Hashable {
         visibleHeads: [ObjectID] = [],
         bookmarks: [JJBookmark] = [],
         shortestPrefixes: [ObjectID: Int] = [:],
+        mutable: Set<ObjectID> = [],
         operationHeads: [String] = [],
         conflicts: JJConflictStacks = JJConflictStacks(),
         trunk: JJTrunk? = nil
@@ -42,6 +48,7 @@ public struct JJState: Sendable, Hashable {
         self.visibleHeads = visibleHeads
         self.bookmarks = bookmarks
         self.shortestPrefixes = shortestPrefixes
+        self.mutable = mutable
         self.operationHeads = operationHeads
         self.conflicts = conflicts
         self.trunk = trunk
@@ -432,16 +439,31 @@ enum JJStateParser {
         text.split(separator: "\n").compactMap { ObjectID(hex: $0) }
     }
 
+    /// Each change's commit ID, its change ID's shortest prefix, and whether
+    /// jj lets it be rewritten.
+    static let logTemplate = #"commit_id ++ "\t" ++ change_id.shortest().prefix() ++ "\t" ++ if(immutable, "immutable", "mutable") ++ "\n""#
+
     /// A commit ID and its change ID's shortest prefix on each line, with a tab
-    /// between them.
+    /// between them, from `logTemplate`.
     static func prefixLengths(_ text: String) -> [ObjectID: Int] {
         var lengths: [ObjectID: Int] = [:]
         for line in text.split(separator: "\n") {
             let parts = line.split(separator: "\t")
-            guard parts.count == 2, let id = ObjectID(hex: parts[0]), ChangeID(parts[1]) != nil else { continue }
+            guard parts.count >= 2, let id = ObjectID(hex: parts[0]), ChangeID(parts[1]) != nil else { continue }
             lengths[id] = parts[1].count
         }
         return lengths
+    }
+
+    /// The commits `logTemplate` says jj lets be rewritten.
+    static func mutable(_ text: String) -> Set<ObjectID> {
+        var commits: Set<ObjectID> = []
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "\t")
+            guard parts.count == 3, parts[2] == "mutable", let id = ObjectID(hex: parts[0]) else { continue }
+            commits.insert(id)
+        }
+        return commits
     }
 
     static func bookmarks(_ text: String, command: ProgramCommand) throws -> [JJBookmark] {

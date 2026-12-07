@@ -216,8 +216,12 @@ struct JJWorkspaceTests {
 
         // feature is on it, so the menu is about the bookmark, with nothing
         // that checks out, merges, resets or deletes through git (decision 143).
+        // The working copy is on it, so it has no new change, but it can be
+        // edited (decision 149).
         #expect(titles(model.menuEntries(forRow: row, badge: nil, showWorktree: { _, _ in })) == [
             "# feature",
+            "Edit this change",
+            "—",
             "Copy",
             "  Change ID",
             "  Commit ID",
@@ -231,7 +235,8 @@ struct JJWorkspaceTests {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("roga.test.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         let entries = model.menuEntries(forRow: row, badge: nil, pasteboard: pasteboard, showWorktree: { _, _ in })
-        guard case .submenu(_, _, _, let copy) = entries[1], case .command(_, _, _, _, let copyChange) = copy[0] else {
+        let copyMenu = entries.first { if case .submenu(let title, _, _, _) = $0 { title.plain == "Copy" } else { false } }
+        guard case .submenu(_, _, _, let copy)? = copyMenu, case .command(_, _, _, _, let copyChange) = copy[0] else {
             Issue.record("No Copy submenu")
             return
         }

@@ -115,8 +115,14 @@ enum HistoryMenu {
         /// yet, one row for each, titled by that copy's name, as in
         /// `main@origin` (decision 148).
         var track: [Choice] = []
-        /// Whether those can run now.
-        var canTrack = false
+        /// Starts a new change on the target in a jj workspace, when it can
+        /// have one (decision 149).
+        var newChange: (() -> Void)?
+        /// Moves a jj workspace's working copy to the target's change, to
+        /// work in it, when jj lets that change be rewritten (decision 149).
+        var editChange: (() -> Void)?
+        /// Whether jj's rows can run now: Track, New change and Edit.
+        var canRunJJ = false
     }
 
     /// One of the rows of a submenu that says which of a few to act on.
@@ -156,11 +162,21 @@ enum HistoryMenu {
         return entries
     }
 
-    /// The rows in a jj workspace: copying, reviewing and replaying. The
-    /// heading names a change by its change ID, which is what history's rows
-    /// show there, and a remote's bookmark as `name@remote`, as jj does.
+    /// The rows in a jj workspace: moving the working copy, tracking, copying,
+    /// reviewing and replaying. The heading names a change by its change ID,
+    /// which is what history's rows show there, and a remote's bookmark as
+    /// `name@remote`, as jj does.
     private static func jjEntries(for target: Target, in situation: Situation, actions: Actions) -> [RefMenu.Entry] {
         let name = target.ref.map(Ref.jjName)
+        var working: [RefMenu.Entry] = []
+        if let newChange = actions.newChange {
+            // On a bookmark, by its name, as `jj new main` would be.
+            let title: RefMenu.Title = if target.refIsBranch, let name { "New change on \(branch: name)" } else { "New change here" }
+            working.append(.command(title, isEnabled: actions.canRunJJ, action: newChange))
+        }
+        if let editChange = actions.editChange {
+            working.append(.command("Edit this change", isEnabled: actions.canRunJJ, action: editChange))
+        }
         var copy: [RefMenu.Entry] = []
         // A row's short ID is its change ID here, unless jj couldn't say, and
         // the refs panel's rows only know the hash.
@@ -179,8 +195,9 @@ enum HistoryMenu {
             more.append(.command("Review against \(branch: reviewBase)", action: actions.review))
         }
         let sections: [[RefMenu.Entry]] = [
-            // First, since it's the one thing here that changes anything.
-            actions.track.map { choice in .command("Track \(branch: choice.title)", isEnabled: actions.canTrack, action: choice.action) },
+            // Where git's menu has Check out.
+            working,
+            actions.track.map { choice in .command("Track \(branch: choice.title)", isEnabled: actions.canRunJJ, action: choice.action) },
             more,
             actions.replay.map { [.command("Replay history", action: $0)] } ?? [],
         ]
@@ -514,9 +531,17 @@ extension RepositoryModel {
         let short = String(commit.hex.prefix(8))
         let label = target.ref.map(Ref.shortName) ?? short
         var actions = HistoryMenu.Actions()
-        if isJJWorkspace, let ref = target.ref {
-            actions.track = trackChoices(for: ref)
-            actions.canTrack = jjEdits.canRun && !workspaceIsStale
+        if isJJWorkspace {
+            if let ref = target.ref { actions.track = trackChoices(for: ref) }
+            actions.canRunJJ = jjEdits.canRun && !workspaceIsStale
+            if canStartChange(on: commit) {
+                // On a bookmark, by its name, as in `main@origin`.
+                let name = target.refIsBranch ? target.ref.map(Ref.jjName) : nil
+                actions.newChange = { [weak self] in self?.startChange(on: commit, named: name) }
+            }
+            if canEditChange(commit) {
+                actions.editChange = { [weak self] in self?.editChange(commit) }
+            }
         }
         actions.checkOut = { [weak self] in
             guard let self, let ref = target.ref else { return }

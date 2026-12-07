@@ -178,8 +178,10 @@ struct JJReader: Sendable {
         async let heads = run(["log", "--no-graph", "-r", "visible_heads()", "-T", #"commit_id ++ "\n""#])
         async let bookmarks = run(["bookmark", "list", "--all-remotes", "-T", #"json(self) ++ "\n""#])
         // The changes `jj log` shows by default, which are the ones people work
-        // on, with the part of each change ID that's enough to name it.
-        async let prefixes = run(["log", "--no-graph", "-r", "builtin_log()", "-T", #"commit_id ++ "\t" ++ change_id.shortest().prefix() ++ "\n""#])
+        // on, with the part of each change ID that's enough to name it, and
+        // whether jj lets it be rewritten. These take in every change it does,
+        // since they include `ancestors(immutable_heads().., 2)`.
+        async let changes = run(["log", "--no-graph", "-r", "builtin_log()", "-T", JJStateParser.logTemplate])
         // The conflicted changes that can still be rewritten (decision 145).
         // jj checks each of `mutable()`, which is what hasn't been pushed to
         // the main bookmark, rather than all of history.
@@ -196,7 +198,8 @@ struct JJReader: Sendable {
             workspaces: listed,
             visibleHeads: JJStateParser.commitIDs(try await heads.text),
             bookmarks: try JJStateParser.bookmarks(try await bookmarks.text, command: try await bookmarks.command),
-            shortestPrefixes: JJStateParser.prefixLengths(try await prefixes.text),
+            shortestPrefixes: JJStateParser.prefixLengths(try await changes.text),
+            mutable: JJStateParser.mutable(try await changes.text),
             conflicts: JJConflictStacks(try JJStateParser.conflicts(try await conflicts.text, command: try await conflicts.command)),
             trunk: await trunk
         )

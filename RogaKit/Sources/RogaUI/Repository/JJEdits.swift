@@ -174,6 +174,18 @@ extension JJEdits.Words {
     static func track(_ bookmark: String) -> Self {
         Self(action: .tracking, failure: "Can't track \(bookmark)", done: "Tracked \(bookmark)", confirm: "Track")
     }
+
+    /// What starting a new change on one from history says, about it by its
+    /// bookmark, as in `main`, or by its change ID (decision 149).
+    static func new(on change: String) -> Self {
+        Self(action: .startingChange, failure: "Can't start a new change on \(change)", done: "Started a new change on \(change)", confirm: "New Change")
+    }
+
+    /// What editing a change from history says, about it by its change ID
+    /// (decision 149).
+    static func edit(_ change: String) -> Self {
+        Self(action: .editingChange, failure: "Can't edit \(change)", done: "Editing \(change)", confirm: "Edit")
+    }
     static let discardEverything = Self(
         action: .discarding,
         failure: "Can't discard",

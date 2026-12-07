@@ -469,4 +469,56 @@ struct HistoryMenuTests {
         for case let .submenu(name, _, enabled, _) in all where name.plain == "Create" { createIsEnabled = enabled }
         #expect(createIsEnabled)
     }
+
+    // MARK: A jj workspace
+
+    var jjSituation: HistoryMenu.Situation {
+        HistoryMenu.Situation(head: head, isJJ: true)
+    }
+
+    /// Where git's menu has Check out, a change in a jj workspace has a new
+    /// change on it and editing it, each only where the model says it can
+    /// (decision 149).
+    @Test func aJJChangeStartsANewChangeOrIsEdited() {
+        var ran: [String] = []
+        var actions = HistoryMenu.Actions()
+        actions.newChange = { ran.append("new") }
+        actions.editChange = { ran.append("edit") }
+        actions.canRunJJ = true
+        let all = entries(target(), jjSituation, actions: actions)
+        #expect(titles(all) == ["# 11111111", "New change here", "Edit this change", "-", "Copy ▸"])
+        for case let .command(_, _, _, _, action) in all { action() }
+        #expect(ran == ["new", "edit"])
+
+        actions.editChange = nil
+        #expect(titles(entries(target(), jjSituation, actions: actions)) == ["# 11111111", "New change here", "-", "Copy ▸"])
+        actions.newChange = nil
+        #expect(titles(entries(target(), jjSituation, actions: actions)) == ["# 11111111", "Copy ▸"])
+    }
+
+    /// On a bookmark, the new change is on the bookmark, by jj's name for it,
+    /// before tracking it.
+    @Test func aJJBookmarkStartsANewChangeOnItByName() throws {
+        var actions = HistoryMenu.Actions()
+        actions.newChange = {}
+        actions.track = [HistoryMenu.Choice(title: "main@origin") {}]
+        actions.canRunJJ = true
+        let all = entries(target(ref: "refs/remotes/origin/main"), jjSituation, actions: actions)
+        #expect(titles(all) == ["# main@origin", "New change on main@origin", "-", "Track main@origin", "-", "Copy ▸"])
+        let row = try #require(all.compactMap { entry -> RefMenu.Title? in
+            if case let .command(title, _, _, _, _) = entry, title.plain.hasPrefix("New") { title } else { nil }
+        }.first)
+        #expect(row.parts.contains(.branch("main@origin")))
+        // A tag's is on its commit.
+        #expect(titles(entries(target(ref: "refs/tags/v1"), jjSituation, actions: actions)).contains("New change here"))
+    }
+
+    @Test func jjsRowsWaitForWhatsRunning() {
+        var actions = HistoryMenu.Actions()
+        actions.newChange = {}
+        actions.editChange = {}
+        let all = entries(target(), jjSituation, actions: actions)
+        #expect(isEnabled("New change here", in: all) == false)
+        #expect(isEnabled("Edit this change", in: all) == false)
+    }
 }

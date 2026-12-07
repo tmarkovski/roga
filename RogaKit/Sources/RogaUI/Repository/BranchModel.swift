@@ -48,6 +48,9 @@ final class BranchModel {
         case rebasingOntoTrunk
         /// Making a jj bookmark follow its copy on a remote (decision 148).
         case tracking
+        /// Moving a jj workspace's working copy to a change from history, to
+        /// work in it (decision 149).
+        case editingChange
 
         /// Whether this sends commits to a remote or brings them from one, as
         /// a push, a force push and deleting from a remote, which pushes too,
@@ -87,6 +90,7 @@ final class BranchModel {
             case .cancellingResolve: "Going back…"
             case .rebasingOntoTrunk: "Rebasing…"
             case .tracking: "Tracking…"
+            case .editingChange: "Switching…"
             }
         }
     }

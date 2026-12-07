@@ -285,6 +285,93 @@ struct JJEditingTests {
         #expect(model.trackChoices(for: "refs/heads/main").isEmpty)
     }
 
+    /// History's row for a commit.
+    func row(of commit: String?, in model: RepositoryModel) throws -> Int {
+        let id = try #require(commit.flatMap { ObjectID(hex: $0) })
+        return try #require((0..<model.rowCount).first { model.commit(atRow: $0) == id })
+    }
+
+    /// The rows of a menu that can run now, by their titles.
+    func enabledCommands(_ entries: [RefMenu.Entry]) -> [(title: String, action: () -> Void)] {
+        entries.compactMap { entry in
+            guard case .command(let title, _, let isEnabled, _, let action) = entry, isEnabled else { return nil }
+            return (title.plain, action)
+        }
+    }
+
+    /// Double-clicking a bookmark, on its badge or its row in the refs panel,
+    /// starts a new change where it is, and the working copy's files stay in
+    /// their change (decision 149).
+    @Test func doubleClickingABookmarkStartsANewChangeThere() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let edited = try await repository.log("@", "change_id")
+
+        model.checkOut(ref: "refs/heads/main") { _, _ in }
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Started a new change on main")
+        #expect(try await repository.log("@-", "commit_id") == repository.commits["base"])
+        #expect(try await repository.log("@", "empty") == "true")
+        #expect(try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8) == JJRepository.baseLines)
+        #expect(try await repository.log(edited, "empty") == "false")
+        #expect(model.history?.jj?.visibleHeads.contains(try #require(ObjectID(hex: try await repository.log(edited, "commit_id")))) == true)
+    }
+
+    /// Double-clicking a row starts a new change on it, named by its
+    /// bookmark, except on the change the working copy is on, and on another
+    /// workspace's working copy (decision 149).
+    @Test func doubleClickingARowStartsANewChangeOnIt() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let edited = try await repository.log("@", "commit_id")
+
+        for commit in ["parent", "agent work"] {
+            model.goToRow(try row(of: repository.commits[commit], in: model)) { _, _ in }
+            await settled(model)
+            #expect(try await repository.log("@", "commit_id") == edited, "\(commit)")
+        }
+
+        model.goToRow(try row(of: repository.commits["base"], in: model)) { _, _ in }
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Started a new change on main")
+        #expect(try await repository.log("@-", "commit_id") == repository.commits["base"])
+    }
+
+    /// A change's menu offers a new change on it and editing it, only where
+    /// jj lets it be rewritten, and neither on another workspace's working
+    /// copy. Editing moves the working copy into it (decision 149).
+    @Test func aChangesMenuStartsANewChangeOrEditsIt() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let edited = try await repository.log("@", "change_id")
+        func titles(_ commit: String) throws -> [String] {
+            let entries = model.menuEntries(forRow: try row(of: repository.commits[commit], in: model), badge: nil) { _, _ in }
+            return enabledCommands(entries).map(\.title).filter { $0.hasPrefix("New") || $0.hasPrefix("Edit") }
+        }
+        // main is on the trunk.
+        #expect(try titles("base") == ["New change on main"])
+        // The working copy is on the parent.
+        #expect(try titles("parent") == ["Edit this change"])
+        #expect(try titles("agent work").isEmpty)
+        // A bookmark's row in the refs panel, as its badge.
+        let parentID = try #require(repository.commits["parent"].flatMap { ObjectID(hex: $0) })
+        let feature = model.menuEntries(forBranch: "refs/heads/feature", tip: parentID, delete: nil) { _, _ in }
+        #expect(enabledCommands(feature).map(\.title).filter { $0.hasPrefix("New") || $0.hasPrefix("Edit") } == ["Edit this change"])
+
+        let entries = model.menuEntries(forRow: try row(of: repository.commits["parent"], in: model), badge: nil) { _, _ in }
+        try #require(enabledCommands(entries).first { $0.title == "Edit this change" }).action()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished?.hasPrefix("Editing ") == true)
+        #expect(try await repository.log("@", "commit_id") == repository.commits["parent"])
+        #expect(try String(contentsOfFile: repository.main + "/p.txt", encoding: .utf8) == "from the parent\n")
+        // The files that were in the working copy stay in their change, on top.
+        #expect(try await repository.log(edited, "parents.map(|p| p.commit_id()).join(\",\")") == repository.commits["parent"])
+        #expect(try await repository.log(edited, "empty") == "false")
+    }
+
     @Test func anEmptyWorkingCopyKeepsItsRowToBeDescribed() async throws {
         let repository = try await JJRepository.makeForEditing()
         let model = try await model(in: repository.main)

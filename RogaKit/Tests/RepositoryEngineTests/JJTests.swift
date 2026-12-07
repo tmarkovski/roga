@@ -273,6 +273,13 @@ struct JJReadingTests {
         #expect(Set(state.shortestPrefixes.keys) == Set(changeIDs.keys))
         let prefixes = state.shortestPrefixes.map { id, length in changeIDs[id]!.prefix(length) }
         #expect(Set(prefixes).count == prefixes.count)
+
+        // Read with them are all the changes jj lets be rewritten, which
+        // history's menu offers to edit (decision 149).
+        let mutable = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=mutable()", "--template=commit_id ++ \"\\n\"")
+        #expect(state.mutable == Set(JJStateParser.commitIDs(mutable)))
+        #expect(state.mutable.contains(commit("above right")))
+        #expect(!state.mutable.contains(commit("base")))
     }
 
     @Test func historyShowsWhatJJShowsButItsOwnWorkingCopy() async throws {
