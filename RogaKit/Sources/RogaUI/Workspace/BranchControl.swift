@@ -504,7 +504,7 @@ private struct FetchButton: View {
                 FetchDrop(isFetching: branch.isFetching)
             }
             .buttonStyle(.icon(size: BranchBar.buttonSize))
-            .disabled(branch.status?.remote == nil)
+            .disabled(branch.fetchRemote == nil)
             .help(branch.fetchHelp(now: context.date))
             .accessibilityLabel("Fetch")
             .accessibilityValue(branch.isFetching ? "Fetching" : "")
@@ -622,7 +622,18 @@ struct BranchMenuItems: View {
     var newWorktree: (() -> Void)?
 
     var body: some View {
-        if let status = branch.status {
+        if branch.isJJWorkspace {
+            // A jj workspace has no branch to pull, and `↓` rebases the
+            // working copy onto the trunk there instead (decision 148).
+            let pull = branch.jjPull()
+            item(JJPullChoice.menuTitle(pull, inMenuBar: isInMenuBar), icon: .pull, action: branch.pull)
+                .keyboardShortcut(RepositoryCommands.pullShortcut)
+                .disabled(pull == nil || branch.isBusy)
+            item("Fetch", icon: .fetch, action: branch.fetch)
+                .keyboardShortcut(RepositoryCommands.fetchShortcut)
+                .disabled(branch.fetchRemote == nil || branch.isBusy)
+            Divider()
+        } else if let status = branch.status {
             Text(branch.summary())
             Divider()
             // With nothing in the git config to say how, a pull asks first.
@@ -1017,11 +1028,19 @@ struct BranchCounts: View {
                     // shows nothing at either end.
                     .transition(.identity)
             } else if branch.isJJWorkspace {
+                let pull = branch.jjPull()
                 let pushes = branch.jjPushes()
                 let offersNewBookmark = branch.jjNewBookmark() != nil
-                if !pushes.isEmpty || offersNewBookmark {
-                    jjPush(pushes, offersNewBookmark: offersNewBookmark)
-                        .transition(roomOpening(keepsTrailingEnd: true))
+                if pull != nil || !pushes.isEmpty || offersNewBookmark {
+                    HStack(spacing: 2) {
+                        if let pull {
+                            jjPullCount(pull)
+                        }
+                        if !pushes.isEmpty || offersNewBookmark {
+                            jjPush(pushes, offersNewBookmark: offersNewBookmark)
+                        }
+                    }
+                    .transition(roomOpening(keepsTrailingEnd: true))
                 }
             } else if branch.unfinished == nil, let status = branch.status {
                 // A worktree that's stuck says so after the branch instead, and
@@ -1051,6 +1070,21 @@ struct BranchCounts: View {
         .fixedSize()
         .help(branch.pullHelp)
         .accessibilityLabel("Pull \(status.behind.formatted())")
+        .onHover { branch.preview($0 ? .pull : nil) }
+    }
+
+    /// `↓` in a jj workspace, while the trunk has changes the working copy
+    /// doesn't. A click rebases the working copy onto the trunk (decision 148).
+    private func jjPullCount(_ pull: JJPullChoice) -> some View {
+        Button(action: branch.pull) {
+            BranchCount(icon: .pull, text: pull.count.formatted(), isOrange: true)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(branch.isBusy)
+        .help(pull.help)
+        .accessibilityLabel("Rebase onto \(pull.name)")
+        .accessibilityValue(pull.count == 1 ? "1 change" : "\(pull.count.formatted()) changes")
         .onHover { branch.preview($0 ? .pull : nil) }
     }
 

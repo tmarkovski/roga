@@ -184,6 +184,7 @@ struct JJReader: Sendable {
         // jj checks each of `mutable()`, which is what hasn't been pushed to
         // the main bookmark, rather than all of history.
         async let conflicts = run(["log", "--no-graph", "-r", "mutable() & conflicts()", "-T", JJStateParser.conflictTemplate])
+        async let trunk = trunk()
         var listed = try JJStateParser.workspaces(try await workspaces.text, command: try await workspaces.command)
         // Read with the rest, so that whether each workspace is stale comes
         // from one look, rather than from a list of worktrees git read at
@@ -196,8 +197,24 @@ struct JJReader: Sendable {
             visibleHeads: JJStateParser.commitIDs(try await heads.text),
             bookmarks: try JJStateParser.bookmarks(try await bookmarks.text, command: try await bookmarks.command),
             shortestPrefixes: JJStateParser.prefixLengths(try await prefixes.text),
-            conflicts: JJConflictStacks(try JJStateParser.conflicts(try await conflicts.text, command: try await conflicts.command))
+            conflicts: JJConflictStacks(try JJStateParser.conflicts(try await conflicts.text, command: try await conflicts.command)),
+            trunk: await trunk
         )
+    }
+
+    /// The most changes ↓ counts (decision 148).
+    static let trunkLimit = 10_000
+
+    /// The trunk, and the changes it has that this workspace's working copy
+    /// doesn't, or nil when the folder isn't a workspace or jj has no trunk
+    /// (decision 148). It's nil too when jj can't say, as with a `trunk()` the
+    /// user's config breaks, which leaves ↓ off rather than history unread.
+    @concurrent
+    func trunk() async -> JJTrunk? {
+        guard RepositoryLocation.isJJWorkspace(workspace),
+              let result = try? await run(["log", "--no-graph", "--limit", String(Self.trunkLimit), "-r", "trunk() | (@..trunk())", "-T", JJStateParser.trunkTemplate])
+        else { return nil }
+        return try? JJStateParser.trunk(result.text, command: result.command)
     }
 
     /// The files a change has conflicts in, by their paths from the top of

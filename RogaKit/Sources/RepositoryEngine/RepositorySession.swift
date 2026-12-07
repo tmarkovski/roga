@@ -654,6 +654,9 @@ public actor RepositorySession {
         minimumInterval: Duration = quietFetchInterval,
         timeLimit: Duration = .seconds(60)
     ) async -> FetchRecord {
+        // Before anything else can start one, so that no other fetch starts
+        // while it's found.
+        let jj = await jjFetcher(from: (location.commonDirectory as NSString).deletingLastPathComponent)
         if let runningFetch {
             _ = await runningFetch.value
             return lastFetch()
@@ -664,7 +667,13 @@ public actor RepositorySession {
         let command = RemoteCommands.quietFetch(from: remote, in: location.commonDirectory)
         await runFetch(isQuiet: true) { () async throws(any Error) in
             try await withThrowingTaskGroup { group in
-                group.addTask { _ = try await git.run(command) }
+                group.addTask {
+                    if let jj {
+                        try await jj.fetch(from: remote, environment: RemoteCommands.quietEnvironment, priority: .utility)
+                    } else {
+                        _ = try await git.run(command)
+                    }
+                }
                 group.addTask {
                     try await Task.sleep(for: timeLimit)
                     throw RepositoryError.fetchTookTooLong
@@ -682,17 +691,40 @@ public actor RepositorySession {
         ["fetch", remote]
     }
 
+    /// What a fetch someone asks for runs in a repository jj shares, as
+    /// someone would type it, which the Fetch button's tooltip shows
+    /// (decision 148).
+    public nonisolated static func jjFetchCommand(from remote: String) -> String {
+        (["jj"] + JJWriter.fetchArguments(from: remote)[0]).map(ShellQuoting.quoted).joined(separator: " ")
+    }
+
     /// Fetches because someone asked to, whenever Roga last did.
     ///
-    /// - Throws: `GitError` when git can't fetch, which says why.
+    /// - Throws: `GitError` when git can't fetch, or `JJError` when jj can't,
+    ///   which says why.
     public func fetch(from remote: String, in worktree: String) async throws {
         await clearTheWayForSomeone()
         let git = git
+        let jj = await jjFetcher(from: worktree)
         let command = RemoteCommands.asked(Self.fetchArguments(from: remote), in: worktree)
         lastQuietFetch = .now
-        if let error = await runFetch(isQuiet: false, { () async throws(any Error) in _ = try await git.run(command) }) {
+        if let error = await runFetch(isQuiet: false, { () async throws(any Error) in
+            if let jj {
+                try await jj.fetch(from: remote)
+            } else {
+                _ = try await git.run(command)
+            }
+        }) {
             throw error
         }
+    }
+
+    /// What fetches in a repository jj shares, so that jj's bookmarks move
+    /// with their remotes' copies at once, or nil to fetch with git, outside
+    /// one or without a jj Roga can run (decision 148).
+    nonisolated func jjFetcher(from worktree: String) async -> JJWriter? {
+        guard location.isJJ, let folder = try? await jjFolder(from: worktree) else { return nil }
+        return try? await jjWriter(in: folder)
     }
 
     /// Clears the way for something someone asked for, which can't run alongside

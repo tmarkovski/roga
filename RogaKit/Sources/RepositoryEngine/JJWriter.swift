@@ -59,6 +59,14 @@ public enum JJEdit: Sendable, Hashable {
     /// Updates the files of a workspace that another workspace's rewrite left
     /// behind, which jj calls stale.
     case updateStale
+    /// Moves every change between the trunk and the working copy onto the
+    /// trunk, with the bookmarks on them, as `jj rebase -b @` does. The trunk
+    /// is named as jj reads a revision (decision 148).
+    case rebaseOntoTrunk(String)
+    /// Makes a bookmark here follow its copy on a remote, by their names, so
+    /// that every later fetch moves it. jj makes the bookmark here when
+    /// there's none, and moves it up when it's behind (decision 148).
+    case track(bookmark: String, remote: String)
 
     /// jj's arguments, before the selection's.
     var arguments: [String] {
@@ -79,7 +87,16 @@ public enum JJEdit: Sendable, Hashable {
         case .abandon(let change): ["abandon", change]
         case .revert(let operation): ["operation", "revert", operation]
         case .updateStale: ["workspace", "update-stale"]
+        case .rebaseOntoTrunk(let trunk): ["rebase", "--branch", "@", "--destination", trunk]
+        case .track(let bookmark, let remote): ["bookmark", "track", Self.pattern(bookmark), "--remote", Self.pattern(remote)]
         }
+    }
+
+    /// A name as jj reads a pattern that matches only that name: as it is,
+    /// unless it has something jj's globs or its pattern kinds would read,
+    /// which git's names mostly can't have.
+    static func pattern(_ name: String) -> String {
+        name.contains(where: { "*?[]{}\\:".contains($0) }) ? "exact:" + name : name
     }
 
     var selection: JJSelection? {
@@ -102,7 +119,10 @@ public enum JJEdit: Sendable, Hashable {
         case .squash, .squashEverything: "@-"
         case .split, .discard, .discardEverything, .describe, .commit: "@"
         case .abandon(let change): change
-        case .new, .newOn, .edit, .resolve, .revert, .updateStale: nil
+        // What `--branch` moves: the oldest changes the trunk doesn't have,
+        // and everything on top of them.
+        case .rebaseOntoTrunk(let trunk): "roots(\(trunk)..@)"
+        case .new, .newOn, .edit, .resolve, .revert, .updateStale, .track: nil
         }
     }
 
@@ -189,6 +209,31 @@ struct JJWriter: Sendable {
         try await run(Self.gitArguments(git) + ["workspace", "remove", name])
     }
 
+    /// Fetches from a remote, then writes what moved to git's refs, without
+    /// recording the files on disk first, which a fetch has no need of
+    /// (decision 148). With `--ignore-working-copy`, jj leaves git's refs as
+    /// they were until it next runs without it, and Roga reads branches from
+    /// git, so `jj git export` writes them. Neither adds an operation when
+    /// nothing changed.
+    ///
+    /// jj runs git to fetch, so it's told the one Roga runs, as for a push.
+    ///
+    /// - Parameters:
+    ///   - environment: Variables for jj and the git it runs, as the fetch
+    ///     Roga runs by itself sets to stop git from asking for anything.
+    ///   - priority: How soon the system runs it.
+    func fetch(from remote: String, environment: [String: String] = [:], priority: GitCommand.Priority = .normal) async throws {
+        let commands = Self.fetchArguments(from: remote)
+        try await run(["--ignore-working-copy"] + Self.gitArguments(git) + commands[0], environment: environment, priority: priority)
+        try await run(["--ignore-working-copy"] + commands[1], environment: environment, priority: priority)
+    }
+
+    /// What a fetch runs, by the arguments after `jj` that someone would type,
+    /// for the Fetch button's tooltip too.
+    static func fetchArguments(from remote: String) -> [[String]] {
+        [["git", "fetch", "--remote", JJEdit.pattern(remote)], ["git", "export"]]
+    }
+
     /// Pushes one bookmark to a remote. jj checks that the remote's copy is
     /// where it last saw it, and refuses a change with no description or with
     /// a conflict.
@@ -238,8 +283,13 @@ struct JJWriter: Sendable {
     /// The arguments every command starts with: nothing meant for a terminal.
     static let ownArguments = ["--no-pager", "--color=never"]
 
-    private func run(_ arguments: [String]) async throws {
+    private func run(_ arguments: [String], environment: [String: String] = [:], priority: GitCommand.Priority = .normal) async throws {
         var command = ProgramCommand(jj.executable, Self.ownArguments + arguments, in: workspace)
+        // jj runs git to fetch and push, and git asks in the window for a
+        // credential while someone waits for it, as with git's own commands
+        // (decisions 144 and 148).
+        command.environment = GitPrompts.environment.merging(environment) { $1 }
+        command.priority = priority
         // jj opens an editor for a description it has to ask about, which it
         // can't do here. With this it fails and says why instead.
         command.environment["JJ_EDITOR"] = "/usr/bin/false"

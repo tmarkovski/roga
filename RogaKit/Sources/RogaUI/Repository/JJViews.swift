@@ -285,3 +285,29 @@ nonisolated struct JJPushChoice: Equatable, Sendable, Identifiable {
     /// What its tooltip says: the commands it runs.
     var help: String { push.shownCommands.joined(separator: "\n") }
 }
+
+/// What `↓` does in a jj workspace: it rebases the working copy onto the
+/// trunk, which has changes the working copy doesn't (decision 148).
+nonisolated struct JJPullChoice: Equatable, Sendable {
+    var trunk: JJTrunk
+
+    /// What it calls the trunk, as in `main@origin`.
+    var name: String { trunk.name ?? "the trunk" }
+
+    var edit: JJEdit { .rebaseOntoTrunk(trunk.revision) }
+
+    /// How many changes come in, which `↓` shows.
+    var count: Int { trunk.missing.count }
+
+    /// What a menu calls it: in title case in the menu bar's Workspace menu,
+    /// and in sentence case in the window's. A trunk's name stays as it is.
+    static func menuTitle(_ pull: JJPullChoice?, inMenuBar: Bool) -> String {
+        "Rebase onto " + (pull?.trunk.name ?? (inMenuBar ? "Trunk" : "trunk"))
+    }
+
+    /// What its tooltip says: what it does, and the command.
+    var help: String {
+        let changes = count == 1 ? "1 change" : "\(count.formatted()) changes"
+        return "Rebase onto \(name), which has \(changes) the working copy doesn't\n\(edit.shownCommand)"
+    }
+}

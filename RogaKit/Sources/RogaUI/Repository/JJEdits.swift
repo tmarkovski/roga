@@ -162,6 +162,18 @@ extension JJEdits.Words {
     static let new = Self(action: .startingChange, failure: "Can't start a new change", done: "Started a new change", confirm: "New Change")
     static let updateStale = Self(action: .updatingWorkspace, failure: "Can't update the working copy", done: "Updated the working copy", confirm: "Update")
     static let revert = Self(action: .revertingOperation, failure: "Can't revert the operation", done: "Reverted the operation", confirm: "Revert")
+
+    /// What `↓` says in a jj workspace, about the trunk by its name, as in
+    /// `main@origin` (decision 148).
+    static func rebase(onto trunk: String) -> Self {
+        Self(action: .rebasingOntoTrunk, failure: "Can't rebase onto \(trunk)", done: "Rebased onto \(trunk)", confirm: "Rebase")
+    }
+
+    /// What tracking a remote's bookmark says, by its name, as in
+    /// `main@origin` (decision 148).
+    static func track(_ bookmark: String) -> Self {
+        Self(action: .tracking, failure: "Can't track \(bookmark)", done: "Tracked \(bookmark)", confirm: "Track")
+    }
     static let discardEverything = Self(
         action: .discarding,
         failure: "Can't discard",
