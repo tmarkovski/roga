@@ -729,7 +729,8 @@ public struct WorkspaceView: View {
     /// not exist (decision 82).
     ///
     /// In a repository jj shares, it makes a jj workspace named `name`
-    /// instead (decision 146).
+    /// instead (decision 146), which from a git worktree starts on that
+    /// worktree's branch (decision 147).
     ///
     /// - Returns: What git or jj said if it refused, which the popover shows.
     private func createWorktree(from row: WorktreeSelection, named name: String) async -> String? {
@@ -743,7 +744,8 @@ public struct WorkspaceView: View {
         let isCreated: (Worktree) -> Bool
         do {
             if session.location.isJJ {
-                let folder = Self.resolved(try await session.create(NewWorkspace(name: name), from: row.worktree))
+                let revision = repository.worktrees.first { $0.path == row.worktree }?.newWorkspaceStart?.revision
+                let folder = Self.resolved(try await session.create(NewWorkspace(name: name, revision: revision), from: row.worktree))
                 isCreated = { Self.resolved($0.path) == folder }
             } else {
                 try await session.create(NewBranch(name: name, inNewWorktree: true), in: row.worktree)

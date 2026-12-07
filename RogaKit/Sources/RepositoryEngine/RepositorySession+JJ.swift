@@ -56,9 +56,27 @@ public struct JJPush: Sendable, Hashable {
 /// (decision 146).
 public struct NewWorkspace: Sendable, Hashable {
     public var name: String
+    /// What its working copy starts on, as jj reads a revision, or nil for
+    /// where jj's `revsets.workspace-add` setting says. From a git worktree
+    /// it's that worktree's branch (decision 147).
+    public var revision: String?
 
-    public init(name: String) {
+    public init(name: String, revision: String? = nil) {
         self.name = name
+        self.revision = revision
+    }
+
+    /// A branch's name as jj reads it in a revision: as it is when it's
+    /// made of letters, digits and `_ / . + -` and ends in a letter, digit
+    /// or `_`, and otherwise quoted. jj reads `@` as naming a remote, and a
+    /// trailing `-` or `+` as a parent or a child.
+    public static func revision(naming name: String) -> String {
+        let scalars = name.unicodeScalars
+        let isPlain = !scalars.isEmpty && scalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "_/.+-".unicodeScalars.contains($0)) }
+            && scalars.last.map { CharacterSet.alphanumerics.contains($0) || $0 == "_" } == true
+            && !name.hasPrefix("-") && !name.hasPrefix(".") && !name.contains("..")
+        if isPlain { return name }
+        return "\"" + name.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
     }
 
     /// Its folder, from the workspace jj runs in, named as a new worktree's
@@ -70,7 +88,7 @@ public struct NewWorkspace: Sendable, Hashable {
     /// jj's arguments. Without `-r`, jj starts the working copy where its
     /// `revsets.workspace-add` setting says.
     public var arguments: [String] {
-        ["workspace", "add", "--name", name, folder]
+        ["workspace", "add", "--name", name] + (revision.map { ["-r", $0] } ?? []) + [folder]
     }
 }
 

@@ -14,6 +14,20 @@ struct NewWorkspaceTests {
         #expect(NewWorkspace(name: "tm/fix").arguments == ["workspace", "add", "--name", "tm/fix", "../tm-fix"])
     }
 
+    /// From a git worktree, a workspace starts on its branch (decision 147).
+    @Test func aWorkspaceCanStartOnABranch() {
+        #expect(NewWorkspace(name: "review", revision: "tm/fix-login").arguments == ["workspace", "add", "--name", "review", "-r", "tm/fix-login", "../review"])
+    }
+
+    @Test func aBranchNameIsQuotedOnlyWhenJJWouldReadItAsARevset() {
+        #expect(NewWorkspace.revision(naming: "tm/jj-migration-dogfooding-fb44e2") == "tm/jj-migration-dogfooding-fb44e2")
+        #expect(NewWorkspace.revision(naming: "feature/v1.2+rc_3") == "feature/v1.2+rc_3")
+        #expect(NewWorkspace.revision(naming: "weird@at") == #""weird@at""#)
+        #expect(NewWorkspace.revision(naming: "ends-") == #""ends-""#)
+        #expect(NewWorkspace.revision(naming: "café") == #""café""#)
+        #expect(NewWorkspace.revision(naming: #"say"hi\"#) == #""say\"hi\\""#)
+    }
+
     @Test func aNewBookmarkIsCreatedRatherThanSet() throws {
         let commit = try #require(ObjectID(hex: "0123456789abcdef0123456789abcdef01234567"))
         let push = JJPush(bookmark: "review", remote: "origin", move: .init(commit: commit), createsBookmark: true)
@@ -82,6 +96,30 @@ struct JJWorkspaceLifecycleTests {
 
         #expect(resolved(folder) == resolved(repository.root + "/review"))
         #expect(RepositoryLocation.isJJWorkspace(folder))
+    }
+
+    /// The new workspace's working copy is a change on top of the git
+    /// worktree's branch, and the worktree keeps its files (decision 147).
+    @Test func aWorkspaceFromAGitWorktreeStartsOnItsBranch() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let git = try await TestGit.make()
+        let plain = repository.root + "/elsewhere/tm-fix@home"
+        _ = try await git.text(GitCommand(["worktree", "add", "--quiet", "-b", "tm/fix@home", plain, "main"], in: repository.main))
+        try repository.write("fixed\n", to: "fix.txt", in: plain)
+        _ = try await git.text(GitCommand(["add", "fix.txt"], in: plain))
+        _ = try await git.text(GitCommand(["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "Fix"], in: plain))
+        let fixed = try await git.text(GitCommand(["rev-parse", "HEAD"], in: plain))
+        try repository.write("not yet\n", to: "wip.txt", in: plain)
+        let session = try await session(repository)
+
+        let folder = try await session.create(NewWorkspace(name: "fix", revision: NewWorkspace.revision(naming: "tm/fix@home")), from: plain)
+
+        #expect(resolved(folder) == resolved(repository.root + "/fix"))
+        #expect(try await repository.log("parents(fix@)", "commit_id") == fixed)
+        #expect(try String(contentsOfFile: folder + "/fix.txt", encoding: .utf8) == "fixed\n")
+        #expect(!FileManager.default.fileExists(atPath: folder + "/wip.txt"))
+        #expect(FileManager.default.fileExists(atPath: plain + "/wip.txt"))
+        #expect(try await git.text(GitCommand(["symbolic-ref", "--short", "HEAD"], in: plain)) == "tm/fix@home")
     }
 
     @Test func aTakenNameIsRefused() async throws {
