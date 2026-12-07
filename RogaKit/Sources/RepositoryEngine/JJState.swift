@@ -323,6 +323,23 @@ enum JJStateParser {
         }
     }
 
+    /// Each change a new workspace would start on, on a line of its own: its
+    /// change ID's first eight letters, a tab, and its bookmarks here with
+    /// spaces between them, which no bookmark's name has (decision 146).
+    static let workspaceStartTemplate = #"change_id.shortest(8) ++ "\t" ++ local_bookmarks.map(|b| b.name()).join(" ") ++ "\n""#
+
+    /// Names each change by its first bookmark, or by its change ID when it
+    /// has none.
+    static func workspaceStart(_ text: String, command: ProgramCommand) throws -> [String] {
+        try text.split(separator: "\n").map { line in
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard parts.count == 2, ChangeID(parts[0]) != nil else {
+                throw JJError.unexpectedOutput(command, String(line))
+            }
+            return String(parts[1].split(separator: " ").first ?? parts[0])
+        }
+    }
+
     /// One commit ID on each line.
     static func commitIDs(_ text: String) -> [ObjectID] {
         text.split(separator: "\n").compactMap { ObjectID(hex: $0) }

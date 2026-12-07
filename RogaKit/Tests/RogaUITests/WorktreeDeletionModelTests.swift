@@ -504,3 +504,42 @@ struct WorktreeDeletionModelTests {
         #expect(pending.commits.map(\.subject) == ["Detached"])
     }
 }
+
+/// Deleting a jj workspace from the sidebar, in jj's words (decision 146).
+@Suite(.enabled(if: JJRepository.isAvailable), .timeLimit(.minutes(1)))
+struct JJWorkspaceDeletionModelTests {
+    @Test func asksAboutALockedWorkspaceAndKeepsItsFilesInItsChange() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try repository.write("kept\n", to: "kept.txt", in: repository.agent)
+        _ = try await TestGit.make().text(GitCommand(["worktree", "lock", "--reason", "agent running", repository.agent], in: repository.main))
+        let list = RepositoryList(store: RepositoryStore(file: URL(filePath: repository.root + "/support/repositories.json")))
+        await list.connect(git: try await TestGit.make())
+        _ = try await list.add(folder: repository.main)
+        let listed = try #require(list.repositories.first)
+        await list.refresh()
+        let agent = try #require(listed.worktrees.first { $0.jjWorkspace == "agent" })
+        let model = WorktreeDeletionModel()
+
+        model.askToDelete(agent, in: listed, list: list)
+        await model.running?.value
+
+        #expect(model.failure == nil)
+        let dialog = model.dialog(for: try #require(model.pending))
+        #expect(dialog.title == "Delete the workspace agent?")
+        #expect(dialog.message?.plain == "This workspace is locked and may still be in use. Removing its Git worktree requires two force flags.")
+        #expect(dialog.cards == [[.fact("2 changed files", "stay in the working copy's change")]])
+        #expect(dialog.switches.isEmpty)
+        #expect(dialog.terminal == [
+            .program(ProgramCommand("jj", ["workspace", "remove", "agent"])),
+            .command(["worktree", "remove", "--force", "--force", agent.path]),
+        ])
+        #expect(dialog.buttons.map(\.title) == ["Cancel", "Delete Anyway"])
+
+        model.confirm()
+        await model.running?.value
+        #expect(model.failure == nil)
+        #expect(!FileManager.default.fileExists(atPath: repository.agent))
+        #expect(listed.worktrees.count == 1)
+        #expect(!(try await repository.log(#"files("kept.txt")"#, "change_id")).isEmpty)
+    }
+}

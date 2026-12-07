@@ -538,6 +538,11 @@ final class BranchModel {
     /// The pushes `↑` offers in a jj workspace, which go through jj, since
     /// there's no branch checked out for git to push (decision 142).
     @ObservationIgnored var jjPushes: () -> [JJPushChoice] = { [] }
+    /// Where `↑` can push under a new bookmark in a jj workspace, if it can
+    /// (decision 146).
+    @ObservationIgnored var jjNewBookmark: () -> JJNewBookmark? = { nil }
+    /// The new bookmark `↑`'s popover names, while it shows.
+    var newBookmark: JJNewBookmark?
     /// The conflict a jj workspace's working copy is on, or the one it's
     /// resolving, and what the branch row's buttons for it do (decision 145).
     @ObservationIgnored var jjConflict: () -> JJConflictLine? = { nil }
@@ -1057,6 +1062,23 @@ final class BranchModel {
 
     /// Pushes a bookmark through jj, moving it first if that's the choice.
     /// Once it's moved, a refused push leaves it moved.
+    /// Shows `↑`'s popover for a new bookmark on the working copy's parent.
+    func startNewBookmark() {
+        guard !isBusy, let offer = jjNewBookmark() else { return }
+        newBookmark = offer
+    }
+
+    /// Makes the new bookmark and pushes it, once its popover has a name.
+    ///
+    /// - Returns: Why it can't, which the popover shows.
+    func pushNewBookmark(named name: String) -> String? {
+        guard let offer = newBookmark else { return nil }
+        if offer.taken.contains(name) { return "A bookmark named \(name) already exists." }
+        newBookmark = nil
+        push(offer.push(named: name))
+        return nil
+    }
+
     func push(_ push: JJPush) {
         guard isJJWorkspace else { return }
         run(.pushing, failure: "Can't push \(push.bookmark)", changesNothing: push.move == nil, fetchesAfterFailing: true) { [session, worktree] in
@@ -1404,7 +1426,7 @@ final class BranchModel {
     func create(_ branch: NewBranch, showWorktree: @escaping (String, ObjectID?) -> Void) async -> String? {
         guard !isBusy else { return nil }
         if isJJWorkspace, !branch.inNewWorktree {
-            return "A jj workspace isn't on a branch, so Roga can't switch it to one. Start the branch in a new worktree, or set a bookmark with jj bookmark set."
+            return "A jj workspace isn't on a branch and can't be switched to one. Set a bookmark with jj bookmark set."
         }
         do {
             try await session.create(branch, in: worktree)

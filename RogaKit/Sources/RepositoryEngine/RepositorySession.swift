@@ -775,8 +775,8 @@ public actor RepositorySession {
     }
 
     /// Pushes a bookmark through jj from a jj workspace, first moving it to
-    /// `commit` when that's given, once any fetch that's running has stopped
-    /// (decision 142).
+    /// `commit` when that's given, or making it there when it's new, once any
+    /// fetch that's running has stopped (decisions 142 and 146).
     ///
     /// - Throws: `JJError` when jj refuses, as for a change with no
     ///   description, or `JJUnavailable` without a jj Roga can run.
@@ -784,7 +784,11 @@ public actor RepositorySession {
         await clearTheWayForSomeone()
         let writer = try await jjWriter(in: worktree)
         if let move = push.move {
-            try await writer.setBookmark(push.bookmark, to: move.commit, allowingBackwards: move.isBackwards)
+            if push.createsBookmark {
+                try await writer.createBookmark(push.bookmark, at: move.commit)
+            } else {
+                try await writer.setBookmark(push.bookmark, to: move.commit, allowingBackwards: move.isBackwards)
+            }
         }
         try await writer.push(bookmark: push.bookmark, to: push.remote)
     }
@@ -847,7 +851,34 @@ public actor RepositorySession {
     ///   - limit: The most commits and ignored files to list of those it would lose.
     @concurrent
     public nonisolated func prepareToDelete(worktree path: String, limit: Int) async throws -> WorktreeDeletion.Choice {
-        try await WorktreeDeletion.prepare(worktree: path, limit: limit, in: location.commonDirectory, worktrees: try await worktrees(), git: git)
+        let worktrees = try await worktrees()
+        let jjWorkspace = try await jjWorkspaceDeletion(of: path, among: worktrees)
+        return try await WorktreeDeletion.prepare(worktree: path, limit: limit, in: location.commonDirectory, worktrees: worktrees, jjWorkspace: jjWorkspace, git: git)
+    }
+
+    /// The jj workspace a worktree is, which jj removes in place of git, or
+    /// nil for a worktree git made, or one jj can't name once its folder is
+    /// gone (decision 146).
+    private nonisolated func jjWorkspaceDeletion(of path: String, among worktrees: [Worktree]) async throws -> WorktreeDeletion.RemovedWorkspace? {
+        guard location.isJJ else { return nil }
+        let worktree = worktrees.first { $0.path == path }
+        guard worktree?.isMain != true else { return nil }
+        guard FileManager.default.fileExists(atPath: path) else {
+            guard let name = worktree?.jjWorkspace else { return nil }
+            return WorktreeDeletion.RemovedWorkspace(name: name, runsIn: try await jjFolder(from: location.commonDirectory))
+        }
+        guard RepositoryLocation.isJJWorkspace(path) else { return nil }
+        var name = worktree?.jjWorkspace
+        var isStale = false
+        if let reader = await jjAccess?.reader(in: path), let workspaces = try? await reader.workspaces(),
+           var own = JJState(workspaces: workspaces).workspace(at: path) {
+            own.head = JJWorkspace.gitHead(inWorktree: path)
+            name = own.name
+            isStale = own.isStale
+        }
+        // Without a jj to ask, jj's name for a workspace it made is its
+        // folder's, and running jj then says it's missing.
+        return WorktreeDeletion.RemovedWorkspace(name: name ?? (path as NSString).lastPathComponent, runsIn: path, isStale: isStale)
     }
 
     /// Deletes a linked worktree, then its branch, then the branch on its remote.
@@ -862,6 +893,10 @@ public actor RepositorySession {
     public func delete(_ deletion: WorktreeDeletion) async throws {
         await clearTheWayForSomeone()
         let directory = location.commonDirectory
+        if let jjWorkspace = deletion.jjWorkspace {
+            try await delete(jjWorkspace, of: deletion)
+            return
+        }
         _ = try await Self.run(deletion.removeArguments, in: directory, git: git)
         do {
             try await deletion.branch?.run(in: directory, git: git)
@@ -873,6 +908,25 @@ public actor RepositorySession {
             try await delete(remoteBranch, in: directory)
         } catch {
             throw WorktreeDeletion.Stopped(at: .remoteBranch, message: (error as? GitError)?.message ?? String(describing: error))
+        }
+    }
+
+    /// Removes a jj workspace through jj, which records its files and
+    /// deletes its folder, then takes away git's entry for it when jj left
+    /// one, as it does for a locked one (decision 146).
+    ///
+    /// - Throws: `JJError` when jj refuses, so nothing has changed, or
+    ///   `WorktreeDeletion.Stopped` when git's entry couldn't go after that.
+    private func delete(_ jjWorkspace: WorktreeDeletion.RemovedWorkspace, of deletion: WorktreeDeletion) async throws {
+        let writer = try await jjWriter(in: jjWorkspace.runsIn)
+        if jjWorkspace.isStale { try await writer.run(.updateStale) }
+        try await writer.removeWorkspace(jjWorkspace.name)
+        do {
+            if try await worktrees().contains(where: { $0.path == deletion.worktree }) {
+                _ = try await Self.run(deletion.lockedWorktreeArguments, in: location.commonDirectory, git: git)
+            }
+        } catch {
+            throw WorktreeDeletion.Stopped(at: .lockedWorktree, message: (error as? GitError)?.message ?? String(describing: error))
         }
     }
 

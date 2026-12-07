@@ -1,3 +1,4 @@
+import Foundation
 import GitCore
 import MenuUI
 import Testing
@@ -151,6 +152,60 @@ struct SidebarMenusTests {
         missing.isPrunable = true
         let entries = SidebarMenus.entries(forWorktree: missing, isDeleting: false, actions: worktreeActions())
         #expect(titles(entries) == ["Locate…", "—", "Delete…"])
+    }
+
+    // MARK: A repository jj shares
+
+    /// A new folder there is a jj workspace, and a jj workspace has no branch
+    /// to ask about (decision 146).
+    @Test func aRepositoryJJSharesOffersNewWorkspaceAndDeleteWorkspace() {
+        let repository = SidebarMenus.entries(forRepository: main, cantOpen: false, makesJJWorkspaces: true, actions: repositoryActions())
+        #expect(titles(repository) == ["Open in new window", "—", "New workspace…", "Show in Finder", "Open in Terminal", "—", "Remove from sidebar"])
+
+        var workspace = linked
+        workspace.jjWorkspace = "fix-login"
+        let entries = SidebarMenus.entries(forWorktree: workspace, isDeleting: false, makesJJWorkspaces: true, actions: worktreeActions())
+        #expect(titles(entries) == ["Open in new window", "—", "New workspace…", "Show in Finder", "Open in Terminal", "—", "Delete workspace"])
+        // A git worktree made on its own still asks about its branch.
+        let gitWorktree = SidebarMenus.entries(forWorktree: linked, isDeleting: false, makesJJWorkspaces: true, actions: worktreeActions())
+        #expect(titles(gitWorktree).suffix(2) == ["—", "Delete…"])
+    }
+
+    @Test func theNewWorkspacePopoverSaysWhereJJStartsIt() {
+        #expect(NewWorktreePopover.title(startingFrom: "main", isJJ: true) == "New Workspace")
+        #expect(NewWorktreePopover.title(startingFrom: "main") == "New Worktree from main")
+        #expect(NewWorktreePopover.workspaceSubtitle(["main"]) == "From main")
+        #expect(NewWorktreePopover.workspaceSubtitle(["main", "kmzwtuqr"]) == "From main and kmzwtuqr")
+        #expect(NewWorktreePopover.workspaceSubtitle([]) == nil)
+        #expect(NewWorktreePopover.workspaceSubtitle(nil) == nil)
+    }
+
+    /// A git worktree jj doesn't know about starts a new workspace on its
+    /// branch, or on its commit when it's detached, and says how many
+    /// uncommitted files stay behind (decision 147).
+    @Test func aNewWorkspaceFromAGitWorktreeStartsOnItsBranch() throws {
+        let start = try #require(linked.newWorkspaceStart)
+        #expect(start.label == "agent/fix-login")
+        #expect(start.revision == "agent/fix-login")
+        var odd = linked
+        odd.branch = "refs/heads/tm/fix@home"
+        #expect(odd.newWorkspaceStart?.revision == #""tm/fix@home""#)
+        let detached = try #require(Worktree(path: "/agents/bisect", head: ObjectID(hex: "86b3386aa0000000000000000000000000000000")).newWorkspaceStart)
+        #expect(detached.label == "86b3386a")
+        #expect(detached.revision == "86b3386aa000")
+        #expect(Worktree(path: "/agents/empty", branch: "refs/heads/new").newWorkspaceStart == nil)
+
+        #expect(NewWorktreePopover.filesLeftBehindNote(0) == nil)
+        #expect(NewWorktreePopover.filesLeftBehindNote(1) == "1 uncommitted file stays in this worktree.")
+        #expect(NewWorktreePopover.filesLeftBehindNote(3) == "3 uncommitted files stay in this worktree.")
+    }
+
+    @Test func aJJWorkspaceStartsWhereJJSays() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "roga-jj-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: folder + "/.jj", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let workspace = Worktree(path: folder, head: ObjectID(hex: "86b3386aa0000000000000000000000000000000"))
+        #expect(workspace.newWorkspaceStart == nil)
     }
 
     /// The popover and the + say where the new branch starts, by its branch's

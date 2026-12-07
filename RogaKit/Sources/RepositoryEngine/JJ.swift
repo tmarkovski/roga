@@ -257,6 +257,22 @@ struct JJReader: Sendable {
         return try JJStateParser.workspaces(result.text, command: result.command)
     }
 
+    /// What a workspace made from here would start on, named as people know
+    /// each change: by its first bookmark here, or else by its change ID's
+    /// first eight letters, in the order jj lists them. jj picks with its
+    /// `revsets.workspace-add` setting, evaluated in this workspace
+    /// (decision 146).
+    @concurrent
+    func workspaceStart() async throws -> [String] {
+        let setting = try? await run(["config", "get", "revsets.workspace-add"]).text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let revset = setting.flatMap { $0.isEmpty ? nil : $0 } ?? Self.workspaceStartRevset
+        let result = try await run(["log", "--no-graph", "-r", revset, "-T", JJStateParser.workspaceStartTemplate])
+        return try JJStateParser.workspaceStart(result.text, command: result.command)
+    }
+
+    /// jj's own `revsets.workspace-add`, for a jj that has none.
+    static let workspaceStartRevset = "heads(::@ & immutable())"
+
     /// The newest `limit` operations, newest first.
     @concurrent
     func operations(limit: Int) async throws -> [JJOperation] {

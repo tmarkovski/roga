@@ -728,7 +728,11 @@ public struct WorkspaceView: View {
     /// first, so the command runs here rather than through its model, which may
     /// not exist (decision 82).
     ///
-    /// - Returns: What git said if it refused, which the popover shows.
+    /// In a repository jj shares, it makes a jj workspace named `name`
+    /// instead (decision 146), which from a git worktree starts on that
+    /// worktree's branch (decision 147).
+    ///
+    /// - Returns: What git or jj said if it refused, which the popover shows.
     private func createWorktree(from row: WorktreeSelection, named name: String) async -> String? {
         guard let repository = list.repository(at: row.repository), case .open(let session) = repository.state else { return nil }
         // Nothing runs in a worktree while git does something else there, as in
@@ -737,20 +741,33 @@ public struct WorkspaceView: View {
         if model?.branch.isBusy == true {
             return "Wait for the current Git operation to finish, then try again."
         }
+        let isCreated: (Worktree) -> Bool
         do {
-            try await session.create(NewBranch(name: name, inNewWorktree: true), in: row.worktree)
+            if session.location.isJJ {
+                let revision = repository.worktrees.first { $0.path == row.worktree }?.newWorkspaceStart?.revision
+                let folder = Self.resolved(try await session.create(NewWorkspace(name: name, revision: revision), from: row.worktree))
+                isCreated = { Self.resolved($0.path) == folder }
+            } else {
+                try await session.create(NewBranch(name: name, inNewWorktree: true), in: row.worktree)
+                isCreated = { $0.branch == Ref.branchPrefix + name }
+            }
         } catch {
-            return (error as? GitError)?.message ?? String(describing: error)
+            return error.dialogMessage
         }
         if newWorktreeRow == row { newWorktreeRow = nil }
         if newWorktreeTab == row { newWorktreeTab = nil }
         // The window can only show a worktree the sidebar knows about.
         await list.refresh(repositoryAt: row.repository)
         model?.refsChanged()
-        if let created = try? await session.worktrees().first(where: { $0.branch == Ref.branchPrefix + name }) {
+        if let created = try? await session.worktrees().first(where: isCreated) {
             showWorktree(of: row, session: session)(created.path, created.head)
         }
         return nil
+    }
+
+    /// A folder's path with its links followed, as git lists a worktree's.
+    private static func resolved(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
     }
 }
 

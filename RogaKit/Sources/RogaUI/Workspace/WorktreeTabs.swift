@@ -72,6 +72,7 @@ struct WorktreeTabStrip: View {
                 if let main = repository.worktrees.first, main.isMain, !main.isBare {
                     NewWorktreeTabButton(
                         start: NewWorktreePopover.start(of: main),
+                        workspaceStart: repository.workspaceStart(from: main),
                         isPresented: isMakingWorktree(from: selection(of: main))
                     ) { name in
                         await actions.createWorktree(main.path, name)
@@ -117,7 +118,7 @@ struct WorktreeTabStrip: View {
         } else {
             let isMaking = isMakingWorktree(from: selection)
             tab.cardPopover(isPresented: isMaking, takesKeys: true, opensOnPress: false) {
-                NewWorktreePopover(start: NewWorktreePopover.start(of: worktree)) { name in
+                NewWorktreePopover(start: NewWorktreePopover.start(of: worktree), workspaceStart: repository.workspaceStart(from: worktree)) { name in
                     await actions.createWorktree(worktree.path, name)
                 } close: {
                     isMaking.wrappedValue = false
@@ -150,6 +151,7 @@ struct WorktreeTabStrip: View {
             return SidebarMenus.entries(
                 forRepository: repository.session == nil ? nil : worktree,
                 cantOpen: false,
+                makesJJWorkspaces: repository.makesJJWorkspaces,
                 actions: SidebarMenus.RepositoryActions(
                     openInNewWindow: { actions.openInNewWindow(worktree.path) },
                     newWorktree: { newWorktreeFrom = selection },
@@ -163,6 +165,7 @@ struct WorktreeTabStrip: View {
         return SidebarMenus.entries(
             forWorktree: worktree,
             isDeleting: repository.deletingWorktrees.contains(worktree.path),
+            makesJJWorkspaces: repository.makesJJWorkspaces,
             actions: SidebarMenus.WorktreeActions(
                 openInNewWindow: { actions.openInNewWindow(worktree.path) },
                 newWorktree: { newWorktreeFrom = selection },
@@ -600,10 +603,13 @@ private struct TabMenuButton: View {
 }
 
 /// Makes a new worktree from the repository's own folder, in a popover that
-/// hangs from the button, after the last tab.
+/// hangs from the button, after the last tab. In a repository jj shares, it
+/// makes a jj workspace (decision 146).
 private struct NewWorktreeTabButton: View {
     /// What the new branch starts from, as in `main`.
     let start: String?
+    /// Where a new workspace would start, in a repository jj shares.
+    let workspaceStart: NewWorktreePopover.WorkspaceStart?
     @Binding var isPresented: Bool
     let create: (String) async -> String?
 
@@ -615,10 +621,10 @@ private struct NewWorktreeTabButton: View {
         }
         .buttonStyle(.icon(isOn: isPresented))
         .opensOnPress($isPresented)
-        .help(NewWorktreePopover.title(startingFrom: start))
-        .accessibilityLabel(NewWorktreePopover.title(startingFrom: start))
+        .help(NewWorktreePopover.title(startingFrom: start, isJJ: workspaceStart != nil))
+        .accessibilityLabel(NewWorktreePopover.title(startingFrom: start, isJJ: workspaceStart != nil))
         .cardPopover(isPresented: $isPresented, takesKeys: true) {
-            NewWorktreePopover(start: start, create: create) { isPresented = false }
+            NewWorktreePopover(start: start, workspaceStart: workspaceStart, create: create) { isPresented = false }
         }
     }
 }

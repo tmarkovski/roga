@@ -259,6 +259,22 @@ struct StaleWorkingCopy: View {
 /// behind the working copy: as it is, or moved up to the working copy's
 /// parent first, which is where `jj commit` leaves what it described
 /// (decision 142).
+/// Where `↑` can push a jj workspace's working-copy parent under a new
+/// bookmark (decision 146).
+nonisolated struct JJNewBookmark: Equatable, Sendable {
+    /// The change the bookmark goes on.
+    var commit: ObjectID
+    /// Its change ID, as history shows it.
+    var change: String
+    var remote: String
+    /// The bookmarks there already are. jj refuses to make one again.
+    var taken: Set<String>
+
+    func push(named name: String) -> JJPush {
+        JJPush(bookmark: name, remote: remote, move: JJPush.Move(commit: commit), createsBookmark: true)
+    }
+}
+
 nonisolated struct JJPushChoice: Equatable, Sendable, Identifiable {
     /// What its menu item says, in sentence case.
     var title: String

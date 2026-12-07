@@ -160,6 +160,40 @@ struct JJEditingTests {
         #expect(model.jjPushChoices.isEmpty)
     }
 
+    /// `↑` offers a new bookmark for a parent no bookmark is on, and the
+    /// popover refuses a name that's taken before jj does (decision 146).
+    @Test func pushingTheParentUnderANewBookmark() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        // feature is already on the parent.
+        #expect(model.jjNewBookmark == nil)
+
+        model.composer.message = "Edit f and add new"
+        model.composer.commit()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        let committed = try await repository.log("@-", "commit_id")
+        let offer = try #require(model.jjNewBookmark)
+        #expect(offer.commit.hex == committed)
+        #expect(offer.remote == "origin")
+        #expect(offer.taken.isSuperset(of: ["feature", "main"]))
+
+        model.branch.startNewBookmark()
+        #expect(model.branch.newBookmark == offer)
+        #expect(model.branch.pushNewBookmark(named: "feature") == "A bookmark named feature already exists.")
+        #expect(model.branch.newBookmark == offer)
+        #expect(model.branch.pushNewBookmark(named: "review") == nil)
+        #expect(model.branch.newBookmark == nil)
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        let pushed = try await TestGit.make().text(GitCommand("rev-parse", "refs/heads/review", in: repository.origin))
+        #expect(pushed == committed)
+        #expect(try await repository.log("review", "commit_id") == committed)
+        // feature stays where it was.
+        #expect(try await repository.log("feature", "commit_id") == repository.commits["parent"])
+        #expect(model.jjNewBookmark == nil)
+    }
+
     @Test func anEmptyWorkingCopyKeepsItsRowToBeDescribed() async throws {
         let repository = try await JJRepository.makeForEditing()
         let model = try await model(in: repository.main)

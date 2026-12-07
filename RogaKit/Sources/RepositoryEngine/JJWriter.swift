@@ -168,6 +168,27 @@ struct JJWriter: Sendable {
         try await run(["bookmark", "set", name, "--revision", commit.description] + (allowingBackwards ? ["--allow-backwards"] : []))
     }
 
+    /// Makes a bookmark at a commit. Unlike `setBookmark`, jj refuses a name
+    /// that's taken rather than moving that bookmark (decision 146).
+    func createBookmark(_ name: String, at commit: ObjectID) async throws {
+        try await run(["bookmark", "create", name, "--revision", commit.description])
+    }
+
+    /// Makes a workspace next to the one it runs in. jj runs git to make the
+    /// workspace's git worktree, so it's told the one Roga runs, as for a
+    /// push (decision 146).
+    func addWorkspace(_ workspace: NewWorkspace) async throws {
+        try await run(Self.gitArguments(git) + workspace.arguments)
+    }
+
+    /// Removes a workspace and deletes its folder, once jj has recorded its
+    /// files in the working copy's change, which stays in history unless
+    /// it's empty. jj also removes the git worktree it made for it, except a
+    /// locked one (decision 146).
+    func removeWorkspace(_ name: String) async throws {
+        try await run(Self.gitArguments(git) + ["workspace", "remove", name])
+    }
+
     /// Pushes one bookmark to a remote. jj checks that the remote's copy is
     /// where it last saw it, and refuses a change with no description or with
     /// a conflict.

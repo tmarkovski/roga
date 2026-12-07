@@ -7,7 +7,9 @@ import MenuUI
 /// New Worktree… is here, rather than in the title row's menu of worktrees,
 /// because the sidebar is where each repository's worktrees are listed and
 /// managed (decision 82). Its popover hangs from the row and starts from the
-/// row's worktree, without showing that worktree in the window first.
+/// row's worktree, without showing that worktree in the window first. In a
+/// repository jj shares, it's New workspace…, and a jj workspace's Delete
+/// is Delete workspace (decision 146).
 enum SidebarMenus {
     /// What a repository's row does.
     struct RepositoryActions {
@@ -77,14 +79,16 @@ enum SidebarMenus {
     ///     repository is open.
     ///   - cantOpen: Whether it's missing or git couldn't open it, which Locate…
     ///     is for.
-    static func entries(forRepository main: Worktree?, cantOpen: Bool, actions: RepositoryActions) -> [RefMenu.Entry] {
+    ///   - makesJJWorkspaces: Whether jj shares the repository, where a new
+    ///     folder is a jj workspace.
+    static func entries(forRepository main: Worktree?, cantOpen: Bool, makesJJWorkspaces: Bool = false, actions: RepositoryActions) -> [RefMenu.Entry] {
         var entries: [RefMenu.Entry] = []
         if let main {
             entries += [.command("Open in new window", action: actions.openInNewWindow), .divider]
             // A bare repository has no files to start a branch in, as in the
             // title row.
             if !main.isBare {
-                entries.append(.command("New worktree…", action: actions.newWorktree))
+                entries.append(.command(makesJJWorkspaces ? "New workspace…" : "New worktree…", action: actions.newWorktree))
             }
             entries += [
                 .command("Show in Finder") { actions.reveal(main.path) },
@@ -118,15 +122,16 @@ enum SidebarMenus {
     /// A locked worktree also offers Unlock, just before Delete…, which takes
     /// the lock off without asking, because nothing in the folder changes
     /// (decision 116).
-    static func entries(forWorktree worktree: Worktree, isDeleting: Bool, actions: WorktreeActions) -> [RefMenu.Entry] {
-        let delete = RefMenu.Entry.command(worktree.canDeleteBranch ? "Delete…" : "Delete worktree", isDestructive: true, isEnabled: !isDeleting, action: actions.delete)
+    static func entries(forWorktree worktree: Worktree, isDeleting: Bool, makesJJWorkspaces: Bool = false, actions: WorktreeActions) -> [RefMenu.Entry] {
+        let deleteTitle: RefMenu.Title = worktree.jjWorkspace != nil ? "Delete workspace" : worktree.canDeleteBranch ? "Delete…" : "Delete worktree"
+        let delete = RefMenu.Entry.command(deleteTitle, isDestructive: true, isEnabled: !isDeleting, action: actions.delete)
         if worktree.isPrunable {
             return [.command("Locate…", isEnabled: !isDeleting, action: actions.locate), .divider, delete]
         }
         var entries: [RefMenu.Entry] = [
             .command("Open in new window", action: actions.openInNewWindow),
             .divider,
-            .command("New worktree…", isEnabled: !isDeleting, action: actions.newWorktree),
+            .command(makesJJWorkspaces ? "New workspace…" : "New worktree…", isEnabled: !isDeleting, action: actions.newWorktree),
             .command("Show in Finder") { actions.reveal(worktree.path) },
             .command("Open in Terminal") { actions.openInTerminal(worktree.path) },
             .divider,

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// What the popovers for a new branch, a new worktree and a new tag share.
+/// What the popovers for a new branch, a new worktree or jj workspace, and a
+/// new tag share.
 /// They're drawn the way the identity popover is, like a dialog (decision
 /// 29): a title with what the new ref starts from in gray under it, a field
 /// for its name and any switches, then Cancel and the button that makes
@@ -16,7 +17,7 @@ struct NewRefForm<Options: View>: View {
     /// What the button that makes it says, as in Create Branch.
     let action: String
     /// What it runs, which the block shows once the name has something in it.
-    let commands: [[String]]
+    let commands: [TerminalLine]
     /// What the block says while the name is empty.
     let emptyNote: String
     /// What git said when it refused.
@@ -71,7 +72,7 @@ struct NewRefForm<Options: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(EdgeInsets(top: 16, leading: Self.inset, bottom: 14, trailing: Self.inset))
-            CommandBlock(lines: hasName ? commands.map { .command($0) } : [.comment(emptyNote)], isCompact: true)
+            CommandBlock(lines: hasName ? commands : [.comment(emptyNote)], isCompact: true)
         }
         .frame(width: Self.width)
         .font(.system(size: 13))

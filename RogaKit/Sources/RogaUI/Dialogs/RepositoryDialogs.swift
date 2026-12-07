@@ -1,5 +1,6 @@
 import AgentEngine
 import GitCore
+import GitRunner
 import RepositoryEngine
 import SwiftUI
 
@@ -866,6 +867,13 @@ extension WorktreeDeletionModel {
         }
         // The words above the card only speak for what's certainly lost.
         let losesSomething = !facts.isEmpty
+        // A jj workspace's changed files stay in its working copy's change
+        // (decision 146).
+        if deletion.keptFiles > 0 {
+            facts.append(deletion.keptFiles == 1
+                ? .fact("1 changed file", "stays in the working copy's change")
+                : .fact("\(deletion.keptFiles.formatted()) changed files", "stay in the working copy's change"))
+        }
         if !deletion.submodules.isEmpty {
             let others = deletion.submoduleCount - deletion.submodules.count
             let names = deletion.submodules.joined(separator: ", ")
@@ -874,7 +882,9 @@ extension WorktreeDeletionModel {
 
         var sentences: [DialogText] = []
         if deletion.isLocked {
-            sentences.append("This worktree is locked and may still be in use. Deleting it requires two force flags.")
+            sentences.append(deletion.jjWorkspace == nil
+                ? "This worktree is locked and may still be in use. Deleting it requires two force flags."
+                : "This workspace is locked and may still be in use. Removing its Git worktree requires two force flags.")
         }
         if deletion.hasSubmodules {
             // The lock's sentence has already said it's forced.
@@ -919,7 +929,7 @@ extension WorktreeDeletionModel {
             stayingOn: pending.scope.deletesBranch ? choice.remoteBranch?.shortName : choice.branch?.shortName
         )
         // Each switch that's off leaves a line for its command.
-        var terminal = deletion.commands.map(TerminalLine.command)
+        var terminal = deletion.steps.map(TerminalLine.init)
         terminal += Array(repeating: .blank, count: choice.mostCommands - terminal.count)
         return DialogContent(
             id: "worktreeDeletion",
@@ -936,6 +946,16 @@ extension WorktreeDeletionModel {
             ],
             dismiss: cancel
         )
+    }
+}
+
+extension TerminalLine {
+    /// A command a worktree's deletion runs, as it's typed.
+    init(_ step: WorktreeDeletion.Step) {
+        switch step {
+        case .git(let arguments): self = .command(arguments)
+        case .jj(let arguments): self = .program(ProgramCommand("jj", arguments))
+        }
     }
 }
 
