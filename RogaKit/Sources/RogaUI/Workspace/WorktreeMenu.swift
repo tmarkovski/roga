@@ -3,6 +3,7 @@ import GitCore
 import HistoryUI
 import IconUI
 import MenuUI
+import RepositoryEngine
 import SwiftUI
 
 /// What a worktree's tab, and its row in a menu of worktrees, say about it.
@@ -20,6 +21,9 @@ struct WorktreeFacts: Equatable {
     var isDeleting = false
     /// What agents are doing in it, as its mark in the sidebar shows.
     var agent: AgentSummary?
+    /// Whether it's a jj workspace that another workspace left stale, where
+    /// jj won't run until its files are updated (decision 142).
+    var isStale = false
 }
 
 /// What the menu bar does with the worktree a window shows, and the other
@@ -169,6 +173,9 @@ enum WorktreeMenu {
         if let unfinished = facts.unfinished {
             details.append(RefMenu.Detail(unfinished.title, color: unfinished.hasConflicts ? GitColors.red : nil))
         }
+        if facts.isStale {
+            details.append(RefMenu.Detail("Working copy stale", color: agentWaitingColor))
+        }
         if let upstream = facts.upstream {
             if upstream.isGone {
                 details.append(RefMenu.Detail("Upstream missing"))
@@ -232,6 +239,11 @@ enum WorktreeMenu {
                 isDeleting: repository.deletingWorktrees.contains(worktree.path)
             )
             facts.agent = agents?.summary(forWorktree: worktree.path, in: list)
+            // The shown worktree's history has every workspace's, so a squash
+            // here marks the agent's tab that it left stale.
+            facts.isStale = worktree.path == shown
+                ? model?.workspaceIsStale == true
+                : model?.history?.jj?.workspace(at: worktree.path)?.isStale == true
             if worktree.path == shown, let branch = model?.branch {
                 facts.unfinished = branch.unfinished
                 if let status = branch.status, status.branch == worktree.branch {

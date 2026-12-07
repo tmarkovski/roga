@@ -337,7 +337,7 @@ private struct CommitDetails: View {
 
     @ViewBuilder private var message: some View {
         if info.subject.isEmpty {
-            Text("This commit has no message.")
+            Text(model.noMessage)
                 .foregroundStyle(.secondary)
         } else if info.body.isEmpty {
             Text(info.subject)
@@ -510,7 +510,7 @@ private struct ComparisonSummary: View {
             }
             .font(.system(size: 12))
             .foregroundStyle(.secondary)
-            Text(info.subject.isEmpty ? "This commit has no message." : info.subject)
+            Text(info.subject.isEmpty ? model.noMessage : info.subject)
                 .fontWeight(.semibold)
                 .lineLimit(2)
         case .pair:
@@ -538,7 +538,7 @@ private struct ComparisonSummary: View {
             if count > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Latest").foregroundStyle(.secondary).font(.system(size: 12))
-                    Text(info.subject.isEmpty ? "This commit has no message." : info.subject)
+                    Text(info.subject.isEmpty ? model.noMessage : info.subject)
                         .fontWeight(.semibold)
                         .lineLimit(2)
                 }

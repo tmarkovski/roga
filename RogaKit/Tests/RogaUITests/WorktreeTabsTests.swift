@@ -1,5 +1,6 @@
 import Foundation
 import GitCore
+import MenuUI
 import Testing
 @testable import AgentHooks
 @testable import RogaUI
@@ -56,6 +57,20 @@ struct WorktreeTabsTests {
         #expect(WorktreeTabs.mark(for: stopped) == .conflicts)
         #expect(WorktreeTabs.mark(for: WorktreeFacts(worktree: fixLogin, agent: agent(.working))) == .agent(.working))
         #expect(WorktreeTabs.mark(for: WorktreeFacts(worktree: fixLogin, agent: agent(.finished))) == .agent(.finished))
+    }
+
+    @Test func aStaleJJWorkspaceComesAfterConflictsAndBeforeAnAgentAtWork() {
+        var stale = WorktreeFacts(worktree: fixLogin, agent: agent(.working))
+        stale.isStale = true
+        #expect(WorktreeTabs.mark(for: stale) == .stale)
+        // Its tooltip and menu row say so, in the amber of a waiting agent.
+        let detail = WorktreeMenu.details(for: stale).first { $0.text == "Working copy stale" }
+        #expect(detail?.color == WorktreeMenu.agentWaitingColor)
+        stale.hasConflicts = true
+        #expect(WorktreeTabs.mark(for: stale) == .conflicts)
+        stale.hasConflicts = false
+        stale.agent = agent(.waiting(.permission))
+        #expect(WorktreeTabs.mark(for: stale) == .agent(.waiting(.permission)))
     }
 
     @Test func withNothingToSayItsTheRepositoryOnItsOwnTabAndTheWorktreeOnTheOthers() {

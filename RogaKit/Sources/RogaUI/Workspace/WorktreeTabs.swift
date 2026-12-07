@@ -184,6 +184,9 @@ enum WorktreeTabs {
         case agent(AgentSummary.State)
         /// Files with conflicts, or a merge, rebase or revert that stopped on them.
         case conflicts
+        /// A jj workspace another workspace left stale, where jj won't run,
+        /// so an agent there would stop (decision 142).
+        case stale
         case folderMissing
         case locked
         /// The repository's own folder, with nothing else to say.
@@ -226,13 +229,15 @@ enum WorktreeTabs {
     }
 
     /// An agent waiting for you comes first, as on a sidebar row's second line,
-    /// then conflicts, then an agent at work or one that finished, then what
-    /// stops the worktree being used. Otherwise it's the repository's icon on
-    /// its own tab and the worktree icon on the others, as in the sidebar's
-    /// menus.
+    /// then conflicts, then a stale jj workspace, since an agent at work there
+    /// would stop at its next jj command, then an agent at work or one that
+    /// finished, then what stops the worktree being used. Otherwise it's the
+    /// repository's icon on its own tab and the worktree icon on the others,
+    /// as in the sidebar's menus.
     static func mark(for facts: WorktreeFacts) -> Mark {
         if let agent = facts.agent, case .waiting = agent.state { return .agent(agent.state) }
         if facts.hasConflicts || facts.unfinished?.hasConflicts == true { return .conflicts }
+        if facts.isStale { return .stale }
         if let agent = facts.agent { return .agent(agent.state) }
         if facts.worktree.isPrunable { return .folderMissing }
         if facts.worktree.isLocked { return .locked }
@@ -511,6 +516,9 @@ private struct TabMark: View {
             case .conflicts:
                 Icon.warning.image
                     .foregroundStyle(Palette.red)
+            case .stale:
+                Icon.refreshCw.image
+                    .foregroundStyle(AgentColors.warn)
             case .folderMissing:
                 Icon.folderX.image
                     .foregroundStyle(.secondary)

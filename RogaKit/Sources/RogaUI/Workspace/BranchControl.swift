@@ -173,7 +173,7 @@ struct BranchControl: View {
                     .fixedSize()
                     .padding(.trailing, 6)
             }
-            Text(jj.description.isEmpty ? "No description" : jj.description)
+            Text(jj.description.isEmpty ? RepositoryModel.noDescription : jj.description)
                 .foregroundStyle(jj.description.isEmpty ? .secondary : .primary)
                 .truncationMode(.tail)
         } else if worktree.branch == nil, let head = worktree.head {

@@ -230,7 +230,7 @@ final class CommitCellView: NSView {
         }
         if let subject = content.subject, layout.subjectMaxX > layout.subjectX {
             let style = content.isWarning ? Style.warningSubject
-                : content.isWorkingTree ? Style.uncommittedSubject
+                : content.isWorkingTree || content.isUndescribed ? Style.uncommittedSubject
                 : content.isCurrent ? Style.currentSubject
                 : Style.subject
             if content.isConflicted {
@@ -343,7 +343,7 @@ final class CommitCellView: NSView {
             NSRect(x: textMaxX.rounded(), y: rect.midY - 6, width: 1, height: 12).fill()
             textMaxX -= CommitRowLayout.badgeDividerGap
         }
-        draw(name, at: textX, width: max(0, textMaxX - textX), style: look.style)
+        draw(name, at: textX, width: max(0, textMaxX - textX), style: badge.jjBookmark == .deletedHere ? look.struckStyle : look.style)
     }
 
     private func draw(_ icon: NSImage, at x: CGFloat, in rect: NSRect) {
@@ -425,11 +425,13 @@ final class CommitCellView: NSView {
         let attributes: [NSAttributedString.Key: Any]
         let lineHeight: CGFloat
 
-        init(font: NSFont, color: NSColor) {
+        init(font: NSFont, color: NSColor, isStruck: Bool = false) {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
             self.font = font
-            attributes = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+            if isStruck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            self.attributes = attributes
             lineHeight = ceil(font.ascender - font.descender)
         }
 
@@ -439,7 +441,8 @@ final class CommitCellView: NSView {
         /// The words of the row for uncommitted changes, in the gray of the
         /// author and date, because they aren't a commit on the branch yet, as
         /// its hollow dot says (decision 86). A faded row says the same of a
-        /// commit a pull would bring, but fading would dim the dot too.
+        /// commit a pull would bring, but fading would dim the dot too. A jj
+        /// change with no description has its words in it too (decision 142).
         static let uncommittedSubject = Style(font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
         static let detail = Style(font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
         static let shortID = Style(font: .monospacedSystemFont(ofSize: 11.5, weight: .regular), color: .tertiaryLabelColor)
@@ -462,6 +465,9 @@ final class CommitCellView: NSView {
         let edge: NSColor
         let text: NSColor
         let style: Style
+        /// For the name of a remote's copy of a bookmark deleted here
+        /// (decision 142).
+        let struckStyle: Style
         /// For the remote's name after a branch's.
         let remoteStyle: Style
         /// Whether its clouds take its text's color rather than each its own
@@ -473,6 +479,7 @@ final class CommitCellView: NSView {
             self.edge = edge
             self.text = text
             style = Style(font: .systemFont(ofSize: 11, weight: weight), color: text)
+            struckStyle = Style(font: .systemFont(ofSize: 11, weight: weight), color: text, isStruck: true)
             remoteStyle = Style(font: .systemFont(ofSize: 11), color: text)
             self.cloudsTakeText = cloudsTakeText
         }
@@ -495,6 +502,9 @@ final class CommitCellView: NSView {
         }
 
         private static let others = BadgeLook(fill: plainFill, edge: plainEdge, text: GitColors.color(light: 0x55554F, dark: 0xC4C4BE))
+        /// A jj bookmark that's conflicted, in the red of a conflicted change's
+        /// cross (decision 142).
+        private static let conflicted = BadgeLook(fill: plainFill, edge: GitColors.red, text: GitColors.red)
         /// A mark isn't a ref, so it's lighter, and its edge is dashed.
         private static let mark = BadgeLook(fill: plainFill, edge: plainEdge, text: GitColors.color(light: 0x6E6E68, dark: 0xA8A8A2), weight: .regular)
 
@@ -519,6 +529,7 @@ final class CommitCellView: NSView {
         }
 
         static func of(_ badge: CommitRowContent.Badge) -> BadgeLook {
+            if badge.jjBookmark == .conflicted { return conflicted }
             let slot = badge.colors.slot.map { $0 % GitColors.remoteColorCount }
             switch badge.kind {
             case .currentBranch, .detachedHead: return look(.here(slot))

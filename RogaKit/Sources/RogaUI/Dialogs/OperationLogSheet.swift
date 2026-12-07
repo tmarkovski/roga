@@ -186,9 +186,10 @@ extension JJOperation {
     var isRoot: Bool { id.allSatisfy { $0 == "0" } }
 
     /// A command as the log shows it, without the options Roga adds to every
-    /// jj it runs, which say nothing about what it did (decision 142). jj
-    /// records each word quoted as a shell would need it, as in
-    /// `'--color=never'`.
+    /// jj it runs, which say nothing about what it did (decision 142), and
+    /// with each file by its path, as someone would type it, rather than as
+    /// the `root-file:"…"` Roga names it by. jj records each word quoted as a
+    /// shell would need it, as in `'--color=never'`.
     static func shownCommand(_ command: String) -> String {
         var shown = command
         let end = #"(?=\s|$)"#
@@ -203,6 +204,30 @@ extension JJOperation {
         for pattern in patterns {
             shown = shown.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
         }
-        return shown
+        // As jj records it, in single quotes, with an apostrophe as `\'`.
+        let fileset = /'root-file:"((?:[^"\\]|\\.)*)"'/
+        return shown.replacing(fileset) { match in
+            ShellQuoting.quoted(filesetPath(String(match.output.1)))
+        }
+    }
+
+    /// The path inside a `root-file:"…"`, with the escapes Roga writes there
+    /// (`\"`, `\\` and `\x` with two hex digits) and jj's `\'` undone.
+    static func filesetPath(_ text: String) -> String {
+        var path = String.UnicodeScalarView()
+        var scalars = text.unicodeScalars.makeIterator()
+        while let scalar = scalars.next() {
+            guard scalar == "\\", let next = scalars.next() else {
+                path.append(scalar)
+                continue
+            }
+            if next == "x", let high = scalars.next(), let low = scalars.next(),
+               let value = UInt32(String(high) + String(low), radix: 16), let escaped = Unicode.Scalar(value) {
+                path.append(escaped)
+            } else {
+                path.append(next)
+            }
+        }
+        return String(path)
     }
 }

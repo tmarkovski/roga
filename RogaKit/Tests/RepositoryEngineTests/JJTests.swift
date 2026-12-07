@@ -46,8 +46,11 @@ struct JJParsingTests {
     @Test func readsBookmarksWithTheirRemotes() throws {
         let one = "a36c29952cf7719cc6bfb9bf523cc7e9be62992e"
         let two = "40be5e3494a49d683d904043d6081524e736704a"
+        let was = "052b3fab592c035c22a361f2174f0cd8afd63849"
+        // A conflicted bookmark's target is where it moved to and from in
+        // turn, as jj 0.48 writes it.
         let text = """
-            {"name":"clash","target":["\(one)","\(two)"]}
+            {"name":"clash","target":["\(one)","\(was)","\(two)"]}
             {"name":"gone","target":[null],"tracking_target":null}
             {"name":"gone","remote":"origin","target":["\(one)"],"tracking_target":[null]}
             {"name":"main","target":["\(one)"]}
@@ -60,6 +63,7 @@ struct JJParsingTests {
         let bookmarks = try JJStateParser.bookmarks(text, command: command)
         #expect(bookmarks.map(\.name) == ["clash", "gone", "main", "other"])
         #expect(bookmarks[0].isConflicted)
+        #expect(bookmarks[0].targets == [ObjectID(hex: one)!, ObjectID(hex: two)!])
         #expect(bookmarks[1].targets.isEmpty)
         #expect(bookmarks[1].isDeletedHere)
         let main = bookmarks[2]

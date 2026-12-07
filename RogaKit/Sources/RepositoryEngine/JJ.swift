@@ -180,8 +180,15 @@ struct JJReader: Sendable {
         // The changes `jj log` shows by default, which are the ones people work
         // on, with the part of each change ID that's enough to name it.
         async let prefixes = run(["log", "--no-graph", "-r", "builtin_log()", "-T", #"commit_id ++ "\t" ++ change_id.shortest().prefix() ++ "\n""#])
+        var listed = try JJStateParser.workspaces(try await workspaces.text, command: try await workspaces.command)
+        // Read with the rest, so that whether each workspace is stale comes
+        // from one look, rather than from a list of worktrees git read at
+        // another moment.
+        for index in listed.indices {
+            listed[index].head = JJWorkspace.gitHead(inWorktree: listed[index].root)
+        }
         return JJState(
-            workspaces: try JJStateParser.workspaces(try await workspaces.text, command: try await workspaces.command),
+            workspaces: listed,
             visibleHeads: JJStateParser.commitIDs(try await heads.text),
             bookmarks: try JJStateParser.bookmarks(try await bookmarks.text, command: try await bookmarks.command),
             shortestPrefixes: JJStateParser.prefixLengths(try await prefixes.text)

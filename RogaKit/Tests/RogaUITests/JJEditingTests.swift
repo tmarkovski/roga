@@ -3,7 +3,7 @@ import GitCore
 import GitRunner
 import HistoryUI
 import MenuUI
-import RepositoryEngine
+@testable import RepositoryEngine
 import TestSupport
 import Testing
 @testable import RogaUI
@@ -239,6 +239,12 @@ struct JJEditingTests {
         main.jjEdits.confirm()
         await settled(main)
         #expect(main.branch.failure == nil)
+        // This window sees it too, for the agent's tab, from the agent's git
+        // HEAD, read through the relative gitdir jj's worktree has.
+        let agentHead = try await TestGit.make().text(GitCommand("rev-parse", "HEAD", in: repository.agent))
+        #expect(JJWorkspace.gitHead(inWorktree: repository.agent) == ObjectID(hex: agentHead))
+        #expect(main.history?.jj?.workspace(at: repository.agent)?.isStale == true)
+        #expect(main.history?.jj?.workspace(at: repository.main)?.isStale == false)
 
         let agent = try await model(in: repository.agent)
         #expect(agent.workspaceIsStale)
@@ -254,6 +260,12 @@ struct JJEditingTests {
         #expect(agent.branch.failure == nil)
         #expect(!agent.workspaceIsStale)
         #expect(!agent.composer.isStale)
+        // jj records an operation as it moves the agent's git HEAD, so this
+        // window reads history again when it hears that refs moved on disk.
+        main.refsChangedOnDisk(asNewAs: 1)
+        await main.diskLook?.value
+        await main.load()
+        #expect(main.history?.jj?.workspace(at: repository.agent)?.isStale == false)
         // "agent work" is described, so it can be committed now.
         #expect(agent.composer.action.isEnabled)
     }
@@ -267,5 +279,20 @@ struct JJEditingTests {
         // The git a push runs, which jj quotes as it records it.
         #expect(JJOperation.shownCommand(#"jj --no-pager '--color=never' --config 'git.executable-path="/opt/homebrew/bin/git"' git push --remote origin --bookmark 'exact:feature'"#) == "jj git push --remote origin --bookmark 'exact:feature'")
         #expect(JJOperation.shownCommand("jj describe -m x") == "jj describe -m x")
+    }
+
+    /// Roga names a file by `root-file:"…"`, so jj reads it exactly, and the
+    /// log shows its path as someone would type it.
+    @Test func theLogShowsFilesByTheirPaths() {
+        // As jj 0.48 records them.
+        #expect(JJOperation.shownCommand(#"jj --no-pager '--color=never' restore 'root-file:"plain.txt"'"#) == "jj restore plain.txt")
+        #expect(JJOperation.shownCommand(#"jj --no-pager '--color=never' restore 'root-file:"a b.txt"'"#) == "jj restore 'a b.txt'")
+        #expect(JJOperation.shownCommand(#"jj --no-pager '--color=never' restore 'root-file:"it\'s.txt"'"#) == #"jj restore 'it'\''s.txt'"#)
+        #expect(JJOperation.shownCommand(#"jj split -m x 'root-file:"src/a.swift"' 'root-file:"src/b.swift"'"#) == "jj split -m x src/a.swift src/b.swift")
+        // What Roga escapes in a name.
+        #expect(JJOperation.filesetPath(#"say \"hi\\there\x09.txt"#) == "say \"hi\\there\t.txt")
+        let tricky = "a \"b\"\\c\u{1}.txt"
+        let fileset = JJWriter.fileset(tricky)
+        #expect(JJOperation.filesetPath(String(fileset.dropFirst("root-file:\"".count).dropLast())) == tricky)
     }
 }

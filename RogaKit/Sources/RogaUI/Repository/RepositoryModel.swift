@@ -161,6 +161,12 @@ final class RepositoryModel {
     /// The badges jj's other workspaces put on commits, by commit, which a
     /// commit has whatever row it's on (decision 141).
     @ObservationIgnored private var workspaceBadges: [ObjectID: [CommitRowContent.Badge]] = [:]
+    /// jj's conflicted bookmarks, by name, with the commits each is on, which
+    /// history marks in a jj workspace (decision 142).
+    @ObservationIgnored private var conflictedBookmarks: [String: Set<ObjectID>] = [:]
+    /// The full names of the remotes' branches whose bookmark was deleted
+    /// here, which jj deletes on the remote at a push (decision 142).
+    @ObservationIgnored private var deletedBookmarkCopies: Set<String> = []
     /// The badge this jj workspace puts on the row for uncommitted changes,
     /// which are its working copy, and the working copy's description.
     @ObservationIgnored private var workingCopy: (badge: CommitRowContent.Badge, subject: String)?
@@ -1256,6 +1262,7 @@ final class RepositoryModel {
                 }
                 self.history = history
                 updateWorkspaceBadges(history.jj)
+                updateBookmarkMarks(history.jj)
                 updateFileRows()
                 if hasWorkingTreeRow { workingTreeLine = WorkingTreeLine(layout: history.lanes, head: history.head) }
                 updateFading()
@@ -1718,6 +1725,9 @@ final class RepositoryModel {
         let id = history.graph.id(at: position)
         let text = texts[id]
         var badges = (badges[position] ?? []).map { $0.colored(by: remoteOrder) }
+        if !conflictedBookmarks.isEmpty || !deletedBookmarkCopies.isEmpty {
+            badges = markedForJJ(badges, on: id)
+        }
         badges += workspaceBadges[id] ?? []
         // In a file's history the working copy only has a row while it changes
         // the file, so otherwise this workspace's badge, and the ring that says
@@ -1731,16 +1741,23 @@ final class RepositoryModel {
         // jj made has one of its own rather than the one its hash gives.
         var shortID = String(id.hex.prefix(8))
         var stress = 0
+        var subject = text?.subject
+        var isUndescribed = false
         if showsChangeIDs {
             let change = text?.change.map { ShownChangeID($0, shortest: history.jj?.shortestPrefixes[id]) }
             shortID = change?.letters ?? ""
             stress = change?.stressed ?? 0
+            // Where `jj log` says (no description set) (decision 142).
+            if subject?.isEmpty == true {
+                subject = Self.noDescription
+                isUndescribed = true
+            }
         }
         return CommitRowContent(
             shortID: shortID,
             shortIDStress: stress,
             badges: badges,
-            subject: text?.subject,
+            subject: subject,
             body: text?.body,
             author: text?.author,
             date: text?.date,
@@ -1753,8 +1770,19 @@ final class RepositoryModel {
             isPreviewed: previewedCommits.contains(position),
             isFaded: fadedCommits.contains(position),
             isLit: litCommit == .some(id),
-            isConflicted: text?.isConflicted ?? false
+            isConflicted: text?.isConflicted ?? false,
+            isUndescribed: isUndescribed
         )
+    }
+
+    /// What a jj change's row says while it has no description, in gray, as
+    /// the branch row does (decision 141).
+    static let noDescription = "No description"
+
+    /// What the commit panel says of a commit with no message, which in a jj
+    /// workspace is a change with no description.
+    var noMessage: String {
+        showsChangeIDs ? "This change has no description." : "This commit has no message."
     }
 
     /// Asks which of the branches on a commit should go. The commit is the one history
@@ -1841,6 +1869,61 @@ final class RepositoryModel {
         if let own, isJJWorkspace {
             workingCopy = (CommitRowContent.Badge(title: own.name + "@", kind: .currentWorkspace), own.subject)
         }
+    }
+
+    /// Reads which of jj's bookmarks history marks, in a jj workspace.
+    private func updateBookmarkMarks(_ jj: JJState?) {
+        conflictedBookmarks = [:]
+        deletedBookmarkCopies = []
+        guard let jj, isJJWorkspace else { return }
+        for bookmark in jj.bookmarks {
+            if bookmark.isConflicted { conflictedBookmarks[bookmark.name] = Set(bookmark.targets) }
+            if bookmark.isDeletedHere {
+                for remote in bookmark.remotes where remote.isTracked {
+                    deletedBookmarkCopies.insert("refs/remotes/\(remote.name)/\(bookmark.name)")
+                }
+            }
+        }
+    }
+
+    /// A commit's badges, with jj's bookmarks marked where they're more than
+    /// git's branches can say (decision 142). A conflicted bookmark has a red
+    /// badge on each change it's on, as `foo??` in `jj log`. git's branch of
+    /// its name is wherever jj last wrote it, so its badge becomes that one
+    /// when it's on one of those changes, and elsewhere gives way to the
+    /// remotes' branches it stood for. A remote's branch whose bookmark was
+    /// deleted here is struck through.
+    private func markedForJJ(_ badges: [CommitRowContent.Badge], on id: ObjectID) -> [CommitRowContent.Badge] {
+        var marked: [CommitRowContent.Badge] = []
+        var conflicted: Set<String> = []
+        for var badge in badges {
+            if badge.kind == .branch, let refName = badge.refName, let targets = conflictedBookmarks[Ref.shortName(refName)] {
+                let name = Ref.shortName(refName)
+                if targets.contains(id) {
+                    badge.title = name + "??"
+                    badge.jjBookmark = .conflicted
+                    conflicted.insert(name)
+                    marked.append(badge)
+                } else if let first = badge.cloudRefs.first {
+                    marked.append(CommitRowContent.Badge(
+                        title: Ref.shortName(first),
+                        kind: .remoteBranch,
+                        refName: first,
+                        otherRemoteBranches: Array(badge.cloudRefs.dropFirst()),
+                        tracked: Set([badge.upstream].compactMap(\.self))
+                    ).colored(by: remoteOrder))
+                }
+                continue
+            }
+            if badge.kind == .remoteBranch, badge.cloudRefs.contains(where: deletedBookmarkCopies.contains) {
+                badge.jjBookmark = .deletedHere
+            }
+            marked.append(badge)
+        }
+        for name in conflictedBookmarks.keys.sorted() where !conflicted.contains(name) && conflictedBookmarks[name]?.contains(id) == true {
+            marked.append(CommitRowContent.Badge(title: name + "??", kind: .branch, jjBookmark: .conflicted))
+        }
+        return marked
     }
 
     /// Whether history's rows show jj's change IDs in place of hashes, which

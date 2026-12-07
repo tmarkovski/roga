@@ -69,6 +69,54 @@ struct JJWorkspaceTests {
         #expect(current.value.isCurrent)
     }
 
+    @Test func aChangeWithNoDescriptionSaysSo() async throws {
+        let repository = try await JJRepository.make()
+        try await repository.jj("new", "main", "--no-edit")
+        let undescribed = try await repository.log("description(exact:\"\") & main+", "commit_id")
+        let model = try await model(in: repository.main)
+        let rows = rows(model)
+
+        // In gray, where `jj log` says (no description set) (decision 142).
+        let row = try #require(rows[try #require(ObjectID(hex: undescribed))])
+        #expect(row.subject == "No description")
+        #expect(row.isUndescribed)
+        let described = try #require(rows[ObjectID(hex: repository.commits["side idea"]!)])
+        #expect(described.subject == "side idea")
+        #expect(!described.isUndescribed)
+        #expect(model.noMessage == "This change has no description.")
+    }
+
+    @Test func conflictedAndDeletedBookmarksAreMarked() async throws {
+        let repository = try await JJRepository.make()
+        // feature moves to two changes at once, as two agents might move it.
+        let before = try await repository.jj("op", "log", "--no-graph", "--limit=1", "--template=id")
+        try await repository.jj("bookmark", "set", "feature", "--allow-backwards", "--revision=" + repository.commits["left"]!)
+        try await repository.jj("--at-op=" + before, "bookmark", "set", "feature", "--allow-backwards", "--revision=" + repository.commits["side idea"]!)
+        // other is tracked, then deleted here while origin still has it.
+        try await repository.jj("bookmark", "track", "other", "--remote=origin")
+        try await repository.jj("bookmark", "delete", "other")
+        let model = try await model(in: repository.main)
+        let rows = rows(model)
+        let badges = { (description: String) in rows[ObjectID(hex: repository.commits[description]!)]?.badges ?? [] }
+
+        // On each change it's on, as feature?? in jj log, and gone from where
+        // it was.
+        for description in ["left", "side idea"] {
+            let feature = badges(description).filter { $0.title.hasPrefix("feature") }
+            #expect(feature.map(\.title) == ["feature??"], "\(description)")
+            #expect(feature.first?.jjBookmark == .conflicted)
+            #expect(feature.first?.canCheckOut == false)
+            #expect(feature.first?.spokenTitle == "feature, conflicted: jj has it on more than one change")
+        }
+        #expect(!badges("above right").contains { $0.title.hasPrefix("feature") })
+
+        // origin's other is struck through, and main isn't marked.
+        let other = try #require(badges("base").first { $0.cloudRefs.contains("refs/remotes/origin/other") })
+        #expect(other.jjBookmark == .deletedHere)
+        #expect(other.spokenTitle == "origin/other, deleted here, so jj git push --deleted deletes it there")
+        #expect(badges("base").filter { $0.jjBookmark != nil }.count == 1)
+    }
+
     @Test func theBranchRowNamesTheChangeAndItsBookmark() async throws {
         let repository = try await JJRepository.make()
         let model = try await model(in: repository.main)
@@ -136,6 +184,7 @@ struct JJWorkspaceTests {
         let base = try #require(rows(model)[ObjectID(hex: repository.commits["base"]!)])
         #expect(base.shortID == String(repository.commits["base"]!.prefix(8)))
         #expect(base.shortIDStress == 0)
+        #expect(model.noMessage == "This commit has no message.")
         // Git's writes stay on there.
         #expect(model.canChangeHistory)
     }
