@@ -26,10 +26,12 @@ extension BranchModel.Action {
     var houseAnimation: HouseAnimation? {
         switch self {
         case .pushing, .forcePushing, .deletingFromRemote: .push
-        case .pulling: .heave
+        // A jj workspace's `↓` brings in what was fetched, as a pull does
+        // (decision 148).
+        case .pulling, .rebasingOntoTrunk: .heave
         case .undoing, .aborting, .continuingRebase: .waddle
         case .fetching, .committing, .reverting, .merging, .fastForwarding, .rebasing, .cherryPicking, .updatingSubmodule: nil
-        case .squashing, .splitting, .discarding, .describing, .startingChange, .updatingWorkspace, .revertingOperation, .cancellingResolve: nil
+        case .squashing, .splitting, .discarding, .describing, .startingChange, .updatingWorkspace, .revertingOperation, .cancellingResolve, .tracking: nil
         }
     }
 

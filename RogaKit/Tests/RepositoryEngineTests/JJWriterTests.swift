@@ -5,6 +5,68 @@ import TestSupport
 import Testing
 @testable import RepositoryEngine
 
+/// The trunk and what `↓` runs, worked out without running jj (decision 148).
+@Suite(.timeLimit(.minutes(1)))
+struct JJTrunkTests {
+    let command = ProgramCommand("/opt/homebrew/bin/jj", ["log"])
+    let first = String(repeating: "a", count: 40)
+    let second = String(repeating: "b", count: 40)
+
+    @Test func theTrunkComesFirstAndNamesItselfAsJJsTrunkWould() throws {
+        let text = """
+            \(first)\t0\t[["other","origin"],["main","git"],["main","upstream"],["main","origin"]]
+            \(second)\t0\t[]
+
+            """
+        let trunk = try #require(try JJStateParser.trunk(text, command: command))
+        #expect(trunk.commit == ObjectID(hex: first))
+        #expect(trunk.name == "main@origin")
+        #expect(trunk.revision == "main@origin")
+        #expect(trunk.missing == [ObjectID(hex: first)!, ObjectID(hex: second)!])
+    }
+
+    @Test func aTrunkTheWorkingCopyHasBringsNothing() throws {
+        let trunk = try #require(try JJStateParser.trunk("\(first)\t1\t[[\"main\",\"origin\"]]\n", command: command))
+        #expect(trunk.missing.isEmpty)
+    }
+
+    @Test func aTrunkWithNoRemoteBookmarkIsItsCommit() throws {
+        let trunk = try #require(try JJStateParser.trunk("\(first)\t0\t[[\"main\",\"git\"]]\n", command: command))
+        #expect(trunk.name == nil)
+        #expect(trunk.revision == first)
+    }
+
+    @Test func jjsRootIsNoTrunk() throws {
+        #expect(try JJStateParser.trunk(String(repeating: "0", count: 40) + "\t1\t[]\n", command: command) == nil)
+        #expect(try JJStateParser.trunk("", command: command) == nil)
+    }
+
+    @Test func aNameThatNeedsQuotingIsQuotedInTheRevision() throws {
+        let trunk = try #require(try JJStateParser.trunk("\(first)\t0\t[[\"release-\",\"origin\"]]\n", command: command))
+        #expect(trunk.name == "release-@origin")
+        #expect(trunk.revision == #""release-"@origin"#)
+    }
+
+    @Test func somethingElseIsUnexpected() {
+        #expect(throws: JJError.self) { try JJStateParser.trunk("\(first)\tmaybe\t[]\n", command: command) }
+    }
+
+    @Test func trackingAndRebasingSayWhatTheyRun() {
+        #expect(JJEdit.track(bookmark: "main", remote: "origin").shownCommand == "jj bookmark track main --remote origin")
+        // A name jj would read as a glob matches only itself.
+        #expect(JJEdit.track(bookmark: "odd{one}", remote: "origin").shownArguments == ["bookmark", "track", "exact:odd{one}", "--remote", "origin"])
+        #expect(JJEdit.track(bookmark: "main", remote: "origin").rewritten == nil)
+        let rebase = JJEdit.rebaseOntoTrunk("main@origin")
+        #expect(rebase.shownArguments == ["rebase", "--branch", "@", "--destination", "main@origin"])
+        #expect(rebase.rewritten == "roots(main@origin..@)")
+    }
+
+    @Test func aFetchNamesItsRemoteAsJJReadsOne() {
+        #expect(JJWriter.fetchArguments(from: "origin") == [["git", "fetch", "--remote", "origin"], ["git", "export"]])
+        #expect(RepositorySession.jjFetchCommand(from: "origin") == "jj git fetch --remote origin")
+    }
+}
+
 /// What jj needs to be told, worked out without running it (decision 142).
 @Suite(.timeLimit(.minutes(1)))
 struct JJEditTests {
@@ -284,6 +346,72 @@ struct JJWriterTests {
             try await session.push(JJPush(bookmark: "feature", remote: "origin", move: .init(commit: ObjectID(hex: workingCopy)!)), in: repository.main)
         }
         #expect(error?.description.contains("no description") == true)
+    }
+
+    @Test func aFetchMovesOnlyTrackedBookmarksAndRecordsNoFiles() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let session = try await session(repository)
+        let base = try await repository.log("main", "commit_id")
+        let pushed = try await repository.pushToOrigin("from elsewhere")
+        // A file written since jj last looked, which a fetch has no need to record.
+        try repository.write("not recorded yet\n", to: "later.txt", in: repository.main)
+
+        try await session.fetch(from: "origin", in: repository.main)
+
+        #expect(try await repository.log("main@origin", "commit_id") == pushed)
+        // `jj git init` leaves the bookmarks untracked, so this one stays.
+        #expect(try await repository.log("main", "commit_id") == base)
+        #expect(try await files("@", in: repository).contains("later.txt") == false)
+
+        // Tracking moves it up to where the remote has it, in git too.
+        try await session.run(.track(bookmark: "main", remote: "origin"), in: repository.main)
+        #expect(try await repository.log("main", "commit_id") == pushed)
+        let git = try await TestGit.make()
+        #expect(try await git.text(GitCommand("rev-parse", "refs/heads/main", in: repository.main)) == pushed)
+    }
+
+    @Test func aFetchMovesATrackedBookmarkAndGitsBranchAtOnce() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let session = try await session(repository)
+        try await session.run(.track(bookmark: "main", remote: "origin"), in: repository.main)
+        let pushed = try await repository.pushToOrigin("from elsewhere")
+
+        let record = await session.fetchQuietly(from: "origin", minimumInterval: .zero)
+
+        #expect(record.failure == nil)
+        #expect(try await repository.log("main", "commit_id") == pushed)
+        let git = try await TestGit.make()
+        #expect(try await git.text(GitCommand("rev-parse", "refs/heads/main", in: repository.main)) == pushed)
+        // A fetch that brings nothing adds nothing to jj's log.
+        let operations = try repository.operationCount()
+        try await session.fetch(from: "origin", in: repository.main)
+        #expect(try repository.operationCount() == operations)
+    }
+
+    @Test func rebasingOntoTheTrunkBringsTheWorkingCopyUpToIt() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let session = try await session(repository)
+        let pushed = try await repository.pushToOrigin("from elsewhere")
+        let reader = try #require(await session.jjAccess?.reader(in: repository.main))
+        #expect(await reader.trunk()?.missing == [])
+        try await session.fetch(from: "origin", in: repository.main)
+
+        let trunk = try #require(await reader.trunk())
+        #expect(trunk.name == "main@origin")
+        #expect(trunk.revision == "main@origin")
+        #expect(trunk.missing == [ObjectID(hex: pushed)!])
+        let edit = JJEdit.rebaseOntoTrunk(trunk.revision)
+        // The agent's working copy is on the parent, which moves too.
+        #expect(try await session.workspacesLeftStale(by: edit, in: repository.main) == ["agent"])
+
+        try await session.run(edit, in: repository.main)
+
+        #expect(try await repository.log("feature-", "commit_id") == pushed)
+        #expect(try await repository.log("@-", "description") == "parent\n")
+        #expect(try await files("@", in: repository) == ["f.txt", "new.txt"])
+        #expect(await reader.trunk()?.missing == [])
+        // A folder that isn't a workspace has no working copy to compare.
+        #expect(await JJReader(jj: reader.jj, programs: reader.programs, workspace: repository.root).trunk() == nil)
     }
 
     @Test func showsBothCommandsOfAPushThatMoves() throws {

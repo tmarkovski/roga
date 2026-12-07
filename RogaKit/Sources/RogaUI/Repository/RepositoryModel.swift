@@ -290,11 +290,30 @@ final class RepositoryModel {
         return choices
     }
 
+    /// What `↓` rebases the working copy onto in a jj workspace: the trunk,
+    /// while it has changes the working copy doesn't. Not while the workspace
+    /// is stale or partway through resolving a conflict, as with `↑`
+    /// (decision 148).
+    var jjPullChoice: JJPullChoice? {
+        guard isJJWorkspace, !workspaceIsStale, resolving == nil, let trunk = history?.jj?.trunk, !trunk.missing.isEmpty else { return nil }
+        return JJPullChoice(trunk: trunk)
+    }
+
+    /// Rebases the working copy onto the trunk, as `↓` does in a jj workspace
+    /// (decision 148).
+    func rebaseOntoTrunk() {
+        guard let choice = jjPullChoice else { return }
+        jjEdits.run(choice.edit, .rebase(onto: choice.name))
+    }
+
     /// Where `↑` can push the working copy's parent under a new bookmark,
     /// when no bookmark is there yet and nothing stops a push (decision 146).
+    /// An immutable parent, such as one on the trunk that a fetch moved past,
+    /// isn't new work to push, so it gets none (decision 148).
     var jjNewBookmark: JJNewBookmark? {
         guard isJJWorkspace, !workspaceIsStale, let history, let jj = history.jj, let own = jj.workspace(at: worktree),
-              let parent = own.parents.first, !jj.conflicts.contains(parent), resolving == nil,
+              let parent = own.parents.first, !own.immutableParents.contains(parent),
+              !jj.conflicts.contains(parent), resolving == nil,
               bookmarkBehindWorkingCopy()?.distance != 1
         else { return nil }
         let names = remoteNames
@@ -461,6 +480,8 @@ final class RepositoryModel {
         }
         selectedChanges.jjMessageUsed = { [weak composer] text in composer?.emptyBox(ifStill: text) }
         branch.jjPushes = { [weak self] in self?.jjPushChoices ?? [] }
+        branch.jjPull = { [weak self] in self?.jjPullChoice }
+        branch.rebaseOntoTrunk = { [weak self] in self?.rebaseOntoTrunk() }
         branch.jjNewBookmark = { [weak self] in self?.jjNewBookmark }
         branch.jjConflict = { [weak self] in self?.jjConflictLine }
         branch.resolveJJConflict = { [weak self] in self?.resolveConflictUnderWorkingCopy() }

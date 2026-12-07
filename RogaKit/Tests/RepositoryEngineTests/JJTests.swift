@@ -172,6 +172,20 @@ struct JJParsingTests {
         #expect(workspaces.first?.parents == [])
         #expect(JJState(workspaces: workspaces, visibleHeads: [workspaces[0].workingCopy]).shownCommit(of: workspaces[0]) == nil)
     }
+
+    /// Which parents jj won't rewrite, which a line from before Roga asked
+    /// for them doesn't say (decision 148).
+    @Test func readsWhichParentsAreImmutable() throws {
+        let parent = "a36c29952cf7719cc6bfb9bf523cc7e9be62992e"
+        let text = """
+            {"name":"agent","root":"/w/agent","empty":true,"target":{"commit_id":"b260d20d130c21b41e41a1c83b0071250a88892e","parents":["\(parent)"],"change_id":"skkzvmrvqoolowkmrozowlnuwsxqokww","description":""},"immutableParents":["\(parent)"]}
+            {"name":"default","root":"/w/repo","empty":true,"target":{"commit_id":"7c181638878243a69993ab6e2ee4aef95f386507","parents":["\(parent)"],"change_id":"zrylmozttynwnxqknlprupkvyoxptokw","description":""},"immutableParents":[]}
+            {"name":"older","root":"/w/older","empty":true,"target":{"commit_id":"052b3fab592c035c22a361f2174f0cd8afd63849","parents":["\(parent)"],"change_id":"qkwlmozttynwnxqknlprupkvyoxptokw","description":""}}
+
+            """
+        let workspaces = try JJStateParser.workspaces(text, command: command)
+        #expect(workspaces.map(\.immutableParents) == [[ObjectID(hex: parent)!], [], []])
+    }
 }
 
 /// The watcher and jj's folder.

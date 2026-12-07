@@ -15,11 +15,18 @@ enum RemoteCommands {
             in: directory
         )
         command.priority = .utility
-        command.environment["GIT_ASKPASS"] = "/usr/bin/true"
-        command.environment["SSH_ASKPASS_REQUIRE"] = "never"
-        command.environment["GCM_INTERACTIVE"] = "never"
+        command.environment.merge(quietEnvironment) { $1 }
         return command
     }
+
+    /// What stops git, ssh and Git Credential Manager from asking anyone for
+    /// anything, for a fetch nobody asked for, which jj's fetch gets too
+    /// (decision 148).
+    static let quietEnvironment = [
+        "GIT_ASKPASS": "/usr/bin/true",
+        "SSH_ASKPASS_REQUIRE": "never",
+        "GCM_INTERACTIVE": "never",
+    ]
 
     /// A command someone asked for, which changes the repository, so it can
     /// take optional locks. Nobody can answer an editor, so a merge keeps its

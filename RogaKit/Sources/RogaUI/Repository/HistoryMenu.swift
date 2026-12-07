@@ -111,6 +111,12 @@ enum HistoryMenu {
         /// out, for a branch only on remotes that more than one remote has, since
         /// git can't tell which to track (decision 135).
         var checkOutFrom: [Choice] = []
+        /// Makes the target's bookmark follow a remote's copy that it doesn't
+        /// yet, one row for each, titled by that copy's name, as in
+        /// `main@origin` (decision 148).
+        var track: [Choice] = []
+        /// Whether those can run now.
+        var canTrack = false
     }
 
     /// One of the rows of a submenu that says which of a few to act on.
@@ -173,6 +179,8 @@ enum HistoryMenu {
             more.append(.command("Review against \(branch: reviewBase)", action: actions.review))
         }
         let sections: [[RefMenu.Entry]] = [
+            // First, since it's the one thing here that changes anything.
+            actions.track.map { choice in .command("Track \(branch: choice.title)", isEnabled: actions.canTrack, action: choice.action) },
             more,
             actions.replay.map { [.command("Replay history", action: $0)] } ?? [],
         ]
@@ -476,6 +484,27 @@ extension RepositoryModel {
         )
     }
 
+    /// The remotes' copies of a bookmark that jj doesn't track, each of which
+    /// its menu offers to track, by the bookmark's full name in git, as
+    /// `refs/heads/main`, or a remote's copy's, as `refs/remotes/origin/main`
+    /// (decision 148). jj's bookmarks are as of its last operation.
+    func trackChoices(for ref: String) -> [HistoryMenu.Choice] {
+        var choices: [HistoryMenu.Choice] = []
+        for bookmark in history?.jj?.bookmarks ?? [] {
+            for remote in bookmark.remotes where !remote.isTracked {
+                let matches = ref.hasPrefix(Ref.branchPrefix)
+                    ? ref == Ref.branchPrefix + bookmark.name
+                    // A remote's name and a bookmark's can both have slashes.
+                    : ref == Ref.remoteBranchPrefix + remote.name + "/" + bookmark.name
+                guard matches else { continue }
+                let title = bookmark.name + "@" + remote.name
+                let edit = JJEdit.track(bookmark: bookmark.name, remote: remote.name)
+                choices.append(HistoryMenu.Choice(title: title) { [jjEdits] in jjEdits.run(edit, .track(title)) })
+            }
+        }
+        return choices
+    }
+
     private func actions(
         for target: HistoryMenu.Target,
         pasteboard: NSPasteboard,
@@ -485,6 +514,10 @@ extension RepositoryModel {
         let short = String(commit.hex.prefix(8))
         let label = target.ref.map(Ref.shortName) ?? short
         var actions = HistoryMenu.Actions()
+        if isJJWorkspace, let ref = target.ref {
+            actions.track = trackChoices(for: ref)
+            actions.canTrack = jjEdits.canRun && !workspaceIsStale
+        }
         actions.checkOut = { [weak self] in
             guard let self, let ref = target.ref else { return }
             checkOut(ref: ref, showWorktree: showWorktree)

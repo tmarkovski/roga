@@ -43,14 +43,19 @@ final class BranchModel {
         /// Going back from the fix for a jj conflict and abandoning it
         /// (decision 145).
         case cancellingResolve
+        /// Rebasing a jj workspace's working copy onto the trunk, which is how
+        /// `↓` brings in what was fetched there (decision 148).
+        case rebasingOntoTrunk
+        /// Making a jj bookmark follow its copy on a remote (decision 148).
+        case tracking
 
         /// Whether this sends commits to a remote or brings them from one, as
         /// a push, a force push and deleting from a remote, which pushes too,
-        /// and a pull do. What they did stays in the branch's row for less
-        /// time than other notes (decision 127).
+        /// and a pull do, or a jj workspace's `↓`. What they did stays in the
+        /// branch's row for less time than other notes (decision 127).
         var isPushOrPull: Bool {
             switch self {
-            case .pulling, .pushing, .forcePushing, .deletingFromRemote: true
+            case .pulling, .pushing, .forcePushing, .deletingFromRemote, .rebasingOntoTrunk: true
             default: false
             }
         }
@@ -80,6 +85,8 @@ final class BranchModel {
             case .updatingWorkspace: "Updating…"
             case .revertingOperation: "Reverting…"
             case .cancellingResolve: "Going back…"
+            case .rebasingOntoTrunk: "Rebasing…"
+            case .tracking: "Tracking…"
             }
         }
     }
@@ -538,6 +545,10 @@ final class BranchModel {
     /// The pushes `↑` offers in a jj workspace, which go through jj, since
     /// there's no branch checked out for git to push (decision 142).
     @ObservationIgnored var jjPushes: () -> [JJPushChoice] = { [] }
+    /// What `↓` rebases a jj workspace's working copy onto, when the trunk has
+    /// changes it doesn't, and what runs the rebase (decision 148).
+    @ObservationIgnored var jjPull: () -> JJPullChoice? = { nil }
+    @ObservationIgnored var rebaseOntoTrunk: () -> Void = {}
     /// Where `↑` can push under a new bookmark in a jj workspace, if it can
     /// (decision 146).
     @ObservationIgnored var jjNewBookmark: () -> JJNewBookmark? = { nil }
@@ -680,10 +691,10 @@ final class BranchModel {
     /// enough since the last one, and the Fetch button turns only when it has
     /// been, since even a quick fetch plays a whole drop.
     func fetchByItself() {
-        guard fetchesByItself(), action == nil, quietFetch == nil, let remote = status?.remote else { return }
+        guard fetchesByItself(), action == nil, quietFetch == nil, status?.remote != nil || isJJWorkspace else { return }
         quietFetch = Task {
             // Someone may have started something while the session answered.
-            guard await session.quietFetchIsDue(), action == nil else {
+            guard await session.quietFetchIsDue(), action == nil, let remote = await remoteToFetch() else {
                 quietFetch = nil
                 return
             }
@@ -702,19 +713,45 @@ final class BranchModel {
     /// a count appears or ticks up (decisions 45 and 57). A fetch Roga started by
     /// itself stops, so that this one can report what goes wrong.
     func fetch() {
-        guard let remote = status?.remote else { return }
+        guard let remote = fetchRemote else { return }
         run(.fetching, failure: "Can't fetch from \(remote)") { [session, worktree] in
             try await session.fetch(from: remote, in: worktree)
             return nil
         }
     }
 
+    /// The remote Fetch fetches from: the branch's, or in a jj workspace,
+    /// which is never on a branch, `origin` or else the first remote, as the
+    /// menus last read them (decision 148).
+    var fetchRemote: String? {
+        status?.remote ?? (isJJWorkspace ? Self.workspaceRemote(among: remoteNames()) : nil)
+    }
+
+    /// `fetchRemote`, or in a jj workspace whose remotes the menus haven't
+    /// read yet, as when a window has only just opened, the one from git's
+    /// list.
+    private func remoteToFetch() async -> String? {
+        if let fetchRemote { return fetchRemote }
+        guard isJJWorkspace else { return nil }
+        return Self.workspaceRemote(among: (try? await session.remoteNames(in: worktree)) ?? [])
+    }
+
+    /// The remote a jj workspace fetches from, among the repository's.
+    static func workspaceRemote(among names: [String]) -> String? {
+        names.contains("origin") ? "origin" : names.first
+    }
+
     // MARK: Pulling
 
     /// Pulls the way clicking `↓` does. When the branch has diverged and the user's
-    /// configuration doesn't say how, it asks.
+    /// configuration doesn't say how, it asks. In a jj workspace it rebases the
+    /// working copy onto the trunk instead (decision 148).
     func pull() {
-        guard !isJJWorkspace, let status else { return }
+        if isJJWorkspace {
+            if !isBusy, jjPull() != nil { rebaseOntoTrunk() }
+            return
+        }
+        guard let status else { return }
         if let pull = status.pull {
             self.pull(pull)
         } else if status.hasDiverged {
@@ -1613,7 +1650,7 @@ final class BranchModel {
                 if !promptWasCancelled {
                     failure = Failure(title: title, error: error, changedNothing: changesNothing)
                 }
-                if fetchesAfterFailing, fetchesByItself(), let remote = status?.remote {
+                if fetchesAfterFailing, fetchesByItself(), let remote = fetchRemote {
                     fetchRecord = await session.fetchQuietly(from: remote, minimumInterval: .zero)
                 }
             }
@@ -1663,6 +1700,12 @@ final class BranchModel {
     /// none once it has left.
     func preview(_ direction: Direction?) {
         previewing?.cancel()
+        // In a jj workspace, `↓` brings in the changes that the trunk has and
+        // the working copy doesn't, which jj has listed already (decision 148).
+        if isJJWorkspace {
+            showPreview(direction == .pull ? Array((jjPull()?.trunk.missing ?? []).prefix(Self.previewLimit)) : [])
+            return
+        }
         guard let direction, let upstream = status?.upstream else {
             showPreview([])
             return
@@ -1678,6 +1721,7 @@ final class BranchModel {
 
     /// The tooltip of `↓`, which says what clicking it would do.
     var pullHelp: String {
+        if isJJWorkspace { return jjPull()?.help ?? "" }
         guard let status else { return "" }
         let upstream = upstreamName ?? ""
         guard let pull = status.pull else {
@@ -1701,7 +1745,7 @@ final class BranchModel {
     /// The tooltip of the Fetch button: where it fetches from, when Roga last
     /// did, and the command.
     func fetchHelp(now: Date = Date()) -> String {
-        guard let remote = status?.remote else { return "No remote to fetch from" }
+        guard let remote = fetchRemote else { return "No remote to fetch from" }
         var lines = [isFetching ? "Fetching from \(remote)…" : "Fetch from \(remote)"]
         let fetched = fetchRecord.lastFetched.map { "Last fetched " + Self.age(of: $0, now: now) }
         if let failure = fetchRecord.failure, !failure.isEmpty, !isFetching {
@@ -1709,7 +1753,10 @@ final class BranchModel {
         } else if let fetched, !isFetching {
             lines.append(fetched)
         }
-        lines.append(Self.command(RepositorySession.fetchArguments(from: remote)))
+        // A repository jj shares fetches through jj (decision 148).
+        lines.append(session.location.isJJ
+            ? RepositorySession.jjFetchCommand(from: remote)
+            : Self.command(RepositorySession.fetchArguments(from: remote)))
         return lines.joined(separator: "\n")
     }
 
@@ -1727,7 +1774,7 @@ final class BranchModel {
     /// menu bar's Branch menu.
     func summary(now: Date = Date()) -> String {
         var parts: [String] = []
-        if fetchFailed, let remote = status?.remote {
+        if fetchFailed, let remote = fetchRemote {
             parts.append("couldn't reach \(remote)")
         } else if let status {
             if let upstream = status.upstream {

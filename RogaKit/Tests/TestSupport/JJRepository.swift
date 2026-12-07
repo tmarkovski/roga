@@ -210,6 +210,25 @@ public struct JJRepository: Sendable {
     public func operationCount() throws -> Int {
         try FileManager.default.contentsOfDirectory(atPath: main + "/.jj/repo/op_store/operations").count
     }
+
+    /// Puts a new commit on `main` at `origin`, as someone else's push would,
+    /// from a clone of its own beside the workspaces, and returns its hash
+    /// (decision 148).
+    @discardableResult
+    public func pushToOrigin(_ message: String) async throws -> String {
+        let git = try await SubmoduleRepository.git()
+        let clone = root + "/elsewhere"
+        if FileManager.default.fileExists(atPath: clone) {
+            _ = try await git.run(GitCommand("pull", "--quiet", "--ff-only", in: clone))
+        } else {
+            _ = try await git.run(GitCommand("clone", "--quiet", "--branch=main", origin, clone, in: root))
+        }
+        try write(message + "\n", to: "elsewhere.txt", in: clone)
+        _ = try await git.run(GitCommand("add", "elsewhere.txt", in: clone))
+        _ = try await git.run(GitCommand("commit", "--quiet", "--message=" + message, in: clone))
+        _ = try await git.run(GitCommand("push", "--quiet", "origin", "HEAD:main", in: clone))
+        return try await git.text(GitCommand("rev-parse", "HEAD", in: clone))
+    }
 }
 
 public enum JJRepositoryError: Error, CustomStringConvertible {

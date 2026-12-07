@@ -194,6 +194,97 @@ struct JJEditingTests {
         #expect(model.jjNewBookmark == nil)
     }
 
+    /// A fetch that moves a tracked `main` past the working copy's parent
+    /// leaves no bookmark there, but the parent is on the trunk, which jj
+    /// won't rewrite, so `↑` doesn't offer to push it under a new bookmark
+    /// (decision 148).
+    @Test func aParentTheTrunkMovedPastGetsNoNewBookmark() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("bookmark", "track", "main", "--remote", "origin")
+        try await repository.jj("new", "main")
+        let model = try await model(in: repository.main)
+        await model.refRelationsUpdate?.value
+        let base = try #require(repository.commits["base"])
+        let baseID = try #require(ObjectID(hex: base))
+        #expect(model.history?.jj?.workspace(at: repository.main)?.immutableParents == [baseID])
+        // main is on the parent.
+        #expect(model.jjNewBookmark == nil)
+
+        try await repository.pushToOrigin("from elsewhere")
+        model.branch.fetch()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.jjPullChoice?.count == 1)
+        #expect(try await repository.log("main", "commit_id") != base)
+        #expect(model.jjNewBookmark == nil)
+    }
+
+    /// Fetch works in a jj workspace, which is never on a branch, and `↓`
+    /// then rebases the working copy onto what came in (decision 148).
+    @Test func fetchingThenRebasingOntoTheTrunk() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        await model.refRelationsUpdate?.value
+        #expect(model.branch.status == nil)
+        #expect(model.branch.fetchRemote == "origin")
+        #expect(model.branch.fetchHelp().hasSuffix("jj git fetch --remote origin"))
+        #expect(model.jjPullChoice == nil)
+
+        let pushed = try await repository.pushToOrigin("from elsewhere")
+        model.branch.fetch()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        let pull = try #require(model.jjPullChoice)
+        #expect(pull.count == 1)
+        #expect(pull.name == "main@origin")
+        #expect(pull.help == "Rebase onto main@origin, which has 1 change the working copy doesn't\njj rebase --branch @ --destination main@origin")
+        #expect(model.branch.pullHelp == pull.help)
+        #expect(JJPullChoice.menuTitle(pull, inMenuBar: true) == "Rebase onto main@origin")
+        #expect(JJPullChoice.menuTitle(nil, inMenuBar: true) == "Rebase onto Trunk")
+        #expect(JJPullChoice.menuTitle(nil, inMenuBar: false) == "Rebase onto trunk")
+
+        model.branch.pull()
+        await model.branch.running?.value
+        // The agent's working copy is on the parent, which this moves.
+        let pending = try #require(model.jjEdits.pending)
+        #expect(pending.workspaces == ["agent"])
+        #expect(pending.words.action == .rebasingOntoTrunk)
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(try await repository.log("feature-", "commit_id") == pushed)
+        #expect(model.jjPullChoice == nil)
+    }
+
+    /// A bookmark whose remote copy jj doesn't track offers to track it, in
+    /// its menu, and tracking moves it up to that copy (decision 148).
+    @Test func aBookmarksMenuTracksItsRemoteCopy() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let pushed = try await repository.pushToOrigin("from elsewhere")
+        model.branch.fetch()
+        await settled(model)
+        let baseHex = try #require(repository.commits["base"])
+        let base = try #require(ObjectID(hex: baseHex))
+
+        let entries = model.menuEntries(forBranch: "refs/heads/main", tip: base, delete: nil, showWorktree: { _, _ in })
+        let track = entries.compactMap { entry -> (String, () -> Void)? in
+            guard case .command(let title, _, let isEnabled, _, let action) = entry, isEnabled else { return nil }
+            return title.plain.hasPrefix("Track") ? (title.plain, action) : nil
+        }
+        #expect(track.map(\.0) == ["Track main@origin"])
+        // The remote's copy offers the same, on its own badge or row.
+        #expect(model.trackChoices(for: "refs/remotes/origin/main").map(\.title) == ["main@origin"])
+        // A bookmark no remote has has nothing to track.
+        #expect(model.trackChoices(for: "refs/heads/feature").isEmpty)
+
+        try #require(track.first).1()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(try await repository.log("main", "commit_id") == pushed)
+        #expect(model.trackChoices(for: "refs/heads/main").isEmpty)
+    }
+
     @Test func anEmptyWorkingCopyKeepsItsRowToBeDescribed() async throws {
         let repository = try await JJRepository.makeForEditing()
         let model = try await model(in: repository.main)
