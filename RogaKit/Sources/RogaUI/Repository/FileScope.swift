@@ -163,6 +163,12 @@ final class FileBlame {
     @ObservationIgnored private let now = Date()
     /// The code font the lines are shown in, which a test can change.
     @ObservationIgnored var codeFont: () -> CodeFont = { CodeFont.current }
+    /// What a block calls its commit: its change in a jj workspace, or its
+    /// short hash (decision 143).
+    @ObservationIgnored var shortID: (ObjectID) -> String = { String($0.hex.prefix(8)) }
+    /// Whether it's a jj workspace's, where lines nobody has committed are
+    /// in the working copy (decision 143).
+    @ObservationIgnored var isJJ = false
 
     init(session: RepositorySession, worktree: String) {
         self.session = session
@@ -231,7 +237,7 @@ final class FileBlame {
                 try Task.checkCancellation()
                 commits = progress.commits
                 ranges = progress.ranges.sorted { $0.line < $1.line }
-                blocks = Self.blocks(from: progress, rows: rows, now: now, agents: agents)
+                blocks = Self.blocks(from: progress, rows: rows, now: now, agents: agents, shortID: shortID, isJJ: isJJ)
                 isComplete = progress.isComplete
                 let found = Set(progress.commits.keys.compactMap(\.self)).subtracting(known)
                 if !found.isEmpty {
@@ -304,11 +310,21 @@ final class FileBlame {
 
     /// How a block of lines nobody has committed is described.
     static let uncommittedTitle = "Not committed yet"
+    /// How it's described in a jj workspace, where they're in the working
+    /// copy's change (decision 143).
+    static let workingCopyTitle = "In the working copy"
 
     /// Joins the ranges git has placed into blocks of lines from one commit, in
     /// the order of their rows, and works out how old each commit is among the
     /// file's: its place from the newest, in `BlameGutter.ages` steps.
-    static func blocks(from progress: BlameProgress, rows: Int, now: Date, agents: [ObjectID: String] = [:]) -> [BlameBlock] {
+    static func blocks(
+        from progress: BlameProgress,
+        rows: Int,
+        now: Date,
+        agents: [ObjectID: String] = [:],
+        shortID: (ObjectID) -> String = { String($0.hex.prefix(8)) },
+        isJJ: Bool = false
+    ) -> [BlameBlock] {
         let newestFirst = progress.commits.values.filter { $0.id != nil }.sorted { $0.authorTime > $1.authorTime }.compactMap(\.id)
         var age: [ObjectID: Int] = [:]
         for (rank, id) in newestFirst.enumerated() {
@@ -330,13 +346,13 @@ final class FileBlame {
                     commit: id,
                     subject: commit?.summary ?? "",
                     date: commit.map { RepositoryModel.format($0.authorTime, now: now) } ?? "",
-                    shortID: String(id.hex.prefix(8)),
+                    shortID: shortID(id),
                     author: commit?.author ?? "",
                     age: age[id] ?? 0,
                     mark: agents[id] == nil ? nil : agentMark
                 ))
             } else {
-                blocks.append(BlameBlock(rows: rowRange, commit: nil, subject: uncommittedTitle))
+                blocks.append(BlameBlock(rows: rowRange, commit: nil, subject: isJJ ? workingCopyTitle : uncommittedTitle))
             }
         }
         return blocks

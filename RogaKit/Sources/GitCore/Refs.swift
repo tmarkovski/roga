@@ -68,6 +68,16 @@ public struct Ref: Sendable, Hashable {
         return String(remoteAndBranch[remoteAndBranch.index(after: slash)...])
     }
 
+    /// What jj calls a ref: a remote's branch as its bookmark at the remote,
+    /// as in `tm/fix@origin` for `refs/remotes/origin/tm/fix`, and any other
+    /// ref by its short name. The remote's name is up to the first slash, as
+    /// in `nameOnItsRemote(_:)`.
+    public static func jjName(_ name: String) -> String {
+        guard let onRemote = nameOnItsRemote(name) else { return shortName(name) }
+        let remote = name.dropFirst(remoteBranchPrefix.count).prefix { $0 != "/" }
+        return "\(onRemote)@\(remote)"
+    }
+
     /// Shortens a full ref name, such as `refs/heads/main` to `main`.
     public static func shortName(_ name: String) -> String {
         for prefix in [branchPrefix, remoteBranchPrefix, tagPrefix] where name.hasPrefix(prefix) {

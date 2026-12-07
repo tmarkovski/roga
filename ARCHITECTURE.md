@@ -506,6 +506,8 @@ Every change Roga makes in a jj workspace runs jj ([decision 142](docs/decisions
 - **History marks what jj's bookmarks are that git's branches can't be.** The model puts a red badge on each change a conflicted bookmark is on, in place of git's branch of its name, and strikes through a remote's branch whose bookmark was deleted here. jj's JSON gives a conflicted target as `[to, from, to]`, so `JJStateParser` keeps every other one.
 - **History loads again after any jj operation.** `JJState.operationHeads` keeps what `.jj/repo/op_heads/heads` listed when history read jj, and a look compares it with the folder, because some operations move no ref git has.
 
+A jj workspace speaks jj ([decision 143](docs/decisions/0143-speak-jjs-language-in-a-jj-workspace.md)): bookmarks, workspaces, changes, change IDs and descriptions, with Lucide's bookmark and `@`. `RepositoryView` puts `isJJWorkspace` in the environment, `RepositoryWords` in `JJViews.swift` has the words that come up in several views, `Ref.jjName` writes a remote's bookmark as `name@remote`, and `RepositoryModel.shortName(of:)` names a commit by its change ID. The menu bar reads the focused repository's flag. git's commands that a jj workspace never runs are left out of its menus rather than dimmed.
+
 ## Testing
 
 - Unit tests use Swift Testing.

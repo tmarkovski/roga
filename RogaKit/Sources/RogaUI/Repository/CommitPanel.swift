@@ -43,12 +43,12 @@ struct CommitPanel: View {
             }
         } trailing: {
             if let swapped = commit.comparison?.swapped {
-                Button("Swap Commits", icon: .swap) {
+                Button(model.words.swap, icon: .swap) {
                     model.compare(swapped)
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.icon)
-                .help("Swap Commits")
+                .help(model.words.swap)
             }
             // Putting a stash back is usually what comes next, so it's orange.
             // Keeping it in the list too is in its menu (decision 81).
@@ -63,9 +63,9 @@ struct CommitPanel: View {
         } content: {
             switch commit.subject {
             case nil:
-                note("Select a commit to view its changes.")
+                note(model.isJJWorkspace ? "Select a change to view its diff." : "Select a commit to view its changes.")
             case .scattered(let count):
-                note("To see a combined diff, select consecutive commits. To compare two commits, select just those two.")
+                note("To see a combined diff, select consecutive \(model.words.commits). To compare two \(model.words.commits), select just those two.")
             case .submodule(let submodule):
                 ScrollView {
                     SubmoduleSummary(submodule: submodule)
@@ -129,12 +129,12 @@ struct CommitPanel: View {
                     .help(titleDetailHelp ?? "")
             }
             if commit.hashToCopy != nil {
-                Button("Copy Commit Hash", icon: .copy) {
+                Button(model.words.copyHash, icon: .copy) {
                     commit.copyHash()
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.icon)
-                .help("Copy Commit Hash (\(RepositoryCommands.copyHashShortcut.symbols))")
+                .help("\(model.words.copyHash) (\(RepositoryCommands.copyHashShortcut.symbols))")
             }
         }
     }
@@ -142,13 +142,13 @@ struct CommitPanel: View {
     /// What the header says the panel shows.
     private var titleText: String {
         switch commit.subject {
-        case nil, .commit: "Commit"
+        case nil, .commit: model.isJJWorkspace ? "Change" : "Commit"
         case .stash: "Stash"
         case .submodule: "Submodule"
-        case .scattered(let count): "\(count.formatted()) Commits"
+        case .scattered(let count): "\(count.formatted()) \(model.words.commitsTitle)"
         case .comparison(let comparison):
             switch comparison.kind {
-            case .run(let count, _): "\(count.formatted()) Commits"
+            case .run(let count, _): "\(count.formatted()) \(model.words.commitsTitle)"
             case .pair: "Compare"
             case .branch(let name, _, _, _): Ref.shortName(name)
             }
@@ -158,7 +158,7 @@ struct CommitPanel: View {
     /// What comes after the title in gray, which gives way first.
     private var titleDetail: String? {
         switch commit.subject {
-        case .commit(let id): String(id.hex.prefix(8))
+        case .commit(let id): model.shortName(of: id)
         case .stash(let stash): stash.name
         case .submodule(let submodule): submodule.path
         case .comparison(let comparison):
@@ -174,7 +174,7 @@ struct CommitPanel: View {
     /// The full hashes behind the short ones in `titleDetail`, for its tooltip.
     private var titleDetailHelp: String? {
         switch commit.subject {
-        case .commit(let id): id.hex
+        case .commit(let id): model.isJJWorkspace ? "Commit ID \(id.hex)" : id.hex
         case .comparison(let comparison):
             switch comparison.kind {
             case .pair: comparison.from.map { "\($0.hex) → \(comparison.to.hex)" }
@@ -381,7 +381,7 @@ private struct CommitDetails: View {
                         .padding(.top, 8)
                     HStack(spacing: 8) {
                         ForEach(info.parents, id: \.self) { parent in
-                            CommitLink(id: parent, isInHistory: model.hasCommit(parent), help: "Select the parent in history") {
+                            CommitLink(id: parent, title: model.shortName(of: parent), isInHistory: model.hasCommit(parent), help: "Select the parent in history") {
                                 model.select(commit: parent)
                             }
                         }
@@ -503,7 +503,7 @@ private struct ComparisonSummary: View {
         switch comparison.kind {
         case .run(let count, let oldest):
             HStack(spacing: 4) {
-                Text("Combined diff for \(count.formatted()) commits, starting at")
+                Text("Combined diff for \(model.words.counted(count)), starting at")
                 link(oldest)
                 Text("to")
                 link(comparison.to)
@@ -522,7 +522,7 @@ private struct ComparisonSummary: View {
             }
             .font(.system(size: 12))
         case .branch(_, let against, let count, let hasMore):
-            let other = Ref.shortName(against)
+            let other = model.words.name(of: against)
             Group {
                 if let base = comparison.from {
                     HStack(spacing: 4) {
@@ -547,13 +547,14 @@ private struct ComparisonSummary: View {
     }
 
     private func commits(_ count: Int, hasMore: Bool) -> String {
-        if count == 0 { return "No commits" }
-        if hasMore { return "More than \(count.formatted()) commits" }
-        return count == 1 ? "1 commit" : "\(count.formatted()) commits"
+        let words = model.words
+        if count == 0 { return "No \(words.commits)" }
+        if hasMore { return "More than \(count.formatted()) \(words.commits)" }
+        return words.counted(count)
     }
 
     private func link(_ id: ObjectID) -> some View {
-        CommitLink(id: id, isInHistory: model.hasCommit(id), help: "Select the commit in history") {
+        CommitLink(id: id, title: model.shortName(of: id), isInHistory: model.hasCommit(id), help: "Select the \(model.words.commit) in history") {
             model.select(commit: id)
         }
         .foregroundStyle(.primary)
@@ -578,6 +579,7 @@ private struct CollapsibleSubject: View {
     let subject: String
     @Binding var isCollapsed: Bool
     @State private var isHovering = false
+    @Environment(\.isJJWorkspace) private var isJJ
 
     var body: some View {
         HStack(alignment: .top, spacing: 2) {
@@ -604,13 +606,16 @@ private struct CollapsibleSubject: View {
     }
 
     private var title: String {
-        isCollapsed ? "Show Commit Message" : "Hide Commit Message"
+        let message = RepositoryWords(isJJ: isJJ).messageTitle
+        return isCollapsed ? "Show \(message)" : "Hide \(message)"
     }
 }
 
-/// A commit's short hash, which selects the commit in history.
+/// A commit's short hash, or its change in a jj workspace, which selects
+/// the commit in history.
 private struct CommitLink: View {
     let id: ObjectID
+    var title: String?
     let isInHistory: Bool
     let help: String
     let select: () -> Void
@@ -618,7 +623,7 @@ private struct CommitLink: View {
 
     var body: some View {
         Button(action: select) {
-            Text(id.hex.prefix(8))
+            Text(title ?? String(id.hex.prefix(8)))
                 .font(.system(size: 12, design: .monospaced))
                 .underline(isHovering && isInHistory)
         }

@@ -32,6 +32,35 @@ extension EnvironmentValues {
     @Entry var isJJWorkspace = false
 }
 
+/// git's words for what a repository has, or jj's in a jj workspace
+/// (decision 143): a change where git has a commit, a commit ID where it has
+/// a hash, a bookmark where it has a branch, and `name@remote` where it has
+/// `remote/name`.
+nonisolated struct RepositoryWords: Equatable, Sendable {
+    var isJJ: Bool
+
+    var commit: String { isJJ ? "change" : "commit" }
+    var commits: String { isJJ ? "changes" : "commits" }
+    /// As a title, as in `3 Changes`.
+    var commitsTitle: String { isJJ ? "Changes" : "Commits" }
+    /// How many, as in `1 change` or `12 commits`.
+    func counted(_ count: Int) -> String {
+        "\(count.formatted()) \(count == 1 ? commit : commits)"
+    }
+    var branch: String { isJJ ? "bookmark" : "branch" }
+    var branches: String { isJJ ? "bookmarks" : "branches" }
+    /// Copies the full hash, which jj calls the commit ID.
+    var copyHash: String { isJJ ? "Copy Commit ID" : "Copy Commit Hash" }
+    var swap: String { isJJ ? "Swap Changes" : "Swap Commits" }
+    /// What a commit's message is called, as a title.
+    var messageTitle: String { isJJ ? "Description" : "Commit Message" }
+
+    /// A ref by the name its kind goes by: `x@origin` in jj, `origin/x` in git.
+    func name(of ref: String) -> String {
+        isJJ ? Ref.jjName(ref) : Ref.shortName(ref)
+    }
+}
+
 /// A change ID with its stressed letters heavier and in full color, and the
 /// rest in gray, as history's rows draw it.
 struct ChangeIDText: View {

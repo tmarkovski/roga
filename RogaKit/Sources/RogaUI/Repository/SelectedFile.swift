@@ -125,6 +125,9 @@ final class SelectedFile {
     /// The layout that the load under way is reading the file in, or nil while
     /// nothing is loading.
     @ObservationIgnored private var loadingLayout: DiffLayout?
+    /// Whether it's a jj workspace's, where a file's changes are the working
+    /// copy's (decision 143).
+    @ObservationIgnored var isJJWorkspace = false
 
     init(session: RepositorySession, worktree: String? = nil) {
         self.session = session
@@ -358,10 +361,12 @@ final class SelectedFile {
     /// What to say about a file whose patch turned out to have no lines, which
     /// the list of files couldn't tell, because it doesn't count an untracked
     /// file's lines and is older than the patch.
-    private static func note(for patch: FilePatch, of file: DiffFile, from source: PatchSource) -> String {
+    private static func note(for patch: FilePatch, of file: DiffFile, from source: PatchSource, isJJ: Bool) -> String {
         if patch.isBinary { return binaryFileNote }
         if file.status == .untracked { return "This file is empty." }
-        if case .worktree = source { return "This file has no uncommitted changes any more." }
+        if case .worktree = source {
+            return isJJ ? "The working copy doesn't change this file any more." : "This file has no uncommitted changes any more."
+        }
         return "This file has no lines to compare."
     }
 
@@ -395,7 +400,7 @@ final class SelectedFile {
             }
             // A patch with no lines is a note, which is the same in both layouts.
             let content: Content = if patch.lines.isEmpty {
-                .note(Self.note(for: patch, of: file, from: source))
+                .note(Self.note(for: patch, of: file, from: source, isJJ: isJJWorkspace))
             } else {
                 .patch(await inCodeFont { await DiffTextBuilder.document(for: patch, layout: layout, in: $0) })
             }

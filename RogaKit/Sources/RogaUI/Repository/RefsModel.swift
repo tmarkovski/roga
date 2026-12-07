@@ -60,9 +60,9 @@ final class RefsModel {
         }
 
         /// How many it has, in words, as in `12 branches`, or `12 bookmarks` in a
-        /// jj workspace.
+        /// jj workspace, Only on remotes' included (decision 143).
         func counted(_ count: Int, isJJ: Bool) -> String {
-            guard isJJ, self == .branches else { return counted(count) }
+            guard isJJ, self == .branches || self == .onlyOnRemotes else { return counted(count) }
             return "\(count.formatted()) \(count == 1 ? "bookmark" : "bookmarks")"
         }
 

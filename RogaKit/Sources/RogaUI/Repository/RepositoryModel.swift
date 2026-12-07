@@ -265,7 +265,7 @@ final class RepositoryModel {
             choices.append(JJPushChoice(title: "Push \(bookmark.name)", push: JJPush(bookmark: bookmark.name, remote: remote)))
         }
         if let parent = own.parents.first, parent != target {
-            let change = texts[parent]?.change.map { ShownChangeID($0, shortest: jj.shortestPrefixes[parent]).letters } ?? String(parent.hex.prefix(8))
+            let change = shortName(of: parent)
             choices.append(JJPushChoice(
                 title: "Move \(bookmark.name) to \(change) and push",
                 push: JJPush(bookmark: bookmark.name, remote: remote, move: JJPush.Move(commit: parent))
@@ -411,6 +411,7 @@ final class RepositoryModel {
         composer = CommitComposer(session: session, worktree: worktree, branch: branch, changes: selectedChanges, drafts: drafts, generators: generators)
         jjEdits = JJEdits(session: session, worktree: worktree, branch: branch)
         selectedChanges.isJJWorkspace = isJJWorkspace
+        selectedCommit.selectedFile.isJJWorkspace = isJJWorkspace
         branch.isJJWorkspace = isJJWorkspace
         composer.isJJWorkspace = isJJWorkspace
         selectedChanges.jjEdits = jjEdits
@@ -530,10 +531,10 @@ final class RepositoryModel {
     /// still reading them until then. Nothing when history couldn't load.
     var commitCountDescription: String? {
         if let history, history.isComplete {
-            return history.rows.count == 1 ? "1 commit" : "\(history.rows.count.formatted()) commits"
+            return words.counted(history.rows.count)
         }
         if case .failed = phase { return nil }
-        return "Loading commits…"
+        return "Loading \(words.commits)…"
     }
 
     /// Names the sides of a conflicted file by where they came from, from the labels
@@ -869,6 +870,23 @@ final class RepositoryModel {
 
     /// Whether a commit can be reverted now.
     var canRevert: Bool { canChangeHistory }
+
+    /// What the window calls what's in the repository, which is jj's words in
+    /// a jj workspace (decision 143).
+    var words: RepositoryWords { RepositoryWords(isJJ: isJJWorkspace) }
+
+    /// A commit's change, as history's row shows it, in a jj workspace whose
+    /// history has read the commit's text. Elsewhere, and before then, it's
+    /// nil, and the commit goes by its hash.
+    func shownChange(of id: ObjectID) -> ShownChangeID? {
+        guard showsChangeIDs, let change = texts[id]?.change else { return nil }
+        return ShownChangeID(change, shortest: history?.jj?.shortestPrefixes[id])
+    }
+
+    /// What a commit is called: its change in a jj workspace, or its short hash.
+    func shortName(of id: ObjectID) -> String {
+        shownChange(of: id)?.letters ?? String(id.hex.prefix(8))
+    }
 
     /// The commit of a row, or nil for the row for uncommitted changes.
     func commit(atRow row: Int) -> ObjectID? {
@@ -1514,7 +1532,10 @@ final class RepositoryModel {
         guard let history, let head = history.head else { return }
         let ref = name.flatMap { name in history.refs.refs.first { $0.name == name } }
         guard let tip = ref.map({ history.graph.position(of: $0.peeled) }) ?? head else { return }
-        let title = name.map(Ref.shortName) ?? history.refs.currentBranch.map(Ref.shortName) ?? "HEAD"
+        // A jj workspace is never on a branch, so it's the change git's HEAD
+        // is on, by its change ID.
+        let title = name.map(words.name(of:)) ?? history.refs.currentBranch.map(Ref.shortName)
+            ?? (isJJWorkspace ? shortName(of: history.graph.id(at: head)) : "HEAD")
         ReplayWindows.show(ReplayModel(
             session: session,
             graph: history.graph,
@@ -1727,6 +1748,10 @@ final class RepositoryModel {
         var badges = (badges[position] ?? []).map { $0.colored(by: remoteOrder) }
         if !conflictedBookmarks.isEmpty || !deletedBookmarkCopies.isEmpty {
             badges = markedForJJ(badges, on: id)
+        }
+        // Their tooltips say bookmark, and name a remote's as `x@origin`.
+        if isJJWorkspace {
+            for index in badges.indices { badges[index].isJJ = true }
         }
         badges += workspaceBadges[id] ?? []
         // In a file's history the working copy only has a row while it changes
@@ -2045,6 +2070,10 @@ extension RepositoryModel {
         let wasChanges = selectedChanges.isSelected
         let selected = selectedCommit.id
         let scope = FileScope(path: path, showing: showing, session: session, worktree: worktree)
+        if isJJWorkspace {
+            scope.blame.isJJ = true
+            scope.blame.shortID = { [weak self] id in self?.shortName(of: id) ?? String(id.hex.prefix(8)) }
+        }
         fileScope = scope
         fileRows = []
         fileRowVersions = []

@@ -193,6 +193,7 @@ struct CommitBox: View {
                 textHeight: $textHeight,
                 leave: leave,
                 isCovered: isWriting,
+                label: RepositoryWords(isJJ: composer.isJJWorkspace).messageTitle,
                 replacedTextMotion: reducesMotion ? nil : ChangesSplit.motion
             )
             .opacity(isWriting ? 0 : 1)
@@ -827,6 +828,8 @@ struct MessageEditor: NSViewRepresentable {
     /// has the text from before, since AppKit doesn't skip a view for being
     /// see-through.
     var isCovered = false
+    /// What VoiceOver calls it: Commit Message, or Description in a jj workspace.
+    var label = "Commit Message"
     /// How the height changes for text that comes from elsewhere, such as the
     /// message Amend brings in. Typing changes it at once, to keep up with the text.
     var replacedTextMotion: Animation?
@@ -874,7 +877,7 @@ struct MessageEditor: NSViewRepresentable {
         // No Writing Tools, whose Write with Siri bubble macOS 27 puts at the
         // cursor in an empty text view. The Generate button writes messages.
         textView.writingToolsBehavior = .none
-        textView.setAccessibilityLabel("Commit Message")
+        textView.setAccessibilityLabel(label)
 
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false

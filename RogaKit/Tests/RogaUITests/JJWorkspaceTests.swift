@@ -1,3 +1,5 @@
+import AppKit
+import DiffUI
 import Foundation
 import GitCore
 import GitRunner
@@ -113,7 +115,7 @@ struct JJWorkspaceTests {
         // origin's other is struck through, and main isn't marked.
         let other = try #require(badges("base").first { $0.cloudRefs.contains("refs/remotes/origin/other") })
         #expect(other.jjBookmark == .deletedHere)
-        #expect(other.spokenTitle == "origin/other, deleted here, so jj git push --deleted deletes it there")
+        #expect(other.spokenTitle == "other@origin, deleted here, so jj git push --deleted deletes it there")
         #expect(badges("base").filter { $0.jjBookmark != nil }.count == 1)
     }
 
@@ -171,6 +173,76 @@ struct JJWorkspaceTests {
         await changes.applyingIndexChanges?.value
         #expect(try await TestGit.make().text(GitCommand("diff", "--cached", "--name-only", in: repository.main)) == index)
         #expect(try String(contentsOfFile: repository.main + "/g.txt", encoding: .utf8) == "changed\n")
+    }
+
+    /// What a menu says: each row's title, and a submenu's rows after its
+    /// own, indented.
+    func titles(_ entries: [RefMenu.Entry], indent: String = "") -> [String] {
+        entries.flatMap { entry -> [String] in
+            switch entry {
+            case .header(let title): ["# " + title.plain]
+            case .command(let title, _, _, _, _): [indent + title.plain]
+            case .submenu(let title, _, _, let rows): [indent + title.plain] + titles(rows, indent: indent + "  ")
+            case .divider: [indent + "—"]
+            case .option, .choice: []
+            }
+        }
+    }
+
+    @Test func blameNamesChangesAndTheWorkingCopy() throws {
+        let id = try #require(ObjectID(hex: String(repeating: "a", count: 40)))
+        let progress = BlameProgress(
+            ranges: [
+                BlameRange(commit: id, line: 1, count: 2, sourceLine: 1, path: "a.txt"),
+                BlameRange(commit: nil, line: 3, count: 1, sourceLine: 3, path: "a.txt"),
+            ],
+            commits: [id: BlameCommit(id: id, summary: "Add a"), nil: BlameCommit(id: nil)],
+            isComplete: true
+        )
+        let jj = FileBlame.blocks(from: progress, rows: 3, now: .now, shortID: { _ in "zpqtqpus" }, isJJ: true)
+        #expect(jj.map(\.shortID) == ["zpqtqpus", ""])
+        #expect(jj.last?.subject == "In the working copy")
+        let git = FileBlame.blocks(from: progress, rows: 3, now: .now)
+        #expect(git.map(\.shortID) == ["aaaaaaaa", ""])
+        #expect(git.last?.subject == "Not committed yet")
+    }
+
+    @Test func aChangesMenuIsInJJsWordsWithNoGitCommands() async throws {
+        let repository = try await JJRepository.make()
+        let model = try await model(in: repository.main)
+        let commit = try #require(ObjectID(hex: repository.commits["above right"]!))
+        let row = try #require((0..<model.rowCount).first { model.commit(atRow: $0) == commit })
+        let change = String(try await changeID("above right", in: repository).prefix(8))
+
+        // feature is on it, so the menu is about the bookmark, with nothing
+        // that checks out, merges, resets or deletes through git (decision 143).
+        #expect(titles(model.menuEntries(forRow: row, badge: nil, showWorktree: { _, _ in })) == [
+            "# feature",
+            "Copy",
+            "  Change ID",
+            "  Commit ID",
+            "  Subject",
+            "  Bookmark name",
+            "Review against main",
+            "—",
+            "Replay history",
+        ])
+        // Copying the change ID copies the letters the row shows.
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("roga.test.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let entries = model.menuEntries(forRow: row, badge: nil, pasteboard: pasteboard, showWorktree: { _, _ in })
+        guard case .submenu(_, _, _, let copy) = entries[1], case .command(_, _, _, _, let copyChange) = copy[0] else {
+            Issue.record("No Copy submenu")
+            return
+        }
+        copyChange()
+        #expect(pasteboard.string(forType: .string) == change)
+        // A remote's bookmark is named as jj names it, in menus and tooltips.
+        #expect(Ref.jjName("refs/remotes/origin/tm/fix") == "tm/fix@origin")
+        #expect(Ref.jjName("refs/heads/tm/fix") == "tm/fix")
+        let remoteCopy = "refs/remotes/origin/tm/fix"
+        let badge = CommitRowContent.Badge(title: "origin/tm/fix", kind: .remoteBranch, refName: remoteCopy, tracked: [remoteCopy], isJJ: true)
+        #expect(badge.spokenTitle == "tm/fix@origin, tracked by a bookmark here")
     }
 
     @Test func aWorktreeGitAloneMadeIsntAJJWorkspace() async throws {

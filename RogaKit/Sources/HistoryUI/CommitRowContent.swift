@@ -60,6 +60,10 @@ public struct CommitRowContent: Hashable {
         /// What jj says of the bookmark the badge stands for, when it's more
         /// than where it points (decision 142).
         public var jjBookmark: JJBookmarkMark?
+        /// Whether the badge is in a jj workspace, where its tooltip names a
+        /// remote's bookmark as `name@remote` and says bookmark for branch
+        /// (decision 143).
+        public var isJJ = false
 
         /// A bookmark jj has in a state git's branches can't be in.
         public enum JJBookmarkMark: Hashable {
@@ -101,7 +105,8 @@ public struct CommitRowContent: Hashable {
             otherRemoteBranches: [String] = [],
             tracks: String? = nil,
             tracked: Set<String> = [],
-            jjBookmark: JJBookmarkMark? = nil
+            jjBookmark: JJBookmarkMark? = nil,
+            isJJ: Bool = false
         ) {
             self.title = title
             self.kind = kind
@@ -111,6 +116,7 @@ public struct CommitRowContent: Hashable {
             self.tracks = tracks
             self.tracked = tracked
             self.jjBookmark = jjBookmark
+            self.isJJ = isJJ
         }
 
         /// The same badge in the colors of its remotes, in the order they take
@@ -217,16 +223,19 @@ public struct CommitRowContent: Hashable {
             case .conflicted:
                 return String(title.dropLast(2)) + ", conflicted: jj has it on more than one change"
             case .deletedHere:
-                return Self.listed(cloudRefs.map(Ref.shortName)) + ", deleted here, so jj git push --deleted deletes it there"
+                return Self.listed(cloudRefs.map(Ref.jjName)) + ", deleted here, so jj git push --deleted deletes it there"
             case nil:
                 break
             }
+            let isJJ = isJJ
+            let name = { (ref: String) in isJJ ? Ref.jjName(ref) : Ref.shortName(ref) }
             if kind == .remoteBranch, !cloudRefs.isEmpty {
                 let refs = cloudRefs
-                let tracked = refs.filter(self.tracked.contains).map(Ref.shortName)
-                let untracked = refs.filter { !self.tracked.contains($0) }.map(Ref.shortName)
+                let tracked = refs.filter(self.tracked.contains).map(name)
+                let untracked = refs.filter { !self.tracked.contains($0) }.map(name)
+                let here = isJJ ? (one: "a bookmark", many: "bookmarks") : (one: "a branch", many: "branches")
                 var parts: [String] = []
-                if !tracked.isEmpty { parts.append(Self.listed(tracked) + (tracked.count == 1 ? ", tracked by a branch here" : ", tracked by branches here")) }
+                if !tracked.isEmpty { parts.append(Self.listed(tracked) + (tracked.count == 1 ? ", tracked by \(here.one) here" : ", tracked by \(here.many) here")) }
                 if !untracked.isEmpty { parts.append(Self.listed(untracked) + ", not tracked here") }
                 return parts.joined(separator: ", and ")
             }
@@ -240,7 +249,7 @@ public struct CommitRowContent: Hashable {
             case .branch, .tag, .mark: break
             }
             if !cloudRefs.isEmpty {
-                parts.append("in sync with " + Self.listed(cloudRefs.map(Ref.shortName)))
+                parts.append("in sync with " + Self.listed(cloudRefs.map(name)))
             }
             return parts.joined(separator: ", ")
         }
