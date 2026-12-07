@@ -348,7 +348,7 @@ struct CommitBoxIdentityWarning: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 14) {
-                Button(problem == .noEmail ? "Set Identity…" : "Set Key…") { isEditing = true }
+                Button(problem == .noSigningKey ? "Set Key…" : "Set Identity…") { isEditing = true }
                     .opensOnPress($isEditing)
                 if problem == .noSigningKey {
                     Button("Stop Signing", action: stopSigning)

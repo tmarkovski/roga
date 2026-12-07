@@ -136,6 +136,31 @@ struct JJAccess: Sendable {
         guard case .found(let jj) = await lookup() else { return nil }
         return JJReader(jj: jj, programs: programs, workspace: folder)
     }
+
+    /// A writer for the workspace at `folder` (decision 142).
+    ///
+    /// - Parameter git: The git that applies a hunk inside jj's diff editor.
+    /// - Throws: `JJUnavailable` without a jj Roga can run.
+    func writer(in folder: String, git: String) async throws -> JJWriter {
+        switch await lookup() {
+        case .found(let jj): JJWriter(jj: jj, programs: programs, workspace: folder, git: git)
+        case .tooOld(_, let version): throw JJUnavailable.tooOld(version)
+        case .notFound: throw JJUnavailable.notFound
+        }
+    }
+}
+
+/// Why Roga can't change a jj workspace through jj.
+public enum JJUnavailable: Error, Sendable, Hashable, CustomStringConvertible {
+    case notFound
+    case tooOld(JJVersion)
+
+    public var description: String {
+        switch self {
+        case .notFound: "Roga can't find jj. Install it, or add the folder it's in to your PATH."
+        case .tooOld(let version): "jj \(version) is too old. Roga needs jj \(JJ.minimumVersion) or later."
+        }
+    }
 }
 
 /// Reads a colocated repository with jj, from one of its workspaces.
@@ -175,6 +200,59 @@ struct JJReader: Sendable {
     func operations(limit: Int) async throws -> [JJOperation] {
         let result = try await run(["operation", "log", "--no-graph", "--limit", String(limit), "-T", #"json(self) ++ "\n""#])
         return try JJStateParser.operations(result.text, command: result.command)
+    }
+
+    /// The descriptions of the commits a revset names, newest first, one for
+    /// each.
+    @concurrent
+    func descriptions(of revset: String) async throws -> [String] {
+        let result = try await run(["log", "--no-graph", "-r", revset, "-T", #"json(description) ++ "\n""#])
+        return try result.text.split(separator: "\n").map { line in
+            guard let description = try? JSONDecoder().decode(String.self, from: Data(line.utf8)) else {
+                throw JJError.unexpectedOutput(result.command, String(line))
+            }
+            return description
+        }
+    }
+
+    /// The other workspaces whose working copies a rewrite of `revision` would
+    /// move, by name. jj rebases what's on top of a change it rewrites, and a
+    /// workspace whose working copy moves that way is stale until it's updated:
+    /// jj refuses to run there until then (decision 142).
+    @concurrent
+    func workspacesMoved(byRewriting revision: String) async throws -> [String] {
+        let result = try await run([
+            "log", "--no-graph", "-r", "descendants(\(revision)) & working_copies()",
+            "-T", #"working_copies.map(|w| json(w.name())).join("\n") ++ "\n""#,
+        ])
+        let own = try await workspaceName()
+        var names: [String] = []
+        for line in result.text.split(separator: "\n") {
+            guard let name = try? JSONDecoder().decode(String.self, from: Data(line.utf8)) else {
+                throw JJError.unexpectedOutput(result.command, String(line))
+            }
+            if name != own, !names.contains(name) { names.append(name) }
+        }
+        return names.sorted()
+    }
+
+    /// Who jj makes changes as here: its own `user.name` and `user.email`,
+    /// which it doesn't take from git's config.
+    @concurrent
+    func identity() async throws -> CommitIdentity {
+        async let settings = run(["config", "list", "-T", JJStateParser.configTemplate, "user"])
+        // Where `jj config set --user` writes, which may not be there yet. jj
+        // prints one file for each that `JJ_CONFIG` names, and writes to the
+        // first.
+        async let userConfig = try? run(["config", "path", "--user"])
+        let userFile = await userConfig?.text.split(separator: "\n").first.map(String.init)
+        let result = try await settings
+        return try JJStateParser.identity(result.text, userConfig: userFile, command: result.command)
+    }
+
+    /// The name of the workspace jj runs in.
+    private func workspaceName() async throws -> String? {
+        JJState(workspaces: try await workspaces()).workspace(at: workspace)?.name
     }
 
     /// The arguments every command starts with: no snapshot and no import of

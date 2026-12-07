@@ -93,6 +93,33 @@ struct JJParsingTests {
         #expect(throws: JJError.self) { try JJStateParser.bookmarks("main: a36c2995\n", command: command) }
     }
 
+    @Test func readsJJsUserWithWhereItsSet() throws {
+        let text = #"""
+            {"name":"user.name","value":"Pat \"Q\" Doe","source":"user","path":"/h/.config/jj/config.toml"}
+            {"name":"user.email","value":"pat@work.example","source":"repo","path":"/h/.config/jj/repos/c79d/config.toml"}
+
+            """#
+        let identity = try JJStateParser.identity(text, userConfig: "/h/.config/jj/config.toml", command: command)
+        #expect(identity.maker == .jj(userConfig: "/h/.config/jj/config.toml"))
+        #expect(identity.shownName == #"Pat "Q" Doe"#)
+        #expect(identity.shownEmail == "pat@work.example")
+        #expect(identity.name?.origin == ConfigOrigin(scope: .global, file: "/h/.config/jj/config.toml"))
+        #expect(identity.email?.origin == ConfigOrigin(scope: .local, file: "/h/.config/jj/repos/c79d/config.toml"))
+        #expect(identity.problem == nil)
+        #expect(!identity.signs)
+
+        // jj's environment sets the email, and the name isn't a string.
+        let odd = try JJStateParser.identity(#"""
+            {"name":"user.email","value":"env@example.com","source":"env","path":null}
+            {"name":"user.name","value":42,"source":"user","path":"/h/.config/jj/config.toml"}
+            """#, userConfig: nil, command: command)
+        #expect(odd.email?.origin == ConfigOrigin(scope: .command))
+        #expect(odd.shownName == nil)
+        // jj won't push a change without both.
+        #expect(odd.problem == .noJJUser)
+        #expect(try JJStateParser.identity("", userConfig: nil, command: command).problem == .noJJUser)
+    }
+
     @Test func historyLeavesOutOnlyItsOwnWorkingCopy() {
         let own = ObjectID(hex: "7c181638878243a69993ab6e2ee4aef95f386507")!
         let other = ObjectID(hex: "b260d20d130c21b41e41a1c83b0071250a88892e")!
@@ -309,6 +336,35 @@ struct JJReadingTests {
         #expect(operations.count == 5)
         #expect(operations.first?.workspace == "agent")
 
+        #expect(try repository.operationCount() == before)
+    }
+
+    /// Roga changes a jj workspace through jj, so who changes go out as is
+    /// jj's user, which jj doesn't take from git's config (decision 142).
+    @Test func theIdentityIsJJsUserRatherThanGits() async throws {
+        let repository = try await JJRepository.make()
+        let git = try await TestGit.make()
+        _ = try await git.run(GitCommand(["config", "user.email", "git@example.com"], in: repository.main))
+        let before = try repository.operationCount()
+
+        let identity = try await openSession(repository.agent).identity()
+        #expect(identity.isJJ)
+        #expect(identity.shownName == "Sam Lee")
+        #expect(identity.shownEmail == "sam.lee@example.com")
+        #expect(identity.email?.origin.scope == .global)
+        #expect(identity.problem == nil)
+
+        // With no user in jj's config, git's email doesn't count.
+        let empty = repository.root + "/empty-jj-config.toml"
+        try "".write(toFile: empty, atomically: true, encoding: .utf8)
+        var environment = TestGit.isolatedEnvironment
+        environment["JJ_CONFIG"] = empty
+        let noUser = Git(installation: try await TestGit.installation(), log: CommandLog(), environment: environment)
+        let missing = try await RepositorySession.open(containing: repository.main, git: noUser).identity()
+        #expect(missing.maker == .jj(userConfig: empty))
+        #expect(missing.shownEmail == nil)
+        #expect(missing.problem == .noJJUser)
+        // Reading it adds nothing to jj's operation log.
         #expect(try repository.operationCount() == before)
     }
 

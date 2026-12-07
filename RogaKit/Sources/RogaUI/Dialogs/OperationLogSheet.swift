@@ -19,9 +19,7 @@ extension RepositoryModel {
     /// The most operations the log reads, which is weeks of an agent's work.
     static let operationLogLimit = 200
 
-    /// Opens jj's operation log and reads it. It only reads: undoing or
-    /// restoring an operation needs Roga to run jj for changes, which it
-    /// doesn't yet.
+    /// Opens jj's operation log and reads it.
     func showOperationLog() {
         guard isJJRepository else { return }
         operationLog = .loading
@@ -41,6 +39,23 @@ extension RepositoryModel {
         }
     }
 
+    /// Whether an operation can be reverted from the log now: one that did
+    /// something, while nothing else runs in this workspace and it isn't
+    /// stale (decision 142). A snapshot only recorded files as they were, and
+    /// jj's first operation has nothing before it.
+    func canRevert(_ operation: JJOperation) -> Bool {
+        isJJWorkspace && !operation.isSnapshot && !operation.isRoot && jjEdits.canRun && !workspaceIsStale
+    }
+
+    /// Closes the log and takes an operation back with a new one, which the
+    /// log then has at the top, so that reverting that brings it back.
+    func revert(_ operation: JJOperation) {
+        guard canRevert(operation) else { return }
+        operationLog = nil
+        readingOperationLog?.cancel()
+        jjEdits.run(.revert(operation: operation.id), .revert)
+    }
+
     /// Why Roga can't read jj, from what looking for it found.
     private static func jjMissing(_ lookup: JJ.Lookup?) -> String {
         switch lookup {
@@ -53,7 +68,8 @@ extension RepositoryModel {
 }
 
 /// jj's operation log, newest first: when each operation ran, in which
-/// workspace, and what it did. It's read-only (decision 141).
+/// workspace, and what it did (decision 141). In a jj workspace, an
+/// operation's row has Revert while the pointer is on it (decision 142).
 struct OperationLogSheet: View {
     let model: RepositoryModel
 
@@ -93,7 +109,11 @@ struct OperationLogSheet: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(operations) { operation in
-                        OperationRow(operation: operation)
+                        OperationRow(
+                            operation: operation,
+                            canRevert: model.canRevert(operation),
+                            showsRevert: model.isJJWorkspace && !operation.isSnapshot && !operation.isRoot
+                        ) { [weak model] in model?.revert(operation) }
                     }
                 }
                 .padding(.vertical, 4)
@@ -103,11 +123,36 @@ struct OperationLogSheet: View {
 }
 
 /// One operation: what it did, then when, where and the command that ran it.
-/// Snapshots, which jj records before most commands, are in gray.
+/// Snapshots, which jj records before most commands, are in gray. Revert
+/// shows at the row's end while the pointer is on it.
 private struct OperationRow: View {
     let operation: JJOperation
+    let canRevert: Bool
+    let showsRevert: Bool
+    let revert: () -> Void
+    @State private var isHovering = false
 
     var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            details
+            if showsRevert {
+                Button("Revert", action: revert)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(canRevert ? Palette.action : Color.secondary)
+                    .disabled(!canRevert)
+                    .opacity(isHovering ? 1 : 0)
+                    .help("jj op revert \(operation.id.prefix(12))")
+                    .accessibilityLabel("Revert \(operation.description)")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(operation.description)
                 .font(.system(size: 12.5, weight: operation.isSnapshot ? .regular : .medium))
@@ -120,7 +165,7 @@ private struct OperationRow: View {
                     Text(workspace + "@")
                 }
                 if let command = operation.command {
-                    Text(command)
+                    Text(JJOperation.shownCommand(command))
                         .font(.system(size: 11, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -129,10 +174,35 @@ private struct OperationRow: View {
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(operation.ended.formatted(date: .abbreviated, time: .standard))
         .textSelection(.enabled)
+    }
+}
+
+extension JJOperation {
+    /// Whether this is jj's first operation, which every repository has, and
+    /// which has nothing before it to go back to.
+    var isRoot: Bool { id.allSatisfy { $0 == "0" } }
+
+    /// A command as the log shows it, without the options Roga adds to every
+    /// jj it runs, which say nothing about what it did (decision 142). jj
+    /// records each word quoted as a shell would need it, as in
+    /// `'--color=never'`.
+    static func shownCommand(_ command: String) -> String {
+        var shown = command
+        let end = #"(?=\s|$)"#
+        let patterns = [
+            #" '?--config-file'? ('[^']*'|"[^"]*"|\S+)"#,
+            // The git a push runs.
+            #" '?--config'? ('git\.executable-path=[^']*'|"git\.executable-path=[^"]*"|git\.executable-path=\S+)"#,
+            #" '?--tool'? '?roga'?"# + end,
+            #" '?--no-pager'?"# + end,
+            #" '?--color[= ]never'?"# + end,
+        ]
+        for pattern in patterns {
+            shown = shown.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+        }
+        return shown
     }
 }

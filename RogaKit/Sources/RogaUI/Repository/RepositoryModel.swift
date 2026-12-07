@@ -109,6 +109,8 @@ final class RepositoryModel {
     private(set) var statusFailure: String?
     /// The message of the next commit, and making it.
     let composer: CommitComposer
+    /// Changes a jj workspace through jj (decision 142).
+    let jjEdits: JJEdits
     /// The selected rows: usually one, and several when commits are picked
     /// together or a branch is reviewed (decision 56). It's empty while the
     /// history being loaded hasn't reached the selected commit yet, and the commit
@@ -212,12 +214,58 @@ final class RepositoryModel {
     /// Reads the operation log once it's open, which tests wait for.
     @ObservationIgnored var readingOperationLog: Task<Void, Never>?
 
+    /// Whether another workspace rewrote the change this jj workspace's working
+    /// copy is on, which leaves it stale: jj has moved the working copy, but
+    /// not the files on disk, and refuses to run here until they're updated
+    /// (decision 142). jj keeps git's `HEAD` at the working copy's parent as
+    /// of the last time it updated the files, so it's stale when that's no
+    /// longer the parent.
+    var workspaceIsStale: Bool {
+        guard isJJWorkspace, let history, let own = history.jj?.workspace(at: worktree),
+              let parent = own.parents.first, let head = history.refs.head
+        else { return false }
+        return head != parent
+    }
+
+    /// The description of this jj workspace's working copy, as of jj's last
+    /// operation, which is empty until someone writes one.
+    var workingCopyDescription: String {
+        history?.jj?.workspace(at: worktree)?.description ?? ""
+    }
+
     /// What the branch row says in a jj workspace, or nil in any other
     /// worktree (decision 141).
     var jjBranchLine: JJBranchLine? {
         guard isJJWorkspace else { return nil }
         let own = history?.jj?.workspace(at: worktree)
         return JJBranchLine(change: workingCopyChange, description: own?.subject ?? "", bookmark: bookmarkBehindWorkingCopy())
+    }
+
+    /// The pushes `↑` offers in a jj workspace, for the nearest bookmark
+    /// behind the working copy: as it is, when the remote doesn't have it
+    /// there yet, and moved up to the working copy's parent, when it's further
+    /// back. Never to the working copy itself, whose files jj would record
+    /// again first, so the commit to move to isn't known until then. A
+    /// conflicted bookmark has to be sorted out in jj first (decision 142).
+    var jjPushChoices: [JJPushChoice] {
+        guard isJJWorkspace, !workspaceIsStale, let history, let jj = history.jj, let own = jj.workspace(at: worktree),
+              let behind = bookmarkBehindWorkingCopy(), let bookmark = jj.bookmarks.first(where: { $0.name == behind.name }),
+              bookmark.targets.count == 1, let target = bookmark.targets.first
+        else { return [] }
+        let names = remoteNames
+        guard let remote = bookmark.remotes.first(where: \.isTracked)?.name ?? (names.contains("origin") ? "origin" : names.first) else { return [] }
+        var choices: [JJPushChoice] = []
+        if bookmark.remotes.first(where: { $0.name == remote })?.targets != [target] {
+            choices.append(JJPushChoice(title: "Push \(bookmark.name)", push: JJPush(bookmark: bookmark.name, remote: remote)))
+        }
+        if let parent = own.parents.first, parent != target {
+            let change = texts[parent]?.change.map { ShownChangeID($0, shortest: jj.shortestPrefixes[parent]).letters } ?? String(parent.hex.prefix(8))
+            choices.append(JJPushChoice(
+                title: "Move \(bookmark.name) to \(change) and push",
+                push: JJPush(bookmark: bookmark.name, remote: remote, move: JJPush.Move(commit: parent))
+            ))
+        }
+        return choices
     }
 
     /// How far back along first parents history looks for a bookmark behind
@@ -293,7 +341,9 @@ final class RepositoryModel {
     @ObservationIgnored private var refRelations: (head: ObjectID, relations: [String: RefRelation])?
     @ObservationIgnored private(set) var refRelationsUpdate: Task<Void, Never>?
     /// The repository's remotes, from A to Z, as of the last time history loaded.
-    @ObservationIgnored private(set) var remoteNames: [String] = []
+    /// They come after history, and in a jj workspace `↑` needs them to know
+    /// where a bookmark goes, so the branch row watches them.
+    private(set) var remoteNames: [String] = []
     /// The order the remotes take colors in, which history's badges and the
     /// ring around `HEAD` go by (decision 134). It's the remotes named so far
     /// and any that only have branches left, as the refs panel has them.
@@ -353,9 +403,22 @@ final class RepositoryModel {
         branch = BranchModel(session: session, worktree: worktree, fetchesByItself: fetchesByItself, reportBranchChange: reportBranchChange)
         gitFix = GitFixModel(session: session, worktree: worktree)
         composer = CommitComposer(session: session, worktree: worktree, branch: branch, changes: selectedChanges, drafts: drafts, generators: generators)
+        jjEdits = JJEdits(session: session, worktree: worktree, branch: branch)
         selectedChanges.isJJWorkspace = isJJWorkspace
         branch.isJJWorkspace = isJJWorkspace
         composer.isJJWorkspace = isJJWorkspace
+        selectedChanges.jjEdits = jjEdits
+        composer.jjEdits = jjEdits
+        composer.workingCopyDescription = { [weak self] in self?.workingCopyDescription ?? "" }
+        composer.workspaceIsStale = { [weak self] in self?.workspaceIsStale ?? false }
+        composer.workingCopyChangesFiles = { [weak self] in (self?.uncommittedFiles ?? 0) > 0 }
+        selectedChanges.jjWorkspaceIsStale = { [weak self] in self?.workspaceIsStale ?? false }
+        selectedChanges.jjMessage = { [weak composer] in
+            guard let composer else { return "" }
+            return composer.hasMessage ? composer.message : composer.workingCopyDescription()
+        }
+        selectedChanges.jjMessageUsed = { [weak composer] text in composer?.emptyBox(ifStill: text) }
+        branch.jjPushes = { [weak self] in self?.jjPushChoices ?? [] }
         selectedChanges.onLoad = { [weak self] changes in self?.show(uncommittedFiles: changes.fileCount, staged: changes.staged.count) }
         selectedChanges.onFailure = { [weak branch] title, error in branch?.failure = BranchModel.Failure(title: title, error: error, changedNothing: true) }
         selectedChanges.onDiscard = { [weak self] words, canUndo in
@@ -363,8 +426,9 @@ final class RepositoryModel {
             let undo = BranchModel.FinishedUndo(help: "Undo the Discard") { [weak self] in self?.selectedChanges.undoDiscard() }
             branch.announce(words, undo: canUndo ? undo : nil)
         }
-        selectedChanges.canDiscardEverything = { [weak branch] in
-            guard let branch, !isJJWorkspace else { return false }
+        selectedChanges.canDiscardEverything = { [weak self, weak branch] in
+            guard let self, let branch else { return false }
+            if isJJWorkspace { return uncommittedFiles > 0 && selectedChanges.canRunJJEdit }
             return !branch.isBusy && branch.unfinished == nil
         }
         selectedChanges.lookAgain = { [weak self] in self?.lookAgain() }
@@ -948,7 +1012,9 @@ final class RepositoryModel {
             async let remotes = session.remoteNames(in: worktree)
             guard let relations = try? await session.refRelations(to: head, in: worktree), !Task.isCancelled else { return }
             refRelations = (head, relations)
-            remoteNames = (try? await remotes) ?? remoteNames
+            if let remotes = try? await remotes, remotes != remoteNames {
+                remoteNames = remotes
+            }
             // A remote that was added or removed since can move the others'
             // colors, and one with no branches yet comes into the order only now.
             let order = RemoteOrder(configured: remoteNames, refs: history?.refs.refs ?? [])
@@ -1053,7 +1119,11 @@ final class RepositoryModel {
     ///   window loading it needn't. A window's own check doesn't, because
     ///   loading history again restarts the window's task, which stops it.
     private func reloadIfRefsMoved(keepsLooking: Bool) async {
-        guard let history, let refs = try? await session.refs(in: worktree), !Task.isCancelled, refs != history.refs else { return }
+        guard let history, let refs = try? await session.refs(in: worktree), !Task.isCancelled else { return }
+        // jj can change what history shows without moving a ref git has, as
+        // describing the working copy does (decision 142).
+        let jjRan = history.jj != nil && session.jjOperationHeads() != history.jj?.operationHeads
+        guard refs != history.refs || jjRan else { return }
         reload()
         if keepsLooking { reloadForALook = reloads }
     }
@@ -1567,7 +1637,11 @@ final class RepositoryModel {
         history.graph.position(of: id).flatMap { (fileScope == nil ? history.rows : fileRows).firstIndex(of: $0) }
     }
 
-    var hasWorkingTreeRow: Bool { uncommittedFiles > 0 || statusFailure != nil }
+    /// Whether there's a row for uncommitted changes: while there are some, or
+    /// git can't list them, and always in a jj workspace, where the working
+    /// copy is a change even before it changes a file, as `jj log` has it,
+    /// and can be described then (decision 142).
+    var hasWorkingTreeRow: Bool { uncommittedFiles > 0 || statusFailure != nil || isJJWorkspace }
 
     /// What the row for uncommitted changes says while git can't list them,
     /// as the sidebar's mark does in its tooltip.
@@ -1609,12 +1683,16 @@ final class RepositoryModel {
             if isJJWorkspace {
                 // jj's working copy is a change, which has a description once
                 // someone writes one (decision 141).
-                let files = uncommittedFiles == 1 ? "1 changed file" : "\(uncommittedFiles.formatted()) changed files"
+                let files = switch uncommittedFiles {
+                case 0: "no changed files"
+                case 1: "1 changed file"
+                default: "\(uncommittedFiles.formatted()) changed files"
+                }
                 let subject = workingCopy?.subject ?? ""
                 return CommitRowContent(
                     shortID: "",
                     badges: workingCopy.map { [$0.badge] } ?? [],
-                    subject: subject.isEmpty ? files : subject,
+                    subject: subject.isEmpty ? files.prefix(1).uppercased() + files.dropFirst() : subject,
                     body: subject.isEmpty ? nil : "· \(files)",
                     lanes: fileScope == nil ? workingTreeLine?.row : fileWorkingTreeLanes,
                     isWorkingTree: true,
@@ -1641,10 +1719,10 @@ final class RepositoryModel {
         let text = texts[id]
         var badges = (badges[position] ?? []).map { $0.colored(by: remoteOrder) }
         badges += workspaceBadges[id] ?? []
-        // A working copy that changes no files has no row for uncommitted
-        // changes, so this workspace's badge, and the ring that says you're
-        // here, fold into its parent's row, where git's HEAD is, as another
-        // workspace's do.
+        // In a file's history the working copy only has a row while it changes
+        // the file, so otherwise this workspace's badge, and the ring that says
+        // you're here, fold into its parent's row, where git's HEAD is, as
+        // another workspace's do.
         if !showsWorkingTreeRow, let workingCopy, position == history.head {
             badges.insert(workingCopy.badge, at: 0)
         }

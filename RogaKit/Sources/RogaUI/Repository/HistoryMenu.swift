@@ -298,8 +298,20 @@ extension RepositoryModel {
     ) -> [RefMenu.Entry] {
         let content = rowContent(row)
         if content.isWorkingTree {
-            // jj has no stashes, and git doesn't discard there (decision 141).
-            guard !isJJWorkspace else { return [] }
+            // jj has no stashes, and discards through jj (decision 142).
+            if isJJWorkspace {
+                let canRun = jjEdits.canRun && !workspaceIsStale
+                // An empty working copy has nothing to move or take back.
+                let hasFiles = uncommittedFiles > 0
+                return [
+                    .command("Squash into parent", isEnabled: canRun && hasFiles) { [jjEdits] in jjEdits.run(.squashEverything, .squash) },
+                    .command("New change", isEnabled: canRun) { [jjEdits] in jjEdits.run(.new, .new) },
+                    .divider,
+                    .command("Discard all changes…", isDestructive: true, isEnabled: canRun && hasFiles) { [jjEdits] in
+                        jjEdits.run(.discardEverything, .discardEverything)
+                    },
+                ]
+            }
             return [
                 .command("Stash changes", isEnabled: canStash) { [weak self] in self?.stashChanges() },
                 .divider,

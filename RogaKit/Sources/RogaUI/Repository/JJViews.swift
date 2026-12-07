@@ -1,4 +1,5 @@
 import GitCore
+import RepositoryEngine
 import SwiftUI
 
 /// A change ID as Roga shows it: its first eight letters, as `jj log` shows
@@ -73,32 +74,47 @@ nonisolated struct JJBranchLine: Equatable, Sendable {
     }
 }
 
-/// What the Changes panel has in place of the commit box in a jj workspace:
-/// why there's nothing to stage, and what to run instead, until Roga runs jj
-/// itself.
-struct NothingToStage: View {
-    let change: ShownChangeID?
+/// What the top of the message box says in a jj workspace whose working copy
+/// another workspace has rewritten under it: jj has moved the working copy,
+/// but not the files on disk, and refuses to run here until they're updated
+/// (decision 142).
+struct StaleWorkingCopy: View {
+    let canUpdate: Bool
+    let update: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("jj has no staging area.")
-                .fontWeight(.medium)
-            Text("Edits go into \(changeName) as files are saved, so there's nothing to stage. Run \(Text("jj commit").monospaced()) to describe this change and start the next one.")
+        VStack(alignment: .leading, spacing: 4) {
+            Text("This working copy is stale")
+                .font(.system(size: 12, weight: .semibold))
+            Text("Another workspace rewrote the change it's on, so jj won't run here until the files are updated. Edits made here stay on top.")
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Update Working Copy", action: update)
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(canUpdate ? Palette.action : Color.secondary)
+                .disabled(!canUpdate)
+                .help("jj workspace update-stale")
         }
-        .font(.system(size: 12))
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .textSelection(.enabled)
+        .background(Palette.selection, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
+}
 
-    private var changeName: Text {
-        if let change {
-            Text(change.letters).monospaced()
-        } else {
-            Text("the working copy's change")
-        }
-    }
+/// A push the branch row offers in a jj workspace, for the nearest bookmark
+/// behind the working copy: as it is, or moved up to the working copy's
+/// parent first, which is where `jj commit` leaves what it described
+/// (decision 142).
+nonisolated struct JJPushChoice: Equatable, Sendable, Identifiable {
+    /// What its menu item says, in sentence case.
+    var title: String
+    var push: JJPush
+
+    var id: [String] { push.shownCommands }
+
+    /// What its tooltip says: the commands it runs.
+    var help: String { push.shownCommands.joined(separator: "\n") }
 }

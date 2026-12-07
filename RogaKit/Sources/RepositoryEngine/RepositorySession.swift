@@ -20,7 +20,7 @@ public actor RepositorySession {
     private nonisolated let watcher: RepositoryWatcher
     /// How the session reaches jj, or nil when jj doesn't share the
     /// repository (decision 141).
-    private nonisolated let jjAccess: JJAccess?
+    nonisolated let jjAccess: JJAccess?
     /// The latest `git status` in each worktree that more than one look can
     /// share, by the worktree's folder.
     private var statusRuns: [String: StatusRun] = [:]
@@ -58,6 +58,13 @@ public actor RepositorySession {
     @concurrent
     public nonisolated func jjState(in worktree: String) async throws -> JJState? {
         try await jjAccess?.reader(in: worktree)?.state()
+    }
+
+    /// jj's newest operations, by ID, as its folder lists them now, or nil
+    /// when jj doesn't share the repository. History has them as of when it
+    /// was read, so jj ran since when they differ.
+    public nonisolated func jjOperationHeads() -> [String]? {
+        location.jjRepository.map { JJState.operationHeads(inRepository: $0) }
     }
 
     /// jj's newest `limit` operations, newest first, or nil when jj doesn't
@@ -765,6 +772,21 @@ public actor RepositorySession {
     public func push(_ push: Push, in worktree: String) async throws {
         await clearTheWayForSomeone()
         _ = try await Self.run(push.arguments, in: worktree, git: git)
+    }
+
+    /// Pushes a bookmark through jj from a jj workspace, first moving it to
+    /// `commit` when that's given, once any fetch that's running has stopped
+    /// (decision 142).
+    ///
+    /// - Throws: `JJError` when jj refuses, as for a change with no
+    ///   description, or `JJUnavailable` without a jj Roga can run.
+    public func push(_ push: JJPush, in worktree: String) async throws {
+        await clearTheWayForSomeone()
+        let writer = try await jjWriter(in: worktree)
+        if let move = push.move {
+            try await writer.setBookmark(push.bookmark, to: move.commit, allowingBackwards: move.isBackwards)
+        }
+        try await writer.push(bookmark: push.bookmark, to: push.remote)
     }
 
     /// Finds out what deleting a branch would come to, without changing anything.

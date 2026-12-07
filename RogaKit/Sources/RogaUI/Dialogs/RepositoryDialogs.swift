@@ -188,6 +188,7 @@ extension RepositoryModel {
         if let pendingReset { return .reset(pendingReset) { [weak self] in self?.pendingReset = nil } }
         if let pendingCherryPick { return .message(dialog(for: pendingCherryPick)) }
         if let pendingDiscard = selectedChanges.pendingDiscard { return .message(selectedChanges.dialog(for: pendingDiscard)) }
+        if let pending = jjEdits.pending { return .message(jjEdits.dialog(for: pending)) }
         if let pendingIgnore = selectedChanges.pendingIgnore { return .ignore(pendingIgnore) { [weak self] in self?.selectedChanges.pendingIgnore = nil } }
         if let dialog = branch.dialog(offering: fix) { return dialog }
         if operationLog != nil { return .operationLog { [weak self] in self?.operationLog = nil } }

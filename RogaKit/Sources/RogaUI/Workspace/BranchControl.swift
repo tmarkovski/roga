@@ -969,6 +969,12 @@ struct BranchCounts: View {
                     // It comes and goes by moving across its own room, which
                     // shows nothing at either end.
                     .transition(.identity)
+            } else if branch.isJJWorkspace {
+                let pushes = branch.jjPushes()
+                if !pushes.isEmpty {
+                    jjPush(pushes)
+                        .transition(roomOpening(keepsTrailingEnd: true))
+                }
             } else if branch.unfinished == nil, let status = branch.status {
                 // A worktree that's stuck says so after the branch instead, and
                 // during a rebase it isn't on a branch to have counts.
@@ -1022,6 +1028,38 @@ struct BranchCounts: View {
         .help(branch.pushHelp)
         .accessibilityLabel("Push \(status.ahead.formatted())")
         .onHover { branch.preview($0 ? .push : nil) }
+    }
+
+    /// `↑` and the bookmark's name in a jj workspace (decision 142). It's
+    /// orange while the remote doesn't have the bookmark where it is here,
+    /// and with more than one way to push, a click opens them.
+    /// A push that moves the bookmark first is only ever a menu's item, whose
+    /// title says where to: a bookmark like `main` would otherwise go to the
+    /// remote on an unreviewed change with one click (decision 142).
+    @ViewBuilder private func jjPush(_ pushes: [JJPushChoice]) -> some View {
+        let label = BranchCount(icon: .push, text: pushes[0].push.bookmark, isOrange: pushes.contains { $0.push.move == nil })
+        Group {
+            if pushes.count == 1, pushes[0].push.move == nil {
+                Button { branch.push(pushes[0].push) } label: { label }
+                    .buttonStyle(.plain)
+            } else {
+                Menu {
+                    ForEach(pushes) { choice in
+                        Button(choice.title) { branch.push(choice.push) }
+                            .help(choice.help)
+                    }
+                } label: {
+                    label
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+            }
+        }
+        .fixedSize()
+        .disabled(branch.isBusy)
+        .help(pushes.count == 1 && pushes[0].push.move == nil ? pushes[0].help : "Push \(pushes[0].push.bookmark)")
+        .accessibilityLabel("Push \(pushes[0].push.bookmark)")
     }
 
     /// For a branch that's never been pushed, which stays gray, because agent

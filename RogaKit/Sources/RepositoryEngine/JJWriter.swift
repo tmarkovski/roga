@@ -1,0 +1,319 @@
+import Foundation
+import GitCore
+import GitRunner
+
+/// What a command that changes the working copy's change takes from it
+/// (decision 142).
+public enum JJSelection: Sendable, Hashable {
+    /// Whole files, by their paths from the top of the workspace.
+    case files([String])
+    /// One hunk of a modified file. To squash or split it, it's placed on the
+    /// parent's version of the file, which is what git's index has in a jj
+    /// workspace. To discard it, it's placed on the file on disk.
+    case hunk(HunkPatch)
+}
+
+/// A change Roga makes through jj in a workspace, each of which is one
+/// operation in jj's log (decision 142).
+public enum JJEdit: Sendable, Hashable {
+    /// Moves the selection into the working copy's parent. The working copy
+    /// keeps its change and its description even if nothing's left in it, and
+    /// the parent keeps its own description, so jj never asks about them.
+    case squash(JJSelection)
+    /// Moves everything into the working copy's parent and starts a new change
+    /// there, as `jj squash` does. When both have descriptions, the parent's
+    /// comes first, then the working copy's, which is where jj's own editor
+    /// would start.
+    case squashEverything
+    /// Splits the selection out of the working copy into a change of its own,
+    /// with the message as its description. As in jj, what's selected keeps
+    /// the working copy's change ID, and what's left becomes a new working
+    /// copy on top of it, which keeps the description.
+    case split(JJSelection, message: String)
+    /// Takes the selection out of the working copy and off the disk: files go
+    /// back to their parent's version, and a hunk comes out of its file.
+    case discard(JJSelection)
+    /// Takes every file back to its parent's version, as `jj restore` does.
+    case discardEverything
+    /// Sets the working copy's description.
+    case describe(String)
+    /// Describes the working copy's change and starts a new one on top of it.
+    case commit(String)
+    /// Starts a new, empty change on top of the working copy's.
+    case new
+    /// Reverts one operation, whichever workspace ran it, as a new operation.
+    case revert(operation: String)
+    /// Updates the files of a workspace that another workspace's rewrite left
+    /// behind, which jj calls stale.
+    case updateStale
+
+    /// jj's arguments, before the selection's.
+    var arguments: [String] {
+        switch self {
+        case .squash: ["squash", "--keep-emptied", "--use-destination-message"]
+        case .squashEverything: ["squash"]
+        case .split(_, let message): ["split", "--message", message]
+        // `jj restore --interactive` has its sides the other way round, so a
+        // hunk comes out by editing the working copy's change instead.
+        case .discard(.hunk): ["diffedit", "--revision", "@"]
+        case .discard(.files), .discardEverything: ["restore"]
+        case .describe(let message): ["describe", "--message", message]
+        case .commit(let message): ["commit", "--message", message]
+        case .new: ["new"]
+        case .revert(let operation): ["operation", "revert", operation]
+        case .updateStale: ["workspace", "update-stale"]
+        }
+    }
+
+    var selection: JJSelection? {
+        switch self {
+        case .squash(let selection), .split(let selection, _), .discard(let selection): selection
+        default: nil
+        }
+    }
+
+    /// What the diff editor does with a hunk: squash and split keep it, and
+    /// discarding drops it.
+    var editorMode: JJDiffEditor.Mode {
+        if case .discard = self { .drop } else { .keep }
+    }
+
+    /// The change it rewrites, as a revset, or nil when it rewrites none. jj
+    /// rebases whatever is on top of a change it rewrites.
+    public var rewritten: String? {
+        switch self {
+        case .squash, .squashEverything: "@-"
+        case .split, .discard, .discardEverything, .describe, .commit: "@"
+        case .new, .revert, .updateStale: nil
+        }
+    }
+
+    /// jj's arguments as someone would type them in the workspace, for
+    /// dialogs, without the diff editor Roga stands in as.
+    public var shownArguments: [String] {
+        switch selection {
+        case .files(let paths): arguments + paths
+        case .hunk: arguments + ["--interactive"]
+        case nil: arguments
+        }
+    }
+
+    /// The whole command as someone would type it.
+    public var shownCommand: String {
+        (["jj"] + shownArguments).map(ShellQuoting.quoted).joined(separator: " ")
+    }
+}
+
+/// Changes a colocated repository through jj, from one of its workspaces
+/// (decision 142).
+///
+/// Unlike `JJReader`, it runs jj without `--ignore-working-copy`, so jj first
+/// records the files on disk in the working copy's change, as it does in a
+/// terminal, and afterwards updates them if the change moved.
+struct JJWriter: Sendable {
+    let jj: JJ
+    let programs: Programs
+    /// The folder of the workspace jj runs in.
+    let workspace: String
+    /// The git that applies a hunk while Roga stands in as jj's diff editor.
+    let git: String
+
+    /// Makes one change through jj.
+    func run(_ edit: JJEdit) async throws {
+        var arguments = edit.arguments
+        if case .squashEverything = edit {
+            // A squash that empties a change with a description into one with
+            // its own asks how to combine them, unless it's told.
+            let reader = JJReader(jj: jj, programs: programs, workspace: workspace)
+            let source = try await reader.descriptions(of: "@").first ?? ""
+            let destination = try await reader.descriptions(of: "@-")
+            if destination.count == 1, let message = Self.combinedDescription(destination: destination[0], source: source) {
+                arguments += ["--message", message]
+            }
+        }
+        switch edit.selection {
+        case nil:
+            try await run(arguments)
+        case .files(let paths):
+            try await run(arguments + ["--"] + paths.map(Self.fileset))
+        case .hunk(let hunk):
+            // `--tool` makes squash and split ask which hunks to take.
+            let editor = try JJDiffEditor(patch: hunk.bytes, mode: edit.editorMode, git: git)
+            defer { editor.remove() }
+            try await run(arguments + editor.arguments)
+        }
+    }
+
+    /// Points a bookmark at a commit, making it if there's none. jj refuses to
+    /// move one backwards or sideways unless it's allowed.
+    func setBookmark(_ name: String, to commit: ObjectID, allowingBackwards: Bool) async throws {
+        try await run(["bookmark", "set", name, "--revision", commit.description] + (allowingBackwards ? ["--allow-backwards"] : []))
+    }
+
+    /// Pushes one bookmark to a remote. jj checks that the remote's copy is
+    /// where it last saw it, and refuses a change with no description or with
+    /// a conflict.
+    ///
+    /// jj runs git to push, the first one on the `PATH` unless it's told
+    /// which, so it's told the one Roga runs. The first on the `PATH` can be
+    /// older than Roga allows, and too old to read the repository at all: a
+    /// workspace jj adds makes git's worktrees relative, which git before 2.48
+    /// refuses.
+    func push(bookmark: String, to remote: String) async throws {
+        try await run(Self.gitArguments(git) + ["git", "push", "--remote", remote, "--bookmark", "exact:" + bookmark])
+    }
+
+    /// What tells jj to run a particular git.
+    static func gitArguments(_ git: String) -> [String] {
+        ["--config", "git.executable-path=" + JJDiffEditor.quoted(git)]
+    }
+
+    /// The description of a squash into a change that already has one, or nil
+    /// when only one of the two says anything, which jj takes without asking.
+    static func combinedDescription(destination: String, source: String) -> String? {
+        let destination = destination.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !destination.isEmpty, !source.isEmpty else { return nil }
+        return destination + "\n\n" + source
+    }
+
+    /// What names a file exactly in jj, from the top of the workspace,
+    /// whatever its name has in it.
+    static func fileset(_ path: String) -> String {
+        var quoted = "root-file:\""
+        for scalar in path.unicodeScalars {
+            switch scalar {
+            case "\"": quoted += "\\\""
+            case "\\": quoted += "\\\\"
+            default:
+                if scalar.value < 0x20 || scalar.value == 0x7F {
+                    quoted += String(format: "\\x%02x", scalar.value)
+                } else {
+                    quoted.unicodeScalars.append(scalar)
+                }
+            }
+        }
+        return quoted + "\""
+    }
+
+    /// The arguments every command starts with: nothing meant for a terminal.
+    static let ownArguments = ["--no-pager", "--color=never"]
+
+    private func run(_ arguments: [String]) async throws {
+        var command = ProgramCommand(jj.executable, Self.ownArguments + arguments, in: workspace)
+        // jj opens an editor for a description it has to ask about, which it
+        // can't do here. With this it fails and says why instead.
+        command.environment["JJ_EDITOR"] = "/usr/bin/false"
+        command.outputLimit = 16 << 20
+        let result = try await programs.run(command)
+        guard result.succeeded else {
+            throw JJError.failed(command, message: result.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+}
+
+/// Roga standing in as jj's diff editor, which is how it picks a hunk for jj
+/// (decision 142): jj has nothing like `git apply --cached`.
+///
+/// jj copies the files the change touches into two folders, left as they
+/// were before the change and right as they are in it, and runs the editor
+/// with both. What's in the right folder when it exits is what the change
+/// keeps, or for `jj squash` and `jj split`, what moves. The editor is a short
+/// shell script that `git apply` does the work for, written with its patch and
+/// its configuration to a folder of its own for one command, so the user's
+/// jj configuration stays as it was.
+struct JJDiffEditor {
+    enum Mode: String {
+        /// The right side becomes the left plus the patch: what's chosen.
+        case keep
+        /// The patch comes out of the right side.
+        case drop
+    }
+
+    let folder: URL
+
+    /// What tells jj to use it.
+    var arguments: [String] {
+        ["--config-file", folder.appending(path: "config.toml").path, "--tool", "roga"]
+    }
+
+    init(patch: [UInt8], mode: Mode, git: String) throws {
+        let manager = FileManager.default
+        folder = manager.temporaryDirectory.appending(path: "roga-jj-\(UUID().uuidString)")
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+        do {
+            let script = folder.appending(path: "editor.sh")
+            let patchFile = folder.appending(path: "hunk.patch")
+            try Data(Self.script.utf8).write(to: script)
+            try Data(patch).write(to: patchFile)
+            let configuration = """
+                [ui]
+                diff-instructions = false
+
+                [merge-tools.roga]
+                program = "/bin/sh"
+                edit-args = [\([script.path, mode.rawValue, patchFile.path, git, "$left", "$right"].map(Self.quoted).joined(separator: ", "))]
+
+                """
+            try Data(configuration.utf8).write(to: folder.appending(path: "config.toml"))
+        } catch {
+            remove()
+            throw error
+        }
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// A string as TOML writes one, in double quotes.
+    static func quoted(_ text: String) -> String {
+        var quoted = "\""
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "\"": quoted += "\\\""
+            case "\\": quoted += "\\\\"
+            case "\n": quoted += "\\n"
+            case "\t": quoted += "\\t"
+            case "\r": quoted += "\\r"
+            default:
+                if scalar.value < 0x20 || scalar.value == 0x7F {
+                    quoted += String(format: "\\u%04X", scalar.value)
+                } else {
+                    quoted.unicodeScalars.append(scalar)
+                }
+            }
+        }
+        return quoted + "\""
+    }
+
+    /// jj runs it as `sh editor.sh <mode> <patch> <git> <left> <right>`. It
+    /// prints nothing of its own, since jj shows whatever it prints, and it
+    /// fails when the patch doesn't apply, which makes jj change nothing.
+    static let script = #"""
+        set -eu
+        PATH=/usr/bin:/bin:$PATH
+        mode=$1 patch=$2 git=$3 left=$4 right=$5
+        # jj makes both folders side by side, in a folder of its own, and this
+        # touches nothing outside them.
+        top=$(dirname "$left")
+        [ "$top" = "$(dirname "$right")" ] || exit 3
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+        export GIT_CEILING_DIRECTORIES="$top"
+        case $mode in
+        keep)
+            rsync -a --delete "$left/" "$right/"
+            chmod -R u+w "$right"
+            cd "$right"
+            "$git" apply --whitespace=nowarn "$patch"
+            ;;
+        drop)
+            cd "$right"
+            "$git" apply --whitespace=nowarn --reverse "$patch"
+            ;;
+        *)
+            exit 2
+            ;;
+        esac
+        """#
+}

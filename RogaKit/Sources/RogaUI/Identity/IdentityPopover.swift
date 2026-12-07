@@ -261,7 +261,10 @@ struct IdentityPopover: View {
 
     var body: some View {
         Group {
-            if let editor {
+            if let identity = repository.identity, identity.isJJ {
+                // git's settings would change nothing in a jj repository.
+                JJIdentityPopover(repository: repository, identity: identity, defaultIdentity: list.defaultIdentity, close: close)
+            } else if let editor {
                 content(editor)
             } else {
                 Color.clear.frame(width: Self.width, height: 1)

@@ -1,6 +1,7 @@
 import Foundation
 import GitCore
 import GitRunner
+import MenuUI
 import RepositoryEngine
 import TestSupport
 import Testing
@@ -60,13 +61,11 @@ struct JJWorkspaceTests {
         let all = rows.values.flatMap(\.badges)
         #expect(!all.contains { $0.kind == .detachedHead })
         #expect(all.filter { $0.kind == .currentWorkspace }.map(\.title) == ["default@"])
+        // The working copy always has a row in a jj workspace (decision 142),
+        // and the badge is on it.
+        #expect(model.showsWorkingTreeRow)
         let current = try #require(rows.first { $0.value.badges.contains { $0.kind == .currentWorkspace } })
-        if model.showsWorkingTreeRow {
-            #expect(current.key == nil)
-        } else {
-            // It folds into the working copy's parent, where git's HEAD is.
-            #expect(current.key == ObjectID(hex: repository.commits["above right"]!))
-        }
+        #expect(current.key == nil)
         #expect(current.value.isCurrent)
     }
 
@@ -100,14 +99,22 @@ struct JJWorkspaceTests {
 
         #expect(!model.canStash)
         #expect(!model.canChangeHistory)
-        #expect(!model.composer.action.isEnabled)
+        // Commit runs `jj commit`, and this working copy is described already
+        // (decision 142).
+        #expect(model.composer.action == CommitComposer.Action(title: "Commit", isEnabled: true))
         #expect(!model.composer.canAmend)
         #expect(!model.composer.canUndoLastCommit)
-        #expect(!changes.canDiscardEverything())
+        // Discarding everything goes through jj too.
+        #expect(changes.canDiscardEverything())
         #expect(!changes.canIgnoreSelectedFile)
         #expect(changes.hunkStage == nil)
         #expect(changes.hunkDiscard == nil)
-        #expect(model.menuEntries(forRow: 0, badge: nil, showWorktree: { _, _ in }).isEmpty)
+        // The working copy's row has jj's own commands instead (decision 142).
+        let titles = model.menuEntries(forRow: 0, badge: nil, showWorktree: { _, _ in }).compactMap { entry -> String? in
+            guard case .command(let title, _, _, _, _) = entry else { return nil }
+            return title.plain
+        }
+        #expect(titles == ["Squash into parent", "New change", "Discard all changes…"])
 
         // Staging does nothing, so git's index is as jj left it.
         let index = try await TestGit.make().text(GitCommand("diff", "--cached", "--name-only", in: repository.main))

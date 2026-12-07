@@ -328,6 +328,75 @@ struct IdentityTests {
         #expect(list.identityExceptions.isEmpty)
     }
 
+    // MARK: jj's user (decision 142)
+
+    var jjUser: ConfigOrigin { ConfigOrigin(scope: .global, file: "/Users/sam/.config/jj/config.toml") }
+
+    func jjIdentity(name: String? = "Sam Rivera", email: String? = "sam@rivera.dev", emailFrom: ConfigOrigin? = nil) -> CommitIdentity {
+        CommitIdentity(
+            name: name.map { Setting($0, origin: jjUser) },
+            email: email.map { Setting($0, origin: emailFrom ?? jjUser) },
+            maker: .jj(userConfig: "/Users/sam/.config/jj/config.toml")
+        )
+    }
+
+    @Test func aJJRepositorySaysWhoJJMakesChangesAs() {
+        let words = IdentityWords(identity: jjIdentity(), globalFiles: globalFiles)
+        // jj's user config isn't a file that ~/.gitconfig includes.
+        #expect(words.tooltip == "Sam Rivera <sam@rivera.dev>\nFrom ~/.config/jj/config.toml\nChanges here are made through jj")
+        #expect(IdentityWords.origin(ConfigOrigin(scope: .local, file: "/Users/sam/.config/jj/repos/c79d/config.toml"), globalFiles: globalFiles, isJJ: true) == "set in this repository")
+        #expect(IdentityWords.origin(ConfigOrigin(scope: .command), globalFiles: globalFiles, isJJ: true) == "from jj's environment")
+        let unset = IdentityWords(identity: CommitIdentity(maker: .jj(userConfig: nil)), globalFiles: globalFiles)
+        #expect(unset.from(capitalized: true) == "jj's user isn't set")
+    }
+
+    @Test func jjNeedsANameAndAnEmail() {
+        #expect(jjIdentity(name: nil).problem == .noJJUser)
+        #expect(jjIdentity(email: nil).problem == .noJJUser)
+        // git only needs an email.
+        #expect(identity(name: nil).problem == nil)
+        #expect(IdentityException(jjIdentity(email: nil), defaultIdentity: identity()) == .problem(.noJJUser))
+        #expect(IdentityWords.rowWords(.noJJUser) == "jj needs a name and email")
+        // jj's user is the global git identity when it has the same name and
+        // email.
+        #expect(IdentityException(jjIdentity(), defaultIdentity: identity()) == nil)
+        let other = jjIdentity(email: "sam@oss.example")
+        #expect(IdentityException(other, defaultIdentity: identity()) == .someoneElse(other))
+    }
+
+    @Test func jjsPopoverGivesTheCommandsThatSetItsUser() {
+        // With nothing set, it suggests the global git identity.
+        let suggested = JJIdentityPopover.commands(CommitIdentity(maker: .jj(userConfig: nil)), suggesting: identity())
+        #expect(suggested.map(\.description) == [
+            "jj config set --user user.name 'Sam Rivera'",
+            "jj config set --user user.email sam@rivera.dev",
+        ])
+        #expect(JJIdentityPopover.commands(CommitIdentity(maker: .jj(userConfig: nil)), suggesting: CommitIdentity()).map(\.arguments.last) == ["Your Name", "you@example.com"])
+        // A repository's own email changes where it's set.
+        let own = JJIdentityPopover.commands(jjIdentity(email: "sam@oss.example", emailFrom: ConfigOrigin(scope: .local, file: "/x")), suggesting: identity())
+        #expect(own.map(\.description) == [
+            "jj config set --user user.name 'Sam Rivera'",
+            "jj config set --repo user.email sam@oss.example",
+        ])
+    }
+
+    @Test func settingsHasNoUseGlobalForJJ() {
+        let own = ListedRepository(path: "/git/jj/.git", identity: jjIdentity(email: "sam@oss.example", emailFrom: ConfigOrigin(scope: .local, file: "/x")))
+        let list = RepositoryList(listing: [own], defaultIdentity: identity())
+        #expect(IdentityExceptionRow.rows(list.identityExceptions).map(\.canUseGlobal) == [false])
+    }
+
+    @Test func comingBackSeesJJsUserConfigArrive() throws {
+        let home = try makeTemporaryFolder()
+        let file = home + "/.config/jj/config.toml"
+        var files = IdentityFiles(globalFiles: GlobalConfigFiles(home: home, environment: [:]))
+        files.remember(CommitIdentity(maker: .jj(userConfig: file)))
+        #expect(!files.haveChanged())
+        try FileManager.default.createDirectory(atPath: home + "/.config/jj", withIntermediateDirectories: true)
+        try "[user]\nemail = \"sam@rivera.dev\"\n".write(toFile: file, atomically: true, encoding: .utf8)
+        #expect(files.haveChanged())
+    }
+
     @Test func saysWhoARowCommitsAs() {
         #expect(IdentityWords.spoken(.someoneElse(identity(email: "sam@oss.example"))) == "Commits as sam@oss.example")
         #expect(IdentityWords.spoken(.problem(.noEmail)) == "No email for commits")

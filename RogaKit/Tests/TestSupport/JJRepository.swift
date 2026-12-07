@@ -118,6 +118,75 @@ public struct JJRepository: Sendable {
         return JJRepository(root: root, commits: commits)
     }
 
+    /// The lines of `f.txt` in `base`, and in the working copy of
+    /// `makeForEditing()`, which changes two of them far apart, so that its
+    /// diff has two hunks.
+    public static let baseLines = (1...20).map { "line \($0)\n" }.joined()
+    public static let editedLines = baseLines
+        .replacingOccurrences(of: "line 2\n", with: "line 2 changed\n")
+        .replacingOccurrences(of: "line 19\n", with: "line 19 changed\n")
+
+    /// A colocated repository for the tests of decision 142, which change it
+    /// through jj:
+    ///
+    ///     @             default@, no description: f.txt's two hunks and a
+    ///                   new file, new.txt
+    ///     parent        bookmark `feature`, which adds p.txt
+    ///     base          main, main@origin, with f.txt's 20 lines
+    ///
+    /// and beside the working copy, on `parent`:
+    ///
+    ///     agent work    agent@, in the workspace `agent`, with a file
+    public static func makeForEditing() async throws -> JJRepository {
+        let root = try SubmoduleRepository.temporaryFolder(in: .forThisTest)
+        let builder = JJRepository(root: root, commits: [:])
+        try #"""
+            [user]
+            name = "Sam Lee"
+            email = "sam.lee@example.com"
+
+            """#.write(toFile: builder.configuration, atomically: true, encoding: .utf8)
+        let git = try await SubmoduleRepository.git()
+        func runGit(_ arguments: String..., in folder: String) async throws {
+            _ = try await git.run(GitCommand(arguments, in: folder))
+        }
+
+        try FileManager.default.createDirectory(atPath: builder.main, withIntermediateDirectories: true)
+        try await runGit("init", "--quiet", "--bare", builder.origin, in: root)
+        try await runGit("init", "--quiet", "--initial-branch=main", in: builder.main)
+        try builder.write(baseLines, to: "f.txt", in: builder.main)
+        try await runGit("add", "f.txt", in: builder.main)
+        try await runGit("commit", "--quiet", "--message=base", in: builder.main)
+        try await runGit("remote", "add", "origin", builder.origin, in: builder.main)
+        try await runGit("push", "--quiet", "--set-upstream", "origin", "main", in: builder.main)
+
+        try await builder.jj("git", "init", "--colocate")
+        try await builder.jj("new", "main", "--message=parent")
+        try builder.write("from the parent\n", to: "p.txt", in: builder.main)
+        try await builder.jj("bookmark", "create", "feature", "--revision=@")
+        try await builder.jj("new")
+        try builder.write(editedLines, to: "f.txt", in: builder.main)
+        try builder.write("brand new\n", to: "new.txt", in: builder.main)
+        try await builder.jj("status")
+        try await builder.jj("workspace", "add", builder.agent, "--name=agent", "--revision=@-")
+        try await builder.jj("describe", "--message=agent work", in: builder.agent)
+        try builder.write("from the agent\n", to: "h.txt", in: builder.agent)
+        try await builder.jj("status", in: builder.agent)
+
+        var commits: [String: String] = [:]
+        for description in ["base", "parent", "agent work"] {
+            let revision = "description(exact:\"\(description)\\n\")"
+            commits[description] = try await builder.jj("log", "--no-graph", "--revisions=" + revision, "--template=commit_id")
+        }
+        return JJRepository(root: root, commits: commits)
+    }
+
+    /// What jj says about a revision in the first workspace, or in `folder`,
+    /// through a template, reading only what its last operation recorded.
+    public func log(_ revision: String, _ template: String, in folder: String? = nil) async throws -> String {
+        try await jj("log", "--ignore-working-copy", "--no-graph", "--revisions=" + revision, "--template=" + template, in: folder)
+    }
+
     public func write(_ text: String, to path: String, in folder: String) throws {
         try text.write(toFile: folder + "/" + path, atomically: true, encoding: .utf8)
     }

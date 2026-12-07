@@ -16,12 +16,32 @@ public struct JJState: Sendable, Hashable {
     /// it out, for the changes `jj log` shows by default, by their commits.
     /// jj counts within those first, so the prefixes stay short.
     public var shortestPrefixes: [ObjectID: Int]
+    /// jj's newest operations when this was read, by ID, as its op heads
+    /// folder lists them, which every operation changes. An operation that
+    /// moves no ref git has, such as describing the working copy, says it
+    /// changed this way (decision 142).
+    public var operationHeads: [String]
 
-    public init(workspaces: [JJWorkspace] = [], visibleHeads: [ObjectID] = [], bookmarks: [JJBookmark] = [], shortestPrefixes: [ObjectID: Int] = [:]) {
+    public init(
+        workspaces: [JJWorkspace] = [],
+        visibleHeads: [ObjectID] = [],
+        bookmarks: [JJBookmark] = [],
+        shortestPrefixes: [ObjectID: Int] = [:],
+        operationHeads: [String] = []
+    ) {
         self.workspaces = workspaces
         self.visibleHeads = visibleHeads
         self.bookmarks = bookmarks
         self.shortestPrefixes = shortestPrefixes
+        self.operationHeads = operationHeads
+    }
+
+    /// jj's newest operations, by ID, from its folder beside the git
+    /// directory, which takes no jj to read. Concurrent operations leave more
+    /// than one until jj next runs.
+    public static func operationHeads(inRepository folder: String) -> [String] {
+        let heads = (try? FileManager.default.contentsOfDirectory(atPath: folder + "/op_heads/heads")) ?? []
+        return heads.filter { !$0.hasPrefix(".") }.sorted()
     }
 
     /// The workspaces whose working copies are at `commit`, by name.
@@ -289,6 +309,60 @@ enum JJStateParser {
                 isSnapshot: line.is_snapshot ?? false
             )
         }
+    }
+
+    /// Each of jj's settings as one JSON object: its name, its value, and
+    /// where jj found it.
+    static let configTemplate = #""{\"name\":" ++ json(name) ++ ",\"value\":" ++ json(value) ++ ",\"source\":" ++ json(source) ++ ",\"path\":" ++ json(path) ++ "}\n""#
+
+    private struct ConfigLine: Decodable {
+        var name: String
+        /// The value when it's a string, as a name and an email are.
+        var value: String?
+        /// `user`, `repo`, `workspace`, `env`, `cli` or `default`.
+        var source: String
+        var path: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case name, value, source, path
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decode(String.self, forKey: .name)
+            value = try? container.decode(String.self, forKey: .value)
+            source = try container.decode(String.self, forKey: .source)
+            path = try container.decodeIfPresent(String.self, forKey: .path)
+        }
+    }
+
+    /// Who jj makes changes as, from `jj config list user` with
+    /// `configTemplate`, which lists only what's set.
+    ///
+    /// - Parameter userConfig: The file `jj config set --user` writes to.
+    static func identity(_ text: String, userConfig: String?, command: ProgramCommand) throws -> CommitIdentity {
+        var identity = CommitIdentity(maker: .jj(userConfig: userConfig))
+        for line in try lines(text, as: ConfigLine.self, command: command) {
+            let setting = CommitIdentity.Setting(line.value, origin: origin(line.source, path: line.path))
+            switch line.name {
+            case "user.name": identity.name = setting
+            case "user.email": identity.email = setting
+            default: break
+            }
+        }
+        return identity
+    }
+
+    /// Where jj found a setting, as the place git has that's most like it.
+    static func origin(_ source: String, path: String?) -> ConfigOrigin {
+        let scope: ConfigOrigin.Scope = switch source {
+        case "user": .global
+        case "repo": .local
+        case "workspace": .worktree
+        case "env", "cli": .command
+        default: .unknown
+        }
+        return ConfigOrigin(scope: scope, file: path)
     }
 
     private static func lines<Line: Decodable>(_ text: String, as type: Line.Type, command: ProgramCommand) throws -> [Line] {

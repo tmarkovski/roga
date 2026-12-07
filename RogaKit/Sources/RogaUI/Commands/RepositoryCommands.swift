@@ -481,11 +481,11 @@ private struct ChangesMenuItems: View {
         .keyboardShortcut(RepositoryCommands.stashShortcut)
         .disabled(repository?.canStash != true)
         Divider()
-        Button("Write Commit Message") {
+        Button(isJJ ? "Write Description" : "Write Commit Message") {
             composer?.askForFocus()
         }
         .keyboardShortcut(RepositoryCommands.writeMessageShortcut)
-        .disabled(isJJ || changes?.isSelected != true)
+        .disabled(changes?.isSelected != true)
         Button("Generate Message") {
             composer?.generator.generate(with: agents.generation())
         }
@@ -514,19 +514,33 @@ private struct ChangesMenuItems: View {
         }
         .keyboardShortcut(RepositoryCommands.commitShortcut)
         .disabled(changes?.isSelected != true || composer?.action.isEnabled != true)
-        Button("Commit and Push") {
-            composer?.commitAndPush()
-        }
-        .keyboardShortcut(RepositoryCommands.commitAndPushShortcut)
-        .disabled(changes?.isSelected != true || composer?.action.isEnabled != true || composer?.stoppedWork != nil)
-        Toggle("Amend", isOn: Binding { composer?.isAmending == true } set: { composer?.setAmending($0) })
+        if isJJ {
+            // jj's own ways on from the working copy (decision 142). Undoing
+            // is the Operation Log's, which can take back any of them.
+            Button("Describe") {
+                composer?.describe()
+            }
             .keyboardShortcut(RepositoryCommands.amendShortcut)
-            .disabled(changes?.isSelected != true || composer?.canToggleAmend != true)
-        Divider()
-        Button("Undo Commit") {
-            composer?.undoLastCommit()
+            .disabled(changes?.isSelected != true || composer?.canDescribe != true)
+            Button("New Change") {
+                composer?.startChange()
+            }
+            .disabled(composer?.canStartChange != true)
+        } else {
+            Button("Commit and Push") {
+                composer?.commitAndPush()
+            }
+            .keyboardShortcut(RepositoryCommands.commitAndPushShortcut)
+            .disabled(changes?.isSelected != true || composer?.action.isEnabled != true || composer?.stoppedWork != nil)
+            Toggle("Amend", isOn: Binding { composer?.isAmending == true } set: { composer?.setAmending($0) })
+                .keyboardShortcut(RepositoryCommands.amendShortcut)
+                .disabled(changes?.isSelected != true || composer?.canToggleAmend != true)
+            Divider()
+            Button("Undo Commit") {
+                composer?.undoLastCommit()
+            }
+            .keyboardShortcut(RepositoryCommands.undoCommitShortcut)
+            .disabled(composer?.canUndoLastCommit != true)
         }
-        .keyboardShortcut(RepositoryCommands.undoCommitShortcut)
-        .disabled(composer?.canUndoLastCommit != true)
     }
 }

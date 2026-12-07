@@ -31,6 +31,14 @@ final class BranchModel {
         case cherryPicking
         /// Checking out the commit that's recorded for a submodule (decision 75).
         case updatingSubmodule
+        /// Changing a jj workspace through jj (decision 142).
+        case squashing
+        case splitting
+        case discarding
+        case describing
+        case startingChange
+        case updatingWorkspace
+        case revertingOperation
 
         /// Whether this sends commits to a remote or brings them from one, as
         /// a push, a force push and deleting from a remote, which pushes too,
@@ -60,6 +68,13 @@ final class BranchModel {
             case .rebasing: "Rebasing…"
             case .cherryPicking: "Cherry-picking…"
             case .updatingSubmodule: "Updating…"
+            case .squashing: "Squashing…"
+            case .splitting: "Splitting…"
+            case .discarding: "Discarding…"
+            case .describing: "Describing…"
+            case .startingChange: "Starting a change…"
+            case .updatingWorkspace: "Updating…"
+            case .revertingOperation: "Reverting…"
             }
         }
     }
@@ -512,6 +527,9 @@ final class BranchModel {
     /// under jj, so none of them start (decision 141). Fetching and pushing
     /// work as they do anywhere.
     @ObservationIgnored var isJJWorkspace = false
+    /// The pushes `↑` offers in a jj workspace, which go through jj, since
+    /// there's no branch checked out for git to push (decision 142).
+    @ObservationIgnored var jjPushes: () -> [JJPushChoice] = { [] }
     /// Asks the worktree's model to look at what a fetch or a pull may have moved.
     @ObservationIgnored var lookAgain: () -> Void = {}
     /// Asks the worktree's model to select the row for uncommitted changes and
@@ -1014,6 +1032,16 @@ final class BranchModel {
         run(.pushing, failure: "Can't push \(branchName)", changesNothing: true, fetchesAfterFailing: true) { [session, worktree] in
             try await session.push(push, in: worktree)
             return "Pushed"
+        }
+    }
+
+    /// Pushes a bookmark through jj, moving it first if that's the choice.
+    /// Once it's moved, a refused push leaves it moved.
+    func push(_ push: JJPush) {
+        guard isJJWorkspace else { return }
+        run(.pushing, failure: "Can't push \(push.bookmark)", changesNothing: push.move == nil, fetchesAfterFailing: true) { [session, worktree] in
+            try await session.push(push, in: worktree)
+            return "Pushed \(push.bookmark)"
         }
     }
 

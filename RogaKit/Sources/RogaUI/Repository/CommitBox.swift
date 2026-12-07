@@ -54,7 +54,9 @@ struct CommitBox: View {
     private var generator: MessageGenerator { composer.generator }
 
     private var generateButton: GenerateButtonState {
-        GenerateButtonState(
+        // An agent writes from what's staged, and jj has no staging area.
+        if composer.isJJWorkspace { return .hidden }
+        return GenerateButtonState(
             agent: agents?.defaultAgent.flatMap { agents?.named($0) },
             // What the box shows, which during a rebase is the message of the
             // commit it stopped on rather than the draft underneath.
@@ -95,13 +97,14 @@ struct CommitBox: View {
     /// What the top of the box says about who the commit goes out as, which
     /// is always something in a repository (decision 105).
     private var identity: CommitBoxIdentity? {
-        guard let repository, let list else { return nil }
+        // jj writes changes as its own user, which git's settings don't say.
+        guard !composer.isJJWorkspace, let repository, let list else { return nil }
         return CommitBoxIdentity(repository.identity, defaultIdentity: list.defaultIdentity)
     }
 
     /// Whether anything shows above the text.
     private var hasTop: Bool {
-        if composer.chip != nil || composer.note != nil || identity != nil { return true }
+        if composer.chip != nil || composer.note != nil || identity != nil || composer.isStale { return true }
         if case .failed = composer.phase { return true }
         switch generator.phase {
         case .failed: return true
@@ -120,6 +123,9 @@ struct CommitBox: View {
                     CommitBoxChip(chip: chip, isEnabled: composer.phase != .committing && !generator.isWriting) {
                         composer.setAmending(false)
                     }
+                }
+                if composer.isStale {
+                    StaleWorkingCopy(canUpdate: composer.canUpdateStale, update: composer.updateStaleWorkingCopy)
                 }
                 if let note = composer.note {
                     Text(note)
@@ -195,7 +201,7 @@ struct CommitBox: View {
                 CommitBoxBars()
             } else {
                 if composer.shownMessage.isEmpty {
-                    Text("Message")
+                    Text(composer.placeholder)
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .allowsHitTesting(false)
@@ -423,7 +429,7 @@ private struct CommitButton: View {
                 .menuIndicator(.hidden)
                 .disabled(!canChoose)
                 .onHover { isHoveringMenu = $0 }
-                .help("Commit and Push, or Amend")
+                .help(composer.isJJWorkspace ? "Describe, or New Change" : "Commit and Push, or Amend")
                 .accessibilityLabel("More Ways to Commit")
             }
         }
@@ -460,6 +466,22 @@ struct CommitMenuItems: View {
         Button(action.menuTitle) { composer.commit() }
             .keyboardShortcut(RepositoryCommands.commitShortcut)
             .disabled(!action.isEnabled)
+        if composer.isJJWorkspace {
+            // Describe is to a change what Amend is to a commit, so it has
+            // Amend's keys.
+            Button("Describe") { composer.describe() }
+                .keyboardShortcut(RepositoryCommands.amendShortcut)
+                .disabled(!composer.canDescribe)
+            Divider()
+            Button("New change") { composer.startChange() }
+                .disabled(!composer.canStartChange)
+        } else {
+            gitItems
+        }
+    }
+
+    @ViewBuilder private var gitItems: some View {
+        let action = composer.action
         Button("Commit and push") { composer.commitAndPush() }
             .keyboardShortcut(RepositoryCommands.commitAndPushShortcut)
             .disabled(!action.isEnabled || composer.stoppedWork != nil)
