@@ -145,19 +145,19 @@ enum SetupWords {
         guard let recommended = survey.recommended else { return [] }
         var lines: [String] = []
         if survey.copies.count == 1 {
-            lines.append("Roga found one Git installation.")
+            lines.append("Found one Git installation.")
         } else {
             let which = ProgramSource.isInPath(recommended.executable, searchPath: survey.searchPath)
                 ? "the first compatible version in your PATH"
                 : "a compatible version outside your PATH"
-            lines.append("Found \(survey.copies.count) Git installations. Roga selected \(which).")
+            lines.append("Found \(survey.copies.count) Git installations. Selected \(which).")
         }
         if let first = survey.copies.first(where: { $0.executable == survey.firstInPath }), !first.isUsable {
             let source = ProgramSource.of(first.executable, developerToolsFolder: survey.developerToolsFolder, home: home)
             if let version = first.version {
-                lines.append("Your terminal uses Git \(version.major).\(version.minor) \(source.phrase). Roga requires a newer version.")
+                lines.append("Your terminal uses Git \(version.major).\(version.minor) \(source.phrase), which is too old.")
             } else {
-                lines.append("Roga couldn't read the version of the Git installation your terminal uses \(source.phrase).")
+                lines.append("Couldn't read the version of the Git installation your terminal uses \(source.phrase).")
             }
         }
         return lines
@@ -178,7 +178,7 @@ enum SetupWords {
 
     static func noGit(found: Int, developerToolsMissing: Bool) -> NoGit {
         let foundWords = switch found {
-        case 0: "Roga couldn't find Git."
+        case 0: "Couldn't find Git."
         case 1: "The Git installation on this Mac is incompatible."
         default: "None of the detected Git installations are compatible."
         }
@@ -242,7 +242,7 @@ enum SetupWords {
     static let hooksHeading = "Agent status"
     static let hooksSub = "Install hooks to show working, waiting and finished states beside each worktree in the sidebar."
     static let hooksInstalled = "The roga-hooks plugin is installed. Manage hooks in Settings › Agents."
-    static let noHelper = "Roga couldn't find the helper needed to install hooks."
+    static let noHelper = "Couldn't find the helper needed to install hooks."
 
     /// What an agent's row on the Hooks screen says.
     struct HookRow: Equatable {

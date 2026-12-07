@@ -706,14 +706,14 @@ public final class RepositoryList {
     /// What making a key would run (decision 108).
     func newKeyPlan(_ format: CommitIdentity.SigningFormat, name: String, email: String, for repository: ListedRepository?) async -> NewSigningKey.Planned {
         if let session = repository?.session { return await session.newKeyPlan(format, name: name, email: email) }
-        guard let git else { return .unavailable("Roga can't find git.") }
+        guard let git else { return .unavailable("Couldn't find git.") }
         return await NewSigningKey.plan(format, name: name, email: email, git: git, programs: Programs(sharingWith: git), in: "/")
     }
 
     /// Makes the key the plan says (decision 108).
     func makeKey(_ plan: NewSigningKey.Plan, for repository: ListedRepository?) async throws -> NewSigningKey.Made {
         if let session = repository?.session { return try await session.makeKey(plan) }
-        guard let git else { throw NewSigningKey.Failure("Roga can't find git.") }
+        guard let git else { throw NewSigningKey.Failure("Couldn't find git.") }
         return try await NewSigningKey.make(plan, git: git, programs: Programs(sharingWith: git))
     }
 
@@ -728,7 +728,7 @@ public final class RepositoryList {
 
     /// Adds a made key to the host with gh (decision 108).
     func addKey(_ made: NewSigningKey.Made, to host: KeyHost, gh: String) async throws {
-        guard let git else { throw NewSigningKey.Failure("Roga can't find git.") }
+        guard let git else { throw NewSigningKey.Failure("Couldn't find git.") }
         try await GitHubCLI.add(made, to: host.host, title: GitHubCLI.title, gh: gh, programs: Programs(sharingWith: git))
     }
 
