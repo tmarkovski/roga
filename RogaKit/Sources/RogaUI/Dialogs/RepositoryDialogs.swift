@@ -11,6 +11,7 @@ enum RepositoryDialog: Identifiable {
     case reset(PendingReset, dismiss: () -> Void)
     case ignore(PendingIgnore, dismiss: () -> Void)
     case addRemote(dismiss: () -> Void)
+    case credential(dismiss: () -> Void)
     case gitFix(DialogContent)
 
     var id: String {
@@ -21,13 +22,14 @@ enum RepositoryDialog: Identifiable {
         case .reset: "reset"
         case .ignore: "ignore"
         case .addRemote: "addRemote"
+        case .credential: "credential"
         }
     }
 
     func dismiss() {
         switch self {
         case .message(let content), .gitFix(let content): content.dismiss()
-        case .pull(_, let dismiss), .branchChoice(_, let dismiss), .reset(_, let dismiss), .ignore(_, let dismiss), .addRemote(let dismiss): dismiss()
+        case .pull(_, let dismiss), .branchChoice(_, let dismiss), .reset(_, let dismiss), .ignore(_, let dismiss), .addRemote(let dismiss), .credential(let dismiss): dismiss()
         }
     }
 }
@@ -64,6 +66,8 @@ struct RepositoryDialogs: ViewModifier {
                     IgnoreChoiceSheet(asked: choice, changes: model.selectedChanges)
                 case .addRemote:
                     AddRemoteSheet(model: model)
+                case .credential:
+                    CredentialSheet(branch: model.branch)
                 case .gitFix(let content):
                     GitFixSheet(model: model.gitFix, agents: agents, shown: content)
                 }
@@ -372,6 +376,8 @@ extension BranchModel {
 
     /// The same, with a way to ask an agent about a refusal (decision 63).
     func dialog(offering fix: GitFixOffer?) -> RepositoryDialog? {
+        // git is waiting for the answer, so it comes before anything else.
+        if credentialPrompt != nil { return .credential { [weak self] in self?.answerPrompt(nil) } }
         if let failure { return .message(dialog(for: failure, offering: fix)) }
         if let conflict { return .message(dialog(for: conflict)) }
         if let putBackConflict { return .message(dialog(for: putBackConflict)) }

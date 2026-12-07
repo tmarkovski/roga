@@ -1,3 +1,4 @@
+import Askpass
 import Foundation
 import GitCore
 import GitRunner
@@ -397,6 +398,9 @@ final class BranchModel {
     /// What to tell the user about something that didn't work, until they've
     /// seen it.
     var failure: Failure?
+    /// A password, a token or a passphrase that git or ssh is asking for while
+    /// something runs, until someone answers or cancels (issue 187).
+    var credentialPrompt: CredentialPrompt?
     /// A pull or a revert that stopped on a conflict, until the user has said what
     /// to do.
     var conflict: Conflict?
@@ -531,6 +535,13 @@ final class BranchModel {
     /// they look.
     @ObservationIgnored var timeToShowFinished: (_ note: FinishedNote) -> Duration = { BranchModel.timeToShow($0) }
     @ObservationIgnored private(set) var running: Task<Void, Never>?
+    /// Where the answer to `credentialPrompt` goes.
+    @ObservationIgnored var credentialReply: CheckedContinuation<String?, Never>?
+    /// The password typed beside a username, for git's next question.
+    @ObservationIgnored var heldPassword: (host: String?, password: String)?
+    /// Whether someone cancelled a question while `running` ran, so its refusal
+    /// needn't show.
+    @ObservationIgnored var promptWasCancelled = false
     /// Finding out what deleting a branch would come to.
     @ObservationIgnored private(set) var preparingDeletion: Task<Void, Never>?
     /// Finding out what a merge or a rebase would come to.
@@ -1519,8 +1530,10 @@ final class BranchModel {
         playsHouse = animatesHouse()
         let started = ContinuousClock.now
         running = Task {
+            promptWasCancelled = false
             do {
-                if let message = try await work() {
+                let answering: AskpassListener.Answer = { [weak self] prompt in await self?.ask(prompt) }
+                if let message = try await CredentialPrompts.shared.answering(with: answering, work) {
                     // A quick git shouldn't change the words before the house
                     // has played once. Bad news doesn't wait for it, and
                     // nothing waits for a house that isn't there.
@@ -1528,11 +1541,15 @@ final class BranchModel {
                     show(finished: message, by: action)
                 }
             } catch {
-                failure = Failure(title: title, error: error, changedNothing: changesNothing)
+                // Someone who cancelled git's question knows why it stopped.
+                if !promptWasCancelled {
+                    failure = Failure(title: title, error: error, changedNothing: changesNothing)
+                }
                 if fetchesAfterFailing, fetchesByItself(), let remote = status?.remote {
                     fetchRecord = await session.fetchQuietly(from: remote, minimumInterval: .zero)
                 }
             }
+            heldPassword = nil
             fetchRecord = await session.lastFetch()
             self.action = nil
             running = nil

@@ -74,6 +74,24 @@ struct GitTests {
         ])
     }
 
+    /// Whoever is waiting for a command can be asked through these, but a
+    /// command's own variables win, which is how the fetch Roga runs by itself
+    /// never asks (decision 20).
+    @Test func addsTheVariablesForAskingUnderTheCommandsOwn() async throws {
+        let git = try await TestGit.make()
+        // A shell alias prints the environment git runs it with.
+        var command = GitCommand("printenv")
+        command.configuration = ["alias.printenv": "!env"]
+        command.environment = ["GIT_ASKPASS": "/usr/bin/true"]
+        let output = try await GitPrompts.$environment.withValue(["GIT_ASKPASS": "/ask", "SSH_ASKPASS": "/ask"]) {
+            try await git.text(command)
+        }
+        let lines = Set(output.split(separator: "\n").map(String.init))
+        #expect(lines.contains("GIT_ASKPASS=/usr/bin/true"))
+        #expect(lines.contains("SSH_ASKPASS=/ask"))
+        #expect(!(try await git.text(command)).contains("SSH_ASKPASS="))
+    }
+
     @Test func putsRogasOptionsFirst() {
         var command = GitCommand("log", "--format=%H %s")
         #expect(command.fullArguments == ["--no-optional-locks", "log", "--format=%H %s"])
