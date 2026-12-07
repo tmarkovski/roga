@@ -1455,7 +1455,7 @@ final class BranchModel {
         guard let upstream = start.upstream else { return nil }
         let name = Ref.shortName(upstream)
         if upstream == measuredDistance?.base { return "This branch still tracks \(name)." }
-        return "This branch still tracks \(name). Roga will push to that same remote branch."
+        return "This branch still tracks \(name). Pushes go to that same remote branch."
     }
 
     private func rename(_ rename: BranchRename) async -> String? {

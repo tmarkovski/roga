@@ -107,7 +107,7 @@ enum SettingsGroup: CaseIterable {
         case .generate:
             "How Generate writes a commit message with the default agent."
         case .agentStatus:
-            "Claude Code and Codex tell Roga what they're doing through hooks, for the marks in the sidebar."
+            "Shows what Claude Code and Codex are doing as marks in the sidebar, reported through their hooks."
         default:
             nil
         }

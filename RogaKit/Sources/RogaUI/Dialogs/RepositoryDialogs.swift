@@ -297,7 +297,7 @@ extension RepositoryModel {
 
         var notes: [DialogText] = ["Leave Uncommitted stages the revert and fills in the commit message."]
         if revert.hasCommitHooks {
-            notes.append("Git skips pre-commit and commit-msg hooks when it creates a revert commit. To run them, choose Leave Uncommitted and commit from Roga.")
+            notes.append("Git skips pre-commit and commit-msg hooks when it creates a revert commit. To run them, choose Leave Uncommitted, then commit.")
         }
 
         let way: CommitRevert.Way = revert.canCommit ? .committing : .leavingUncommitted
@@ -635,8 +635,8 @@ extension BranchModel {
         var sentences: [DialogText] = ["This removes \(code: removal.name) from this repository. Nothing changes on the remote itself."]
         switch removal.branchCount {
         case 0: break
-        case 1: sentences.append("Roga also removes the local remote-tracking branch. Add the remote again and fetch to restore it.")
-        default: sentences.append("Roga also removes the \(removal.branchCount.formatted()) local remote-tracking branches. Add the remote again and fetch to restore them.")
+        case 1: sentences.append("This also removes the local remote-tracking branch. Add the remote again and fetch to restore it.")
+        default: sentences.append("This also removes the \(removal.branchCount.formatted()) local remote-tracking branches. Add the remote again and fetch to restore them.")
         }
         var rows: [DialogRow] = []
         if !removal.branches.isEmpty {

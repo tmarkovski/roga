@@ -34,3 +34,4 @@ macOS alerts traditionally name the app, as in "Safari can't open the page", bec
 - New messages follow the same rule. A sentence where "Roga" could be dropped, or replaced with "it", shouldn't name it.
 - The first-run boards still have the old wording. The [first-run README](../design/first-run/README.md) lists where the app now differs from them.
 - The Settings, agent settings and commit identity boards still have the Settings text from before 2026-11-25.
+- On 2026-12-07 the messages that still named Roga as their subject were rewritten the same way: signing keys ("Couldn't find gpg.", "X.509 certificates can't be created here."), the new key's confirm ("Creates an Ed25519 key…"), setup's notes about Git, the rename, revert, remove-remote and ignore dialogs, and the agent settings' gray text.

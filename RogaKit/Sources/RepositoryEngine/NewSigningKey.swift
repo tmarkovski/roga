@@ -153,13 +153,13 @@ public enum NewSigningKey {
         let found = await SigningPrograms.find(git: git, programs: programs, in: directory)
         switch format {
         case .x509:
-            return .unavailable("Roga makes SSH and OpenPGP keys. An X.509 certificate comes from whoever issues it.")
+            return .unavailable("X.509 certificates can't be created here. Get one from your certificate issuer.")
         case .ssh:
             if (found.ssh.named as NSString).lastPathComponent == "op-ssh-sign" {
                 return .unavailable("gpg.ssh.program is 1Password's op-ssh-sign, which signs only with keys in 1Password, so make the key there.")
             }
             guard let keygen = SigningKeys.find("ssh-keygen", programs: programs, wellKnown: ["/usr/bin/ssh-keygen"]) else {
-                return .unavailable("Roga can't find ssh-keygen, which makes SSH keys.")
+                return .unavailable("Couldn't find ssh-keygen, which is needed to create SSH keys.")
             }
             let folder = (home as NSString).appendingPathComponent(".ssh")
             let name = freeName(in: folder)
@@ -180,7 +180,7 @@ public enum NewSigningKey {
             ))
         case .openPGP:
             guard let gpg = found.openPGP.path else {
-                return .unavailable(found.openPGP.warning ?? "Roga can't find gpg.")
+                return .unavailable(found.openPGP.warning ?? "Couldn't find gpg.")
             }
             let userID = name.isEmpty ? email : "\(name) <\(email)>"
             // --yes makes it even when a key has the same user ID, and
@@ -199,7 +199,7 @@ public enum NewSigningKey {
         switch plan.format {
         case .ssh: try await makeSSH(plan, git: git, programs: programs)
         case .openPGP: try await makeOpenPGP(plan, programs: programs)
-        case .x509: throw Failure("Roga doesn't make X.509 certificates.")
+        case .x509: throw Failure("X.509 certificates can't be created here.")
         }
     }
 
@@ -218,7 +218,7 @@ public enum NewSigningKey {
         command.timeout = .seconds(30)
         try check(try await programs.run(command), named: "ssh-keygen")
         let text = try String(contentsOfFile: file + ".pub", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let key = SSHPublicKeyParser.parse(text) else { throw Failure("ssh-keygen made \(shown).pub, but Roga can't read it.") }
+        guard let key = SSHPublicKeyParser.parse(text) else { throw Failure("Couldn't read \(shown).pub after ssh-keygen created it.") }
         let listed = SigningKeys.fileKey(key, shown: shown + ".pub")
 
         var trustFailure: String?
