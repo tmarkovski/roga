@@ -289,7 +289,7 @@ nonisolated enum ProgramChoices {
         case .noVersion(let status, _):
             switch status {
             case nil: return (.unusable, sentence("The program couldn't be started."))
-            case .exited(0)?: return (.unusable, sentence("Roga couldn't read the reported version."))
+            case .exited(0)?: return (.unusable, sentence("Couldn't read the reported version."))
             default: return (.unusable, sentence("The program exited before reporting its version."))
             }
         }

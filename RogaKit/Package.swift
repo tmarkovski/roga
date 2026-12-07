@@ -24,6 +24,9 @@ let package = Package(
         // What the `roga` helper inside Roga.app is built from. Each agent hook
         // runs the helper, so it links nothing but Foundation.
         .library(name: "AgentHooks", targets: ["AgentHooks"]),
+        // The helper's other job: asking for a password or a passphrase in
+        // Roga when git or ssh needs one. It links nothing but Foundation too.
+        .library(name: "Askpass", targets: ["Askpass"]),
         .executable(name: "roga-bench", targets: ["roga-bench"]),
     ],
     targets: [
@@ -50,6 +53,19 @@ let package = Package(
         // Roga listens for it, and what the events mean for a session.
         .target(
             name: "AgentHooks",
+            swiftSettings: settings
+        ),
+        // Asking for what git and ssh need to reach a remote: what the helper
+        // sends when they run it as their askpass program, and how Roga listens.
+        .target(
+            name: "Askpass",
+            swiftSettings: settings
+        ),
+        // The helper's askpass mode on its own, so the tests can have git and
+        // ssh run it.
+        .executableTarget(
+            name: "roga-askpass",
+            dependencies: ["Askpass"],
             swiftSettings: settings
         ),
         // Running agents' command-line tools: finding them, installing Roga's
@@ -89,7 +105,7 @@ let package = Package(
         ),
         .target(
             name: "RogaUI",
-            dependencies: ["GitCore", "GitRunner", "CommitGraph", "RepositoryEngine", "AgentHooks", "AgentEngine", "HistoryUI", "DiffUI", "IconUI", "MenuUI", "ThemeUI"],
+            dependencies: ["GitCore", "GitRunner", "CommitGraph", "RepositoryEngine", "AgentHooks", "Askpass", "AgentEngine", "HistoryUI", "DiffUI", "IconUI", "MenuUI", "ThemeUI"],
             swiftSettings: viewSettings
         ),
         .executableTarget(
@@ -120,6 +136,11 @@ let package = Package(
         .testTarget(
             name: "AgentHooksTests",
             dependencies: ["AgentHooks", "TestSupport"],
+            swiftSettings: settings
+        ),
+        .testTarget(
+            name: "AskpassTests",
+            dependencies: ["Askpass", "roga-askpass", "GitRunner", "TestSupport"],
             swiftSettings: settings
         ),
         .testTarget(

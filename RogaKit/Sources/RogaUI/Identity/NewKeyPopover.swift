@@ -142,13 +142,13 @@ struct NewKeyPopover: View {
 
     /// What the confirm says Roga makes.
     static func note(_ plan: NewSigningKey.Plan) -> String {
-        let unguarded = "without a passphrase, so git, Roga and agents can sign without asking"
+        let unguarded = "without a passphrase, so git and agents can sign without a prompt"
         switch plan.format {
         case .ssh:
-            let trust = plan.trust.map { " Roga adds the public key to \($0.shownFile) so Git can verify your signatures." } ?? ""
-            return "Roga makes an Ed25519 key \(unguarded). Anyone who can read the file can sign as you.\(trust)"
+            let trust = plan.trust.map { " Adds the public key to \($0.shownFile) so Git can verify your signatures." } ?? ""
+            return "Creates an Ed25519 key \(unguarded). Anyone who can read the file can sign as you.\(trust)"
         case .openPGP, .x509:
-            return "Roga makes an Ed25519 key that doesn't expire, \(unguarded). Anyone who can use your GnuPG keyring can sign as you."
+            return "Creates an Ed25519 key that doesn't expire, \(unguarded). Anyone who can use your GnuPG keyring can sign as you."
         }
     }
 
@@ -200,7 +200,7 @@ struct NewKeyPopover: View {
     static func madeNotes(_ made: NewSigningKey.Made, savesAtOnce: Bool) -> [KeyHostsContent.Note] {
         var notes = [KeyHostsContent.Note(text: savesAtOnce ? "Future commits will use this signing key." : "Save to use this key for signing commits.")]
         if let trustFailure = made.trustFailure {
-            notes.append(KeyHostsContent.Note(text: "Roga couldn't add it to the allowed signers file: \(trustFailure)", isWarning: true))
+            notes.append(KeyHostsContent.Note(text: "Couldn't add it to the allowed signers file: \(trustFailure)", isWarning: true))
         }
         return notes
     }
