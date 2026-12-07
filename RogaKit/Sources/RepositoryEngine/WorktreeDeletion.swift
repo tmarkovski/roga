@@ -56,7 +56,7 @@ public struct WorktreeDeletion: Sendable, Hashable {
 
         /// How many commands the scope that goes furthest runs.
         public var mostCommands: Int {
-            deletion(for: widest).commands.count
+            deletion(for: widest).steps.count
         }
 
         /// Whether someone should see this before anything happens. With something
@@ -74,6 +74,9 @@ public struct WorktreeDeletion: Sendable, Hashable {
         public enum Step: Sendable, Hashable {
             case branch
             case remoteBranch
+            /// A locked jj workspace's git worktree, which git still lists once
+            /// jj has removed the workspace and its folder.
+            case lockedWorktree
         }
 
         public var step: Step
@@ -84,6 +87,34 @@ public struct WorktreeDeletion: Sendable, Hashable {
             self.step = step
             self.message = message
         }
+    }
+
+    /// The jj workspace a worktree is, which jj removes in place of git
+    /// (decision 146).
+    public struct RemovedWorkspace: Sendable, Hashable {
+        /// jj's name for it.
+        public var name: String
+        /// Where jj runs: in the workspace itself, which jj then records
+        /// first, as it does in any folder it runs in, or in the repository's
+        /// first workspace when its folder is gone.
+        public var runsIn: String
+        /// Whether another workspace left it stale, where jj won't record its
+        /// files until it's updated.
+        public var isStale: Bool
+
+        public init(name: String, runsIn: String, isStale: Bool = false) {
+            self.name = name
+            self.runsIn = runsIn
+            self.isStale = isStale
+        }
+    }
+
+    /// A command it runs, for the dialog, which shows each as it's typed.
+    public enum Step: Sendable, Hashable {
+        /// By its arguments after `git`.
+        case git([String])
+        /// By its arguments after `jj`.
+        case jj([String])
     }
 
     /// The worktree's folder.
@@ -118,6 +149,12 @@ public struct WorktreeDeletion: Sendable, Hashable {
     public var submoduleCount: Int
     /// The first of them.
     public var submodules: [String]
+    /// The jj workspace it is, which jj removes, or nil for a worktree git
+    /// made (decision 146).
+    public var jjWorkspace: RemovedWorkspace? = nil
+    /// How many changed files jj keeps in the workspace's working copy, which
+    /// stays in history once the folder's gone.
+    public var keptFiles = 0
 
     /// Whether someone should agree to this first. Deleting from a remote affects
     /// everyone who uses it, and a lock usually means something is still working
@@ -141,9 +178,29 @@ public struct WorktreeDeletion: Sendable, Hashable {
         return ["worktree", "remove"] + force + [worktree]
     }
 
-    /// Everything it runs, in order, which the dialog shows.
+    /// Everything git runs, in order.
     public var commands: [[String]] {
         [removeArguments] + [branch, remoteBranch].compactMap { $0?.arguments }
+    }
+
+    /// What takes git's entry for a locked jj workspace away, once jj has
+    /// removed the workspace and its folder. jj removes the git worktree it
+    /// made, except a locked one, and only two `--force`s get past a lock.
+    public var lockedWorktreeArguments: [String] {
+        ["worktree", "remove", "--force", "--force", worktree]
+    }
+
+    /// Everything it runs, in order, which the dialog shows. jj updates a
+    /// stale workspace first, since it won't record the files there
+    /// otherwise, then removes it, recording its files in the working copy's
+    /// change and deleting its folder (decision 146).
+    public var steps: [Step] {
+        guard let jjWorkspace else { return commands.map(Step.git) }
+        var steps: [Step] = []
+        if jjWorkspace.isStale { steps.append(.jj(["workspace", "update-stale"])) }
+        steps.append(.jj(["workspace", "remove", jjWorkspace.name]))
+        if isLocked { steps.append(.git(lockedWorktreeArguments)) }
+        return steps
     }
 
     /// Finds out what each way of deleting a worktree would come to.
@@ -153,17 +210,21 @@ public struct WorktreeDeletion: Sendable, Hashable {
     ///   - limit: The most commits and ignored files to list.
     ///   - directory: The repository's git directory, which lasts longer than the
     ///     worktree.
+    ///   - jjWorkspace: What jj does first, when the worktree is one of its
+    ///     workspaces. jj keeps its changed files, and it has no branch
+    ///     (decision 146).
     static func prepare(
         worktree path: String,
         limit: Int,
         in directory: String,
         worktrees: [Worktree],
+        jjWorkspace: RemovedWorkspace? = nil,
         git: Git
     ) async throws -> Choice {
         // A worktree that's no longer listed gets git's own answer.
         let worktree = worktrees.first { $0.path == path } ?? Worktree(path: path)
         // A branch without commits yet has nothing for `git branch -D` to delete.
-        let branch = worktree.head == nil ? nil : worktree.branch
+        let branch = worktree.head == nil || jjWorkspace != nil ? nil : worktree.branch
         let tracked = branch == nil ? [:] : try await remoteBranches(in: directory, git: git)
         let remoteBranch = branch.flatMap { tracked[$0] }
 
@@ -172,8 +233,15 @@ public struct WorktreeDeletion: Sendable, Hashable {
         var submodules = Submodules()
         if FileManager.default.fileExists(atPath: path) {
             changes = try await contents(of: path, git: git)
-            submodules = try await self.submodules(of: path, git: git)
+            // jj doesn't check submodules out, and nothing asks git to force.
+            if jjWorkspace == nil {
+                submodules = try await self.submodules(of: path, git: git)
+            }
         }
+
+        // jj's own folder in a workspace ignores everything in it, so git
+        // lists it, but it's jj's to take away, not the workspace's files.
+        let ignored = jjWorkspace == nil ? changes.ignored : changes.ignored.filter { $0 != ".jj" && !$0.hasPrefix(".jj/") }
 
         let branchDeletion = try await deletion(of: branch, in: directory, git: git)
         let remoteDeletion = try await deletion(of: remoteBranch, in: directory, git: git)
@@ -183,14 +251,18 @@ public struct WorktreeDeletion: Sendable, Hashable {
             isRefused: worktree.isMain,
             isLocked: worktree.isLocked,
             lockReason: worktree.lockReason,
-            uncommittedFiles: changes.fileCount,
-            ignoredCount: changes.ignored.count,
-            ignored: Array(changes.ignored.prefix(limit)),
+            // jj records them in the working copy's change before it forgets
+            // the workspace, so none are lost.
+            uncommittedFiles: jjWorkspace == nil ? changes.fileCount : 0,
+            ignoredCount: ignored.count,
+            ignored: Array(ignored.prefix(limit)),
             lostCount: 0,
             lost: [],
             hasSubmodules: submodules.hasCopies || !submodules.checkedOut.isEmpty,
             submoduleCount: submodules.checkedOut.count,
-            submodules: Array(submodules.checkedOut.prefix(limit))
+            submodules: Array(submodules.checkedOut.prefix(limit)),
+            jjWorkspace: jjWorkspace,
+            keptFiles: jjWorkspace == nil ? 0 : changes.fileCount
         )
         // `--all` would count this worktree's own `HEAD`, which is going, so this
         // lists the refs and the other worktrees' `HEAD`s instead.
@@ -202,6 +274,9 @@ public struct WorktreeDeletion: Sendable, Hashable {
         let deletions = try await withThrowingTaskGroup(of: (Scope, WorktreeDeletion).self) { group in
             for scope in scopes {
                 group.addTask {
+                    // jj keeps every change it has in history, whichever
+                    // workspace goes.
+                    if jjWorkspace != nil { return (scope, whatStays) }
                     var leaving: [String] = []
                     if scope.deletesBranch, let branch { leaving.append(branch) }
                     if scope.deletesRemoteBranch, let remoteBranch { leaving.append(remoteBranch) }

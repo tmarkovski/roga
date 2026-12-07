@@ -53,10 +53,10 @@ final class WorktreeDeletionModel {
     /// always asks, and one that git will refuse gets git's answer.
     func askToDelete(_ worktree: Worktree, in repository: ListedRepository, list: RepositoryList) {
         guard let session = repository.session, !repository.deletingWorktrees.contains(worktree.path) else { return }
-        let title = Self.title(of: worktree)
         running = Task {
             do {
                 let choice = try await session.prepareToDelete(worktree: worktree.path, limit: Self.listLimit)
+                let title = Self.title(of: worktree, workspace: choice.deletion(for: .worktree).jjWorkspace)
                 if choice.asksFirst {
                     let commits = (try? await session.commits(choice.deletion(for: choice.widest).lost)) ?? []
                     pending = Pending(
@@ -71,7 +71,7 @@ final class WorktreeDeletionModel {
                     await delete(choice.deletion(for: choice.startingScope), in: repository, list: list)
                 }
             } catch {
-                failure = Self.refusal(of: worktree.path, error: error)
+                failure = Self.refusal(of: worktree.path, isWorkspace: worktree.jjWorkspace != nil || RepositoryLocation.isJJWorkspace(worktree.path), error: error)
             }
         }
     }
@@ -89,22 +89,35 @@ final class WorktreeDeletionModel {
         } catch let stopped as WorktreeDeletion.Stopped {
             failure = Self.failure(deletion, stoppedBy: stopped)
         } catch {
-            failure = Self.refusal(of: deletion.worktree, error: error)
+            failure = Self.refusal(of: deletion.worktree, workspace: deletion.jjWorkspace, error: error)
         }
     }
 
     // MARK: What the dialogs say
 
-    private static func title(of worktree: Worktree) -> String {
+    static func title(of worktree: Worktree, workspace: WorktreeDeletion.RemovedWorkspace? = nil) -> String {
+        if let workspace { return "Delete the workspace \(workspace.name)?" }
         guard let branch = worktree.branch.map(Ref.shortName), worktree.head != nil else {
             return "Delete the worktree \((worktree.path as NSString).lastPathComponent)?"
         }
         return "Delete the worktree for \(branch)?"
     }
 
-    private static func refusal(of folder: String, error: any Error) -> Failure {
+    private static func refusal(of folder: String, isWorkspace: Bool, error: any Error) -> Failure {
         Failure(
-            title: "Can't delete the worktree \((folder as NSString).lastPathComponent)",
+            title: isWorkspace
+                ? "Can't delete the workspace \((folder as NSString).lastPathComponent)"
+                : "Can't delete the worktree \((folder as NSString).lastPathComponent)",
+            summary: "Nothing changed.",
+            command: error.gitArguments,
+            said: error.dialogMessage
+        )
+    }
+
+    private static func refusal(of folder: String, workspace: WorktreeDeletion.RemovedWorkspace?, error: any Error) -> Failure {
+        guard let workspace else { return refusal(of: folder, isWorkspace: false, error: error) }
+        return Failure(
+            title: "Can't delete the workspace \(workspace.name)",
             summary: "Nothing changed.",
             command: error.gitArguments,
             said: error.dialogMessage
@@ -123,6 +136,15 @@ final class WorktreeDeletionModel {
                 command: deletion.branch?.arguments,
                 said: stopped.message,
                 note: deletion.remoteBranch.map { "The remote branch \($0.shortName) was left in place." }
+            )
+        case .lockedWorktree:
+            let name = deletion.jjWorkspace?.name ?? (deletion.worktree as NSString).lastPathComponent
+            return Failure(
+                title: "Can't remove the Git worktree for \(name)",
+                summary: "The workspace \(name) and its folder were deleted. Git still lists its locked worktree.",
+                command: deletion.lockedWorktreeArguments,
+                said: stopped.message,
+                note: "To try again, delete it from the sidebar."
             )
         case .remoteBranch:
             let name = deletion.remoteBranch?.shortName ?? ""

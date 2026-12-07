@@ -65,6 +65,10 @@ enum HistoryMenu {
         /// through git (decision 142), so git's commands go, and the rest are in
         /// jj's words (decision 143).
         var isJJ = false
+        /// Whether jj shares the repository, where a new folder is a jj
+        /// workspace made from the sidebar or the tabs, so Worktree here… goes
+        /// (decision 146).
+        var makesJJWorkspaces = false
     }
 
     /// What the rows do. Each is about the target the menu was made for, because
@@ -274,9 +278,9 @@ enum HistoryMenu {
         var rows: [RefMenu.Entry] = [
             .submenu("Create", isEnabled: !situation.isBusy, entries: [
                 .command("Branch here…", action: actions.newBranch),
-                .command("Worktree here…", action: actions.newWorktree),
+                situation.makesJJWorkspaces ? nil : .command("Worktree here…", action: actions.newWorktree),
                 .command("Tag here…", action: actions.newTag),
-            ]),
+            ].compactMap { $0 }),
         ]
         let remote = remoteRows(target, name, situation, actions)
         if !remote.isEmpty { rows.append(.submenu("Remote", isEnabled: !situation.isBusy, entries: remote)) }
@@ -467,7 +471,8 @@ extension RepositoryModel {
             status: branch.status,
             remotes: remoteNames,
             tagRemote: target.refIsTag ? branch.tagRemote : nil,
-            isJJ: isJJWorkspace
+            isJJ: isJJWorkspace,
+            makesJJWorkspaces: session.location.isJJ
         )
     }
 

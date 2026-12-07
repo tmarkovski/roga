@@ -325,6 +325,15 @@ struct HistoryMenuTests {
         #expect(titles(try #require(submenu("Create", in: all))) == ["Branch here…", "Worktree here…", "Tag here…"])
     }
 
+    /// In a repository jj shares, a new folder is a jj workspace, made from
+    /// the sidebar or the tabs (decision 146).
+    @Test func aGitWorktreeInARepositoryJJSharesCantMakeAWorktree() throws {
+        var situation = situation
+        situation.makesJJWorkspaces = true
+        let all = entries(target(), situation)
+        #expect(titles(try #require(submenu("Create", in: all))) == ["Branch here…", "Tag here…"])
+    }
+
     @Test func copyHasTheFullHash() throws {
         var copied: [String] = []
         var actions = HistoryMenu.Actions()

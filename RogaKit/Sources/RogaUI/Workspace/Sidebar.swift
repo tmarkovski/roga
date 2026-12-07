@@ -258,7 +258,7 @@ struct Sidebar: View {
             } newWorktree: {
                 newWorktreeRow = home
             }
-            .modifier(newWorktreePopover(on: home, from: repository.worktrees.first))
+            .modifier(newWorktreePopover(on: home, from: repository.worktrees.first, in: repository))
             .id(home)
         case .worktree(let repository, let worktree, let isLast):
             let row = WorktreeSelection(repository: repository.path, worktree: worktree.path)
@@ -273,6 +273,7 @@ struct Sidebar: View {
                 isSelected: selection == row,
                 isOpen: newWorktreeRow == row,
                 isLast: isLast,
+                makesJJWorkspaces: repository.makesJJWorkspaces,
                 agents: agents(of: item)
             ) {
                 select(row)
@@ -287,7 +288,7 @@ struct Sidebar: View {
             } unlock: {
                 repairs.unlock(worktree, in: repository, list: list)
             }
-            .modifier(newWorktreePopover(on: row, from: worktree))
+            .modifier(newWorktreePopover(on: row, from: worktree, in: repository))
             .id(row)
         case .hiddenWorktrees(let repository, let title, _, let uncommittedFiles, let hasConflicts, let statusFailures):
             HiddenWorktreesRow(title: title, uncommittedFiles: uncommittedFiles, hasConflicts: hasConflicts, statusFailure: .hidden(statusFailures), agents: agents(of: item), isJJ: repository.worktrees.first?.jjWorkspace != nil) {
@@ -300,7 +301,7 @@ struct Sidebar: View {
     /// The popover for a new worktree, which hangs from the row of the worktree
     /// it starts from, the way Add Repositories' hangs from its row, rather than
     /// from the row's + button, which goes once the pointer leaves the row.
-    private func newWorktreePopover(on row: WorktreeSelection, from worktree: Worktree?) -> NewWorktreePopoverModifier {
+    private func newWorktreePopover(on row: WorktreeSelection, from worktree: Worktree?, in repository: ListedRepository) -> NewWorktreePopoverModifier {
         NewWorktreePopoverModifier(
             isPresented: Binding {
                 newWorktreeRow == row
@@ -311,7 +312,8 @@ struct Sidebar: View {
                     newWorktreeRow = nil
                 }
             },
-            start: worktree.flatMap(NewWorktreePopover.start(of:))
+            start: worktree.flatMap(NewWorktreePopover.start(of:)),
+            workspaceStart: repository.workspaceStart(from: row.worktree)
         ) { name in
             await createWorktree(row, name)
         }
@@ -1032,6 +1034,7 @@ private struct RepositoryRow: View {
         return SidebarMenus.entries(
             forRepository: main,
             cantOpen: problem != nil,
+            makesJJWorkspaces: repository.makesJJWorkspaces,
             actions: SidebarMenus.RepositoryActions(
                 openInNewWindow: openInNewWindow,
                 newWorktree: newWorktree,
@@ -1064,6 +1067,9 @@ private struct WorktreeRow: View {
     /// Whether its popover for a new worktree is open.
     let isOpen: Bool
     let isLast: Bool
+    /// Whether jj shares its repository, where a new folder is a jj
+    /// workspace (decision 146).
+    let makesJJWorkspaces: Bool
     let agents: RowAgents?
     let select: () -> Void
     let openInNewWindow: () -> Void
@@ -1119,6 +1125,7 @@ private struct WorktreeRow: View {
         SidebarMenus.entries(
             forWorktree: worktree,
             isDeleting: isDeleting,
+            makesJJWorkspaces: makesJJWorkspaces,
             actions: SidebarMenus.WorktreeActions(
                 openInNewWindow: openInNewWindow,
                 newWorktree: newWorktree,

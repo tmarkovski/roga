@@ -153,6 +153,32 @@ struct SidebarMenusTests {
         #expect(titles(entries) == ["Locate…", "—", "Delete…"])
     }
 
+    // MARK: A repository jj shares
+
+    /// A new folder there is a jj workspace, and a jj workspace has no branch
+    /// to ask about (decision 146).
+    @Test func aRepositoryJJSharesOffersNewWorkspaceAndDeleteWorkspace() {
+        let repository = SidebarMenus.entries(forRepository: main, cantOpen: false, makesJJWorkspaces: true, actions: repositoryActions())
+        #expect(titles(repository) == ["Open in new window", "—", "New workspace…", "Show in Finder", "Open in Terminal", "—", "Remove from sidebar"])
+
+        var workspace = linked
+        workspace.jjWorkspace = "fix-login"
+        let entries = SidebarMenus.entries(forWorktree: workspace, isDeleting: false, makesJJWorkspaces: true, actions: worktreeActions())
+        #expect(titles(entries) == ["Open in new window", "—", "New workspace…", "Show in Finder", "Open in Terminal", "—", "Delete workspace"])
+        // A git worktree made on its own still asks about its branch.
+        let gitWorktree = SidebarMenus.entries(forWorktree: linked, isDeleting: false, makesJJWorkspaces: true, actions: worktreeActions())
+        #expect(titles(gitWorktree).suffix(2) == ["—", "Delete…"])
+    }
+
+    @Test func theNewWorkspacePopoverSaysWhereJJStartsIt() {
+        #expect(NewWorktreePopover.title(startingFrom: "main", isJJ: true) == "New Workspace")
+        #expect(NewWorktreePopover.title(startingFrom: "main") == "New Worktree from main")
+        #expect(NewWorktreePopover.workspaceSubtitle(["main"]) == "From main")
+        #expect(NewWorktreePopover.workspaceSubtitle(["main", "kmzwtuqr"]) == "From main and kmzwtuqr")
+        #expect(NewWorktreePopover.workspaceSubtitle([]) == nil)
+        #expect(NewWorktreePopover.workspaceSubtitle(nil) == nil)
+    }
+
     /// The popover and the + say where the new branch starts, by its branch's
     /// short name or, with `HEAD` detached, its short hash (decision 82).
     @Test func aNewWorktreeSaysWhereItStarts() {

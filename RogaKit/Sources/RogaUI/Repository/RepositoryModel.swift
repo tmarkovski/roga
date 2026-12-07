@@ -290,6 +290,18 @@ final class RepositoryModel {
         return choices
     }
 
+    /// Where `↑` can push the working copy's parent under a new bookmark,
+    /// when no bookmark is there yet and nothing stops a push (decision 146).
+    var jjNewBookmark: JJNewBookmark? {
+        guard isJJWorkspace, !workspaceIsStale, let history, let jj = history.jj, let own = jj.workspace(at: worktree),
+              let parent = own.parents.first, !jj.conflicts.contains(parent), resolving == nil,
+              bookmarkBehindWorkingCopy()?.distance != 1
+        else { return nil }
+        let names = remoteNames
+        guard let remote = names.contains("origin") ? "origin" : names.first else { return nil }
+        return JJNewBookmark(commit: parent, change: shortName(of: parent), remote: remote, taken: Set(jj.bookmarks.map(\.name)))
+    }
+
     /// How far back along first parents history looks for a bookmark behind
     /// the working copy.
     private static let bookmarkSearchLimit = 200
@@ -449,6 +461,7 @@ final class RepositoryModel {
         }
         selectedChanges.jjMessageUsed = { [weak composer] text in composer?.emptyBox(ifStill: text) }
         branch.jjPushes = { [weak self] in self?.jjPushChoices ?? [] }
+        branch.jjNewBookmark = { [weak self] in self?.jjNewBookmark }
         branch.jjConflict = { [weak self] in self?.jjConflictLine }
         branch.resolveJJConflict = { [weak self] in self?.resolveConflictUnderWorkingCopy() }
         branch.cancelJJResolving = { [weak self] in self?.cancelResolving() }

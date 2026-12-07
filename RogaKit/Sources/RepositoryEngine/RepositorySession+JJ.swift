@@ -1,3 +1,4 @@
+import Foundation
 import GitCore
 import GitRunner
 
@@ -19,22 +20,57 @@ public struct JJPush: Sendable, Hashable {
     public var bookmark: String
     public var remote: String
     public var move: Move?
+    /// Whether the bookmark is a new one, made where `move` says, which jj
+    /// refuses to do with a name that's taken (decision 146).
+    public var createsBookmark: Bool
 
-    public init(bookmark: String, remote: String, move: Move? = nil) {
+    public init(bookmark: String, remote: String, move: Move? = nil, createsBookmark: Bool = false) {
         self.bookmark = bookmark
         self.remote = remote
         self.move = move
+        self.createsBookmark = createsBookmark
+    }
+
+    /// The commands as someone would type them in the workspace, by their
+    /// arguments after `jj`.
+    public var shownArguments: [[String]] {
+        var commands: [[String]] = []
+        if let move {
+            let revision = String(move.commit.hex.prefix(12))
+            commands.append(createsBookmark
+                ? ["bookmark", "create", bookmark, "-r", revision]
+                : ["bookmark", "set", bookmark, "-r", revision] + (move.isBackwards ? ["--allow-backwards"] : []))
+        }
+        commands.append(["git", "push", "--remote", remote, "-b", bookmark])
+        return commands
     }
 
     /// The commands as someone would type them in the workspace, for the
     /// push's menu and dialogs.
     public var shownCommands: [String] {
-        var commands: [[String]] = []
-        if let move {
-            commands.append(["jj", "bookmark", "set", bookmark, "-r", String(move.commit.hex.prefix(12))] + (move.isBackwards ? ["--allow-backwards"] : []))
-        }
-        commands.append(["jj", "git", "push", "--remote", remote, "-b", bookmark])
-        return commands.map { $0.map(ShellQuoting.quoted).joined(separator: " ") }
+        shownArguments.map { (["jj"] + $0).map(ShellQuoting.quoted).joined(separator: " ") }
+    }
+}
+
+/// A new jj workspace, which goes next to the workspace jj runs in
+/// (decision 146).
+public struct NewWorkspace: Sendable, Hashable {
+    public var name: String
+
+    public init(name: String) {
+        self.name = name
+    }
+
+    /// Its folder, from the workspace jj runs in, named as a new worktree's
+    /// is, with a branch's slashes turned into dashes.
+    public var folder: String {
+        "../" + name.replacing("/", with: "-")
+    }
+
+    /// jj's arguments. Without `-r`, jj starts the working copy where its
+    /// `revsets.workspace-add` setting says.
+    public var arguments: [String] {
+        ["workspace", "add", "--name", name, folder]
     }
 }
 
@@ -83,6 +119,39 @@ extension RepositorySession {
     public nonisolated func jjConflictedFile(_ path: String, in commit: ObjectID, worktree: String) async throws -> [UInt8] {
         guard let reader = await jjAccess?.reader(in: worktree) else { throw JJUnavailable.notFound }
         return try await reader.conflictedFile(path, in: commit, limit: ConflictCommands.fileLimit)
+    }
+
+    /// Makes a jj workspace next to the workspace jj runs in for a command
+    /// started from `worktree`, and returns its folder (decision 146).
+    ///
+    /// - Throws: `JJError` when jj refuses, as for a name another workspace
+    ///   has, or `JJUnavailable` without a jj Roga can run.
+    @concurrent
+    public nonisolated func create(_ workspace: NewWorkspace, from worktree: String) async throws -> String {
+        let folder = try await jjFolder(from: worktree)
+        try await jjWriter(in: folder).addWorkspace(workspace)
+        return ((folder as NSString).appendingPathComponent(workspace.folder) as NSString).standardizingPath
+    }
+
+    /// Names what a workspace made from `worktree` would start on, as in
+    /// `main`, or nil when jj can't say (decision 146).
+    @concurrent
+    public nonisolated func newWorkspaceStart(from worktree: String) async -> [String]? {
+        guard let folder = try? await jjFolder(from: worktree), let reader = await jjAccess?.reader(in: folder) else { return nil }
+        return try? await reader.workspaceStart()
+    }
+
+    /// The workspace jj runs in for a command started from `worktree`: that
+    /// worktree when it's a jj workspace, and otherwise the repository's
+    /// first, whose folder holds `.jj/repo` (decision 146). A git worktree
+    /// made on its own has no `.jj`, and jj run there would find the one in
+    /// a folder above it, if any.
+    nonisolated func jjFolder(from worktree: String) async throws -> String {
+        if RepositoryLocation.isJJWorkspace(worktree) { return worktree }
+        if let first = try await worktrees().first(where: { !$0.isBare && RepositoryLocation.isJJWorkspace($0.path) }) {
+            return first.path
+        }
+        return (location.commonDirectory as NSString).deletingLastPathComponent
     }
 
     nonisolated func jjWriter(in worktree: String) async throws -> JJWriter {

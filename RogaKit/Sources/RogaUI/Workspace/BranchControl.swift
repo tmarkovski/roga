@@ -650,7 +650,9 @@ struct BranchMenuItems: View {
                 .disabled(branch.isBusy)
         }
         if isInMenuBar {
-            item("New Worktree…", icon: .worktree) { newWorktree?() }
+            // In a repository jj shares, it makes a jj workspace (decision 146).
+            let makesWorkspace = branch.session.location.isJJ
+            item(makesWorkspace ? "New Workspace…" : "New Worktree…", icon: makesWorkspace ? .workspace : .worktree) { newWorktree?() }
                 .keyboardShortcut(RepositoryCommands.newWorktreeShortcut)
                 .disabled(newWorktree == nil)
         }
@@ -1016,8 +1018,9 @@ struct BranchCounts: View {
                     .transition(.identity)
             } else if branch.isJJWorkspace {
                 let pushes = branch.jjPushes()
-                if !pushes.isEmpty {
-                    jjPush(pushes)
+                let offersNewBookmark = branch.jjNewBookmark() != nil
+                if !pushes.isEmpty || offersNewBookmark {
+                    jjPush(pushes, offersNewBookmark: offersNewBookmark)
                         .transition(roomOpening(keepsTrailingEnd: true))
                 }
             } else if branch.unfinished == nil, let status = branch.status {
@@ -1081,10 +1084,17 @@ struct BranchCounts: View {
     /// A push that moves the bookmark first is only ever a menu's item, whose
     /// title says where to: a bookmark like `main` would otherwise go to the
     /// remote on an unreviewed change with one click (decision 142).
-    @ViewBuilder private func jjPush(_ pushes: [JJPushChoice]) -> some View {
-        let label = BranchCount(icon: .push, text: pushes[0].push.bookmark, isOrange: pushes.contains { $0.push.move == nil })
+    /// The menu also has New bookmark and push…, for the working copy's
+    /// parent. With no bookmark behind the working copy, `↑` says Push and
+    /// opens that popover straight away (decision 146).
+    @ViewBuilder private func jjPush(_ pushes: [JJPushChoice], offersNewBookmark: Bool) -> some View {
+        let label = BranchCount(icon: .push, text: pushes.first?.push.bookmark ?? "Push", isOrange: pushes.contains { $0.push.move == nil })
+        let help = pushes.isEmpty ? "New bookmark and push" : pushes.count == 1 && pushes[0].push.move == nil && !offersNewBookmark ? pushes[0].help : "Push \(pushes[0].push.bookmark)"
         Group {
-            if pushes.count == 1, pushes[0].push.move == nil {
+            if pushes.isEmpty {
+                Button(action: branch.startNewBookmark) { label }
+                    .buttonStyle(.plain)
+            } else if pushes.count == 1, pushes[0].push.move == nil, !offersNewBookmark {
                 Button { branch.push(pushes[0].push) } label: { label }
                     .buttonStyle(.plain)
             } else {
@@ -1092,6 +1102,10 @@ struct BranchCounts: View {
                     ForEach(pushes) { choice in
                         Button(choice.title) { branch.push(choice.push) }
                             .help(choice.help)
+                    }
+                    if offersNewBookmark {
+                        Divider()
+                        Button("New bookmark and push…", action: branch.startNewBookmark)
                     }
                 } label: {
                     label
@@ -1103,8 +1117,17 @@ struct BranchCounts: View {
         }
         .fixedSize()
         .disabled(branch.isBusy)
-        .help(pushes.count == 1 && pushes[0].push.move == nil ? pushes[0].help : "Push \(pushes[0].push.bookmark)")
-        .accessibilityLabel("Push \(pushes[0].push.bookmark)")
+        .help(help)
+        .accessibilityLabel(pushes.isEmpty ? "New bookmark and push" : "Push \(pushes[0].push.bookmark)")
+        .cardPopover(isPresented: Binding {
+            branch.newBookmark != nil
+        } set: { isShown in
+            if !isShown { branch.newBookmark = nil }
+        }, takesKeys: true) {
+            if let offer = branch.newBookmark {
+                NewBookmarkPopover(offer: offer, create: branch.pushNewBookmark(named:)) { branch.newBookmark = nil }
+            }
+        }
     }
 
     /// For a branch that's never been pushed, which stays gray, because agent
@@ -1441,14 +1464,16 @@ private struct NewBranchPopover: View {
             subtitleLineLimit: fromStash == nil ? 1 : 2,
             name: $name,
             action: inNewWorktree ? "Create Worktree" : "Create Branch",
-            commands: [arguments],
+            commands: [.command(arguments)],
             emptyNote: "Type the branch's name",
             refusal: refusal,
             isCreating: isCreating,
             create: create,
             close: close
         ) {
-            if fromStash == nil {
+            // In a repository jj shares, a new folder is a jj workspace,
+            // made from the sidebar or the tabs (decision 146).
+            if fromStash == nil, !branch.session.location.isJJ {
                 NewRefSwitch(title: "Create in a new worktree", isOn: $inNewWorktree)
             }
         }
@@ -1511,7 +1536,7 @@ private struct RenameBranchPopover: View {
             subtitle: "Only the local branch is renamed.",
             name: $name,
             action: "Rename Branch",
-            commands: [rename.arguments],
+            commands: [.command(rename.arguments)],
             emptyNote: "Type the branch's new name",
             refusal: refusal,
             isCreating: isRenaming,
@@ -1566,7 +1591,7 @@ private struct NewTagPopover: View {
             subtitle: "On \(start.label)",
             name: $name,
             action: "Create Tag",
-            commands: [newTag.arguments] + (pushRemote.map { [Push.tag(newTag.name, remote: $0).arguments] } ?? []),
+            commands: [.command(newTag.arguments)] + (pushRemote.map { [.command(Push.tag(newTag.name, remote: $0).arguments)] } ?? []),
             emptyNote: "Type the tag's name",
             refusal: refusal,
             isCreating: isCreating,
