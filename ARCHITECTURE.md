@@ -66,7 +66,7 @@ roga/
 │   │   │       └── PatchParser.swift       the hunks that diff-tree -p prints
 │   │   ├── GitRunner/
 │   │   │   ├── Git.swift               running a command, which every git command goes through
-│   │   │   ├── GitPrompts.swift        the variables that let git and ssh ask, set around a command someone asked for, decision 141
+│   │   │   ├── GitPrompts.swift        the variables that let git and ssh ask, set around a command someone asked for, decision 144
 │   │   │   ├── GitInstallation.swift   finding git and checking its version, and listing every git for setup and Settings
 │   │   │   ├── GitVersion.swift        reading git version and the 2.45 minimum
 │   │   │   ├── LoginShellPath.swift    the PATH from the user's login shell
@@ -131,7 +131,7 @@ roga/
 │   │   │   ├── HookListener.swift      the app's end of the socket
 │   │   │   ├── AgentProcess.swift      the agent's process, found by walking up from the helper
 │   │   │   └── AgentSessions.swift     what the events say each session is doing
-│   │   ├── Askpass/                    Foundation only, decision 141
+│   │   ├── Askpass/                    Foundation only, decision 144
 │   │   │   ├── AskpassPrompt.swift     what kind of question git or ssh asked, read from its text
 │   │   │   ├── AskpassHelper.swift     what the roga helper does with a question
 │   │   │   └── AskpassListener.swift   the app's socket, and the tokens that say which command may ask
@@ -461,7 +461,7 @@ On a Release build, a small file's patch showed about 25 ms after being selected
 - **Roga only parses output meant for machines:** `-z`, `--porcelain=v2`, `--format` with NUL separators, and `cat-file --batch-command`. It never parses text meant for people.
 - **Background reads pass `--no-optional-locks`,** so Roga never holds the index lock while the user or an agent is running git.
 - **Roga leaves the user's git configuration alone.** A command overrides only the settings that change the shape of its output. A patch, for example, is read with `--no-color` and `--no-ext-diff`, so that colors and external diff tools never reach the parser. The pager needs nothing, because git only starts one when its output is a terminal.
-- **The environment is the user's, with three changes.** Roga sets `PATH` to the one from the user's login shell, and `GIT_TERMINAL_PROMPT=0` so that git never waits for input nobody can see. A fetch that Roga runs by itself also turns off every other way of asking ([decision 20](docs/decisions/0020-fetch-when-yaga-becomes-active.md)). A command someone asked for can ask through the `roga` helper instead, which shows the question in a sheet ([decision 141](docs/decisions/0141-ask-in-the-window-when-git-or-ssh-needs-a-credential.md)). It also clears the variables that choose a repository, the ones that `git rev-parse --local-env-vars` lists, such as `GIT_DIR`. Otherwise a variable inherited from wherever Roga was started, such as a git hook, could point every command at the wrong repository.
+- **The environment is the user's, with three changes.** Roga sets `PATH` to the one from the user's login shell, and `GIT_TERMINAL_PROMPT=0` so that git never waits for input nobody can see. A fetch that Roga runs by itself also turns off every other way of asking ([decision 20](docs/decisions/0020-fetch-when-yaga-becomes-active.md)). A command someone asked for can ask through the `roga` helper instead, which shows the question in a sheet ([decision 144](docs/decisions/0144-ask-in-the-window-when-git-or-ssh-needs-a-credential.md)). It also clears the variables that choose a repository, the ones that `git rev-parse --local-env-vars` lists, such as `GIT_DIR`. Otherwise a variable inherited from wherever Roga was started, such as a git hook, could point every command at the wrong repository.
 - **Refs always come from git** (`for-each-ref` and `show-ref`), never from reading files under `.git`. Git 3.0, expected in spring 2027, makes the reftable format the default for new repositories, and reftable stores refs in a different way.
 - **Object IDs can be SHA-1 or SHA-256.** Git 3.0 makes SHA-256 the default for new repositories. A session learns the hash from `git rev-parse --show-object-format`. `ObjectID` holds up to 32 bytes, and the commit-graph reader handles both hash versions.
 - **History rows refer to commits by their position in the commit-graph file,** a 32-bit number, rather than by object ID. Object IDs are read from the mapped file when they're needed. For 1.5 million commits that's 6 MB of positions instead of 48 MB of SHA-256 IDs. Commits newer than the file get positions after the file's last one.

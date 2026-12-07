@@ -1,4 +1,4 @@
-# 141. Ask in the window when git or ssh needs a credential
+# 144. Ask in the window when git or ssh needs a credential
 
 Accepted on 2026-12-07. This does what [decision 20](0020-fetch-when-yaga-becomes-active.md) left for later: a fetch, pull or push that someone asks for can now ask for a password, a passphrase, or whether to trust a host.
 
