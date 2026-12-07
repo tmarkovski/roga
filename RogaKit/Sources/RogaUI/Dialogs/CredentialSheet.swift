@@ -8,6 +8,8 @@ extension BranchModel {
         let prompt = shown.prompt
         let cancel = { [weak self] in self?.answerPrompt(nil); return () }
         let host = prompt.host ?? "the remote"
+        // git's own questions, whose answers git hands to credential helpers.
+        let asksGit = prompt.kind == .username || prompt.text.hasPrefix("Password for ")
         let title: String
         let message: DialogText
         var note: DialogText?
@@ -16,36 +18,34 @@ extension BranchModel {
         switch prompt.kind {
         case .username:
             title = "Sign in to \(host)"
-            message = "Git needs a username and password for \(code: prompt.quoted ?? host)."
-            note = Self.tokenNote(for: host)
+            message = "Enter your username and password for \(code: prompt.quoted ?? host)."
             answerTitle = "Sign In"
         case .password:
-            title = "Password for \(host)"
+            title = "Sign in to \(host)"
             message = if let user = prompt.user {
-                "Git needs the password for \(code: user) on \(code: host)."
+                "Enter the password for \(code: user) on \(code: host)."
             } else {
-                "Git needs a password for \(code: host)."
+                "Enter your password for \(code: host)."
             }
-            note = Self.tokenNote(for: host)
             answerTitle = "Sign In"
         case .passphrase:
             let key = prompt.quoted.map { ($0 as NSString).lastPathComponent } ?? "SSH key"
             title = "Unlock \(key)"
-            message = "ssh needs the passphrase for \(code: prompt.quoted ?? "your key") to reach the remote."
-            note = "To stop being asked, add the key to the SSH agent with \(code: "ssh-add --apple-use-keychain")."
+            message = "Enter the passphrase for \(code: prompt.quoted ?? "your SSH key")."
+            note = "To skip this next time, add the key to the SSH agent with \(code: "ssh-add --apple-use-keychain")."
             answerTitle = "Unlock"
         case .confirmation:
             title = "Trust \(host)?"
-            message = "ssh hasn't connected to \(code: host) before. Check that the fingerprint below is one the host publishes before you trust it."
+            message = "\(code: host) isn't in your known hosts. Verify that the fingerprint below matches the one the host publishes."
             answerTitle = "Trust and Connect"
             // Trusting a host takes a click, since Return could be a slip.
             answerOnReturn = false
         case .secret:
-            title = "Git is asking for something"
-            message = "A command Roga is running needs an answer, which goes to it and nowhere else."
+            title = "Enter a response"
+            message = "Your response goes only to the command that asked for it."
         }
-        if note == nil, prompt.kind != .confirmation {
-            note = "Roga keeps nothing you type. Git gives it to your credential helper, if you have one, once it works."
+        if asksGit {
+            note = Self.tokenNote(for: host) ?? "If you use a credential helper, git saves these credentials to it after you sign in."
         }
         return DialogContent(
             id: "credential",
@@ -66,9 +66,9 @@ extension BranchModel {
     /// Hosts that take a token in place of an account's password.
     private static func tokenNote(for host: String) -> DialogText? {
         switch host {
-        case "github.com": "GitHub takes a personal access token in place of your password."
-        case "gitlab.com": "GitLab takes a personal access token in place of your password when you sign in with two-factor authentication."
-        case "bitbucket.org": "Bitbucket takes an app password or an API token in place of your password."
+        case "github.com": "Use a personal access token as your password."
+        case "gitlab.com": "If your account uses two-factor authentication, use a personal access token as your password."
+        case "bitbucket.org": "Use an app password or API token as your password."
         default: nil
         }
     }
@@ -120,7 +120,7 @@ struct CredentialSheet: View {
             case .passphrase:
                 row("Passphrase", text: binding(\.secret), field: .secret, hidesText: true)
             case .secret:
-                row("Answer", text: binding(\.secret), field: .secret, hidesText: true)
+                row("Response", text: binding(\.secret), field: .secret, hidesText: true)
             }
         }
         .onAppear { focus(current) }
@@ -146,9 +146,9 @@ struct CredentialSheet: View {
                 .frame(width: 80, alignment: .leading)
             Group {
                 if hidesText {
-                    SecureField(title, text: text)
+                    SecureField(title, text: text, prompt: Text(""))
                 } else {
-                    TextField(title, text: text)
+                    TextField(title, text: text, prompt: Text(""))
                         .autocorrectionDisabled()
                 }
             }
