@@ -249,8 +249,8 @@ private struct CommitDetails: View {
                     .textSelection(.enabled)
                     .padding(14)
             case .loaded(let groups):
-                if commit.stash != nil {
-                    stashFiles(groups)
+                if commit.stash != nil || groups.contains(where: { $0.group == .conflicted }) {
+                    groupedFiles(groups)
                 } else {
                     let files = groups.first?.files ?? []
                     let rows = fileList.rows(of: files)
@@ -297,7 +297,13 @@ private struct CommitDetails: View {
             .font(.system(size: 12))
         case .comparison(let comparison):
             ComparisonSummary(comparison: comparison, info: info, fromInfo: commit.fromInfo, model: model)
-        case .commit, .scattered, .submodule, nil:
+        case .commit(let id):
+            message
+            details
+            if let note = model.conflictNote(for: id) {
+                JJConflictNoteView(note: note, model: model)
+            }
+        case .scattered, .submodule, nil:
             message
             details
         }
@@ -308,12 +314,13 @@ private struct CommitDetails: View {
     }
 
     /// A stash's files, under the headings uncommitted changes would have, without
-    /// their buttons, since a stash can't be changed from here.
-    @ViewBuilder private func stashFiles(_ groups: [SelectedCommit.FileGroup]) -> some View {
+    /// their buttons, since a stash can't be changed from here, or a
+    /// conflicted jj change's, under Conflicts and Changes (decision 145).
+    @ViewBuilder private func groupedFiles(_ groups: [SelectedCommit.FileGroup]) -> some View {
         let shown = groups.filter { !fileList.rows(of: $0.files, in: $0.group).isEmpty }
         if shown.isEmpty {
             if fileList.filter.isEmpty {
-                Text("This stash has no files.")
+                Text(commit.stash != nil ? "This stash has no files." : "This change has no files.")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(14)
@@ -323,7 +330,7 @@ private struct CommitDetails: View {
         }
         Color.clear.frame(height: 0).id(FileRows.top)
         ForEach(shown, id: \.group) { group in
-            GroupHeading(title: group.group?.title ?? "", files: fileList.matching(group.files, in: group.group))
+            GroupHeading(title: groupTitle(group.group), files: fileList.matching(group.files, in: group.group))
             FileRows(
                 list: fileList,
                 rows: fileList.rows(of: group.files, in: group.group),
@@ -333,6 +340,13 @@ private struct CommitDetails: View {
             )
         }
         Color.clear.frame(height: 6)
+    }
+
+    /// A heading over some of the files: a stash's part, or a conflicted
+    /// jj change's conflicts and its other changes.
+    private func groupTitle(_ group: WorktreeChanges.Group?) -> String {
+        guard let group else { return "Changes" }
+        return model.isJJWorkspace ? group.jjTitle : group.title
     }
 
     @ViewBuilder private var message: some View {

@@ -57,6 +57,7 @@ struct CommitList: NSViewRepresentable {
                 model.menuEntries(forRow: row, badge: badge) { [unowned self] in showWorktree($0, $1) }
             }
             controller.source.pointAtRow = { row in model.pointAt(row: row) }
+            controller.source.resolveConflict = { row in model.resolveConflict(atRow: row) }
             controller.source.cancel = { model.leaveFileScope() }
         }
 

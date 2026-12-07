@@ -152,3 +152,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [142](0142-write-through-jj-in-a-jj-workspace.md) | Write through jj in a jj workspace | Accepted |
 | [143](0143-speak-jjs-language-in-a-jj-workspace.md) | Speak jj's language in a jj workspace | Accepted |
 | [144](0144-ask-in-the-window-when-git-or-ssh-needs-a-credential.md) | Ask in the window when git or ssh needs a credential | Accepted |
+| [145](0145-resolve-a-jj-conflict-where-it-starts.md) | Resolve a jj conflict where it starts | Accepted |

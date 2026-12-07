@@ -30,11 +30,12 @@ final class JJEdits {
 
     /// An edit that's waiting for a yes.
     struct Pending {
-        var edit: JJEdit
+        /// The edits it runs, one after another.
+        var edits: [JJEdit]
         var words: Words
         /// The workspaces it would leave stale, by name.
         var workspaces: [String]
-        var then: () -> Void
+        var then: () async -> Void
         var finally: () -> Void
     }
 
@@ -63,9 +64,17 @@ final class JJEdits {
     ///     a commit.
     ///   - finally: What to do once it's over, whether it was done, refused
     ///     or not asked for after all.
-    func run(_ edit: JJEdit, _ words: Words, then: @escaping () -> Void = {}, finally: @escaping () -> Void = {}) {
-        guard canRun else { return finally() }
-        start(edit, words, asking: true, then: then, finally: finally)
+    func run(_ edit: JJEdit, _ words: Words, then: @escaping () async -> Void = {}, finally: @escaping () -> Void = {}) {
+        run([edit], words, then: then, finally: finally)
+    }
+
+    /// Runs edits one after another as one, as a squash and then going back
+    /// to the change the working copy was before a conflict was resolved
+    /// (decision 145). It asks first as one edit does, for any of them, and
+    /// stops at the first jj refuses.
+    func run(_ edits: [JJEdit], _ words: Words, then: @escaping () async -> Void = {}, finally: @escaping () -> Void = {}) {
+        guard canRun, !edits.isEmpty else { return finally() }
+        start(edits, words, asking: true, then: then, finally: finally)
     }
 
     /// Goes ahead with the edit that's waiting.
@@ -73,7 +82,7 @@ final class JJEdits {
         guard let pending else { return }
         self.pending = nil
         guard canRun else { return pending.finally() }
-        start(pending.edit, pending.words, asking: false, then: pending.then, finally: pending.finally)
+        start(pending.edits, pending.words, asking: false, then: pending.then, finally: pending.finally)
     }
 
     func cancel() {
@@ -82,22 +91,29 @@ final class JJEdits {
         finally?()
     }
 
-    private func start(_ edit: JJEdit, _ words: Words, asking: Bool, then: @escaping () -> Void, finally: @escaping () -> Void) {
+    private func start(_ edits: [JJEdit], _ words: Words, asking: Bool, then: @escaping () async -> Void, finally: @escaping () -> Void) {
         branch.run(words.action, failure: words.failure, changesNothing: true) { [self, session, worktree] in
             var waits = false
             defer { if !waits { finally() } }
             if asking {
                 // Not knowing isn't a reason to stop: jj itself says nothing
                 // about it.
-                let stale = (try? await session.workspacesLeftStale(by: edit, in: worktree)) ?? []
+                var stale: [String] = []
+                for edit in edits {
+                    for name in (try? await session.workspacesLeftStale(by: edit, in: worktree)) ?? [] where !stale.contains(name) {
+                        stale.append(name)
+                    }
+                }
                 if !stale.isEmpty || words.question != nil {
-                    pending = Pending(edit: edit, words: words, workspaces: stale, then: then, finally: finally)
+                    pending = Pending(edits: edits, words: words, workspaces: stale, then: then, finally: finally)
                     waits = true
                     return nil
                 }
             }
-            try await session.run(edit, in: worktree)
-            then()
+            for edit in edits {
+                try await session.run(edit, in: worktree)
+            }
+            await then()
             return words.done
         }
     }
@@ -123,7 +139,7 @@ final class JJEdits {
             id: "jjEdit",
             title: title,
             message: .sentences(sentences),
-            terminal: [.program(ProgramCommand("jj", pending.edit.shownArguments))],
+            terminal: pending.edits.map { .program(ProgramCommand("jj", $0.shownArguments)) },
             buttons: [
                 .cancel(cancel),
                 DialogButton(

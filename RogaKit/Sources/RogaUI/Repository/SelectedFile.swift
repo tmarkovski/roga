@@ -97,7 +97,7 @@ final class SelectedFile {
     /// Names a conflicted file's sides, from the labels after the markers of its
     /// first conflict, or from what the worktree is partway through when it has
     /// none.
-    @ObservationIgnored var nameConflicts: (_ labels: (ours: String, theirs: String)?) async -> ConflictSides = { _ in
+    @ObservationIgnored var nameConflicts: (_ labels: (ours: String, theirs: String, base: String?)?) async -> ConflictSides = { _ in
         ConflictSides(
             ours: ConflictSides.Side(name: "HEAD", detail: "", keepTitle: "Keep HEAD's", keptTitle: "Kept HEAD's"),
             theirs: ConflictSides.Side(name: "Theirs", detail: "", keepTitle: "Keep theirs", keptTitle: "Kept theirs")
@@ -193,7 +193,9 @@ final class SelectedFile {
             isWaiting = false
             return
         }
-        if !file.isSubmodule, let note = Self.note(for: file) {
+        // A conflicted file is read for its conflicts, whatever its counts
+        // say: a jj change's have none (decision 145).
+        if !file.isSubmodule, file.status != .conflicted, let note = Self.note(for: file) {
             shown = Shown(file: file, source: source, content: .note(note))
             shownPatch = nil
             isWaiting = false
@@ -382,6 +384,12 @@ final class SelectedFile {
                 finishLoading(Shown(file: file, source: source, content: .submodule(details), isUpdate: isRefresh), patch: nil)
                 return
             }
+            // A conflicted jj change's file, as jj writes it out between
+            // git's markers, which can't be changed here (decision 145).
+            if isJJWorkspace, case .commits(_, let commit, .conflicted) = source, let worktree,
+               try await loadJJConflicts(of: file, in: commit, worktree: worktree, from: source, isRefresh: isRefresh) {
+                return
+            }
             var conflicts: ConflictSummary?
             if case .worktree(let worktree, .conflicted, _) = source, let resolution = conflictResolution {
                 if try await loadConflicts(of: file, from: source, in: worktree, layout: layout, resolution: resolution, isRefresh: isRefresh) { return }
@@ -436,7 +444,7 @@ final class SelectedFile {
         guard let onDisk = try await session.conflictedFile(file.path, in: worktree) else { return false }
         try Task.checkCancellation()
         guard let progress = resolution.progress(of: file.path, onDisk: onDisk), let first = progress.original.conflicts.first else { return false }
-        let sides = await nameConflicts((first.oursLabel, first.theirsLabel))
+        let sides = await nameConflicts((first.oursLabel, first.theirsLabel, first.baseLabel))
         try Task.checkCancellation()
         let summary = ConflictSummary(total: progress.original.conflicts.count, left: progress.left, sides: sides)
         if isRefresh, let shown, progress == shownConflicts, shown.conflicts == summary, shownIsAsChosen(in: layout) {
@@ -455,6 +463,22 @@ final class SelectedFile {
         }
         try Task.checkCancellation()
         finishLoading(Shown(file: file, source: source, content: .patch(document), isUpdate: isRefresh, conflicts: summary), patch: nil, conflicts: progress)
+        return true
+    }
+
+    /// Shows a conflicted jj change's file with its conflicts, and says
+    /// whether it had any to show. Its sides are named from jj's labels.
+    private func loadJJConflicts(of file: DiffFile, in commit: ObjectID, worktree: String, from source: PatchSource, isRefresh: Bool) async throws -> Bool {
+        let conflicted = ConflictedFile.parse(try await session.jjConflictedFile(file.path, in: commit, worktree: worktree))
+        try Task.checkCancellation()
+        guard let first = conflicted.conflicts.first else { return false }
+        let sides = await nameConflicts((first.oursLabel, first.theirsLabel, first.baseLabel))
+        let summary = ConflictSummary(total: conflicted.conflicts.count, left: conflicted.conflicts.count, sides: sides)
+        let document = await inCodeFont { font in
+            await DiffTextBuilder.document(for: conflicted, choices: [:], sides: sides, writtenBy: [:], shownSides: [], in: font)
+        }
+        try Task.checkCancellation()
+        finishLoading(Shown(file: file, source: source, content: .patch(document), isUpdate: isRefresh, conflicts: summary), patch: nil)
         return true
     }
 

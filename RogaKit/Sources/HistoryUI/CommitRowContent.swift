@@ -294,10 +294,12 @@ public struct CommitRowContent: Hashable {
     /// something of the commit's elsewhere, such as a block of its lines in a
     /// blame, as pointing at a branch lights its tab (decision 119).
     public var isLit: Bool
-    /// Whether jj recorded the commit as a conflicted change, which a red cross
-    /// in place of its dot and the word Conflict after its subject say
-    /// (decision 141).
-    public var isConflicted: Bool
+    /// How the row shows that jj recorded the commit as a conflicted change,
+    /// or nil when it didn't (decisions 141 and 145).
+    public var conflict: ConflictMark?
+    /// The red line in the margin that joins the rows of a conflict stack, or
+    /// nil for a row outside one (decision 145).
+    public var stackLine: StackLine?
     /// Whether the subject is Roga's words for a jj change with no
     /// description, as `jj log` says (no description set), drawn in gray
     /// since they aren't the change's own (decision 142).
@@ -318,7 +320,8 @@ public struct CommitRowContent: Hashable {
         isPreviewed: Bool = false,
         isFaded: Bool = false,
         isLit: Bool = false,
-        isConflicted: Bool = false,
+        conflict: ConflictMark? = nil,
+        stackLine: StackLine? = nil,
         isUndescribed: Bool = false
     ) {
         self.shortID = shortID
@@ -335,9 +338,13 @@ public struct CommitRowContent: Hashable {
         self.isPreviewed = isPreviewed
         self.isFaded = isFaded
         self.isLit = isLit
-        self.isConflicted = isConflicted
+        self.conflict = conflict
+        self.stackLine = stackLine
         self.isUndescribed = isUndescribed
     }
+
+    /// Whether jj recorded the commit as a conflicted change.
+    public var isConflicted: Bool { conflict != nil }
 
     /// Whether the worktree's `HEAD` is on this commit, which a ring around the
     /// dot and bold text show.
@@ -376,7 +383,12 @@ public struct CommitRowContent: Hashable {
     var spokenText: String {
         var parts: [String] = []
         if let subject { parts.append(subject) }
-        if isConflicted { parts.append("conflict") }
+        switch conflict {
+        case .conflicted: parts.append("conflict")
+        case .start: parts.append("conflict starts here")
+        case .carried(let from, _): parts.append("conflict from \(from)")
+        case nil: break
+        }
         parts += badges.map(\.spokenTitle)
         if let author { parts.append(author) }
         if let date { parts.append(date) }

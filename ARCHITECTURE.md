@@ -92,7 +92,8 @@ roga/
 │   │   │   ├── HistoryLoader.swift     commit-graph, newer commits, fallbacks
 │   │   │   ├── RefsLoader.swift
 │   │   │   ├── JJ.swift                finding jj and reading a colocated repository with it, decision 141
-│   │   │   ├── JJState.swift           what jj knows that git doesn't: workspaces, visible heads, bookmarks and operations
+│   │   │   ├── JJState.swift           what jj knows that git doesn't: workspaces, visible heads, bookmarks, conflicted changes and operations
+│   │   │   ├── JJConflictStacks.swift  where each of jj's conflicts starts and which changes carry it, decision 145
 │   │   │   ├── JJWriter.swift          changing a jj workspace through jj, and the diff editor that takes one hunk, decision 142
 │   │   │   ├── RepositorySession+JJ.swift running jj's edits and pushes, and which workspaces an edit would leave stale
 │   │   │   ├── MainDistanceLoader.swift finding the main branch, counting against it and trying the merge with git merge-tree, decision 120
@@ -160,6 +161,7 @@ roga/
 │   │   │   ├── CommitRowView.swift     drawing rows and their selection
 │   │   │   ├── TextShimmerView.swift   the light through the uncommitted row's words while an agent works
 │   │   │   ├── LaneRenderer.swift      drawing the graph in a row
+│   │   │   ├── ConflictMark.swift      what a jj conflict's rows show after the subject, and the red line beside a stack, decision 145
 │   │   │   └── CommitRowAccessibility.swift
 │   │   ├── DiffUI/                     AppKit, TextKit 1
 │   │   │   ├── DiffTextController.swift the text view and what's beside it, and handing documents over
@@ -505,6 +507,8 @@ Every change Roga makes in a jj workspace runs jj ([decision 142](docs/decisions
 - **An edit that would leave another workspace stale asks first.** `RepositorySession.workspacesLeftStale(by:in:)` asks jj which working copies are descendants of the change the edit rewrites. A workspace is stale when git's `HEAD` isn't the working copy's parent that jj recorded. `JJReader.state()` reads each workspace's `HEAD` from its git folder as it reads jj, so the window can mark every workspace's tab, not only its own.
 - **History marks what jj's bookmarks are that git's branches can't be.** The model puts a red badge on each change a conflicted bookmark is on, in place of git's branch of its name, and strikes through a remote's branch whose bookmark was deleted here. jj's JSON gives a conflicted target as `[to, from, to]`, so `JJStateParser` keeps every other one.
 - **History loads again after any jj operation.** `JJState.operationHeads` keeps what `.jj/repo/op_heads/heads` listed when history read jj, and a look compares it with the folder, because some operations move no ref git has.
+
+jj records a conflict in the change and goes on, so a conflict is a stack of changes that carry it from the one where it starts ([decision 145](docs/decisions/0145-resolve-a-jj-conflict-where-it-starts.md)). `JJReader.state()` reads `mutable() & conflicts()` with each change's parents, and `JJConflictStacks` works out where each one's conflict starts, which history marks with a ring, Starts here and a red line beside the stack. `ChangesLoader` leaves jj's `.jjconflict-*` folders out of git's list of the working copy, and the sidebar counts a workspace's conflicted changes with one `jj log`. Resolving runs `jj new X --config ui.conflict-marker-style=git`, so the diff panel resolves the files as it does in git, then `jj squash` and a move back to where the working copy was, which `JJResolves` remembers in Roga's settings. A conflicted change's files and their text come from `jj file list` and `jj file show` with the same marker style, read-only.
 
 A jj workspace speaks jj ([decision 143](docs/decisions/0143-speak-jjs-language-in-a-jj-workspace.md)): bookmarks, workspaces, changes, change IDs and descriptions, with Lucide's bookmark and `@`. `RepositoryView` puts `isJJWorkspace` in the environment, `RepositoryWords` in `JJViews.swift` has the words that come up in several views, `Ref.jjName` writes a remote's bookmark as `name@remote`, and `RepositoryModel.shortName(of:)` names a commit by its change ID. The menu bar reads the focused repository's flag. git's commands that a jj workspace never runs are left out of its menus rather than dimmed.
 

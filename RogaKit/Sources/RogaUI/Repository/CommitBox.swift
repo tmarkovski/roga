@@ -68,9 +68,15 @@ struct CommitBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            top
-            editor
-            row
+            // A fix for a conflict isn't described: it goes into the change
+            // where the conflict starts (decision 145).
+            if composer.isJJWorkspace, let fix = composer.jjFix() {
+                JJFixBox(fix: fix, canRun: composer.jjEdits?.canRun == true, squash: composer.squashFix, cancel: composer.cancelResolving)
+            } else {
+                top
+                editor
+                row
+            }
         }
         .background(Palette.surface)
         .overlay(alignment: .top) {
@@ -444,6 +450,64 @@ private struct CommitButton: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
         .fixedSize()
+    }
+}
+
+/// What the Working Copy panel has in the message box's place while a jj
+/// workspace's working copy is a fix for a conflict: what to do, then Cancel
+/// at the left of the row and Squash into the change at the right, in the
+/// orange Commit has, since that's how the fix gets in (decision 145).
+private struct JJFixBox: View {
+    let fix: JJFix
+    let canRun: Bool
+    let squash: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Resolving \(fix.start.letters)")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(fix.text)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // Lined up with the message's text, and the row with its buttons.
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            HStack(spacing: 6) {
+                Button("Cancel", action: cancel)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(canRun ? Color.primary : Color.secondary)
+                    .disabled(!canRun)
+                    .help("Go back to where the working copy was and abandon the fix")
+                Spacer(minLength: 12)
+                Button(action: squash) {
+                    Text("Squash into \(fix.start.letters)")
+                        .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .frame(height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(CommitButtonPartStyle())
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(canRun ? Color.white : Color.secondary)
+                .background {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(canRun ? Palette.actionFill : Palette.selection)
+                }
+                .fixedSize()
+                .disabled(!canRun)
+                .help("jj squash, then back to where the working copy was")
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .frame(height: 38)
+            .padding(.bottom, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

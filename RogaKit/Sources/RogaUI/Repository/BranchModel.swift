@@ -40,6 +40,9 @@ final class BranchModel {
         case startingChange
         case updatingWorkspace
         case revertingOperation
+        /// Going back from the fix for a jj conflict and abandoning it
+        /// (decision 145).
+        case cancellingResolve
 
         /// Whether this sends commits to a remote or brings them from one, as
         /// a push, a force push and deleting from a remote, which pushes too,
@@ -76,6 +79,7 @@ final class BranchModel {
             case .startingChange: "Starting a change…"
             case .updatingWorkspace: "Updating…"
             case .revertingOperation: "Reverting…"
+            case .cancellingResolve: "Going back…"
             }
         }
     }
@@ -534,6 +538,11 @@ final class BranchModel {
     /// The pushes `↑` offers in a jj workspace, which go through jj, since
     /// there's no branch checked out for git to push (decision 142).
     @ObservationIgnored var jjPushes: () -> [JJPushChoice] = { [] }
+    /// The conflict a jj workspace's working copy is on, or the one it's
+    /// resolving, and what the branch row's buttons for it do (decision 145).
+    @ObservationIgnored var jjConflict: () -> JJConflictLine? = { nil }
+    @ObservationIgnored var resolveJJConflict: () -> Void = {}
+    @ObservationIgnored var cancelJJResolving: () -> Void = {}
     /// Asks the worktree's model to look at what a fetch or a pull may have moved.
     @ObservationIgnored var lookAgain: () -> Void = {}
     /// Asks the worktree's model to select the row for uncommitted changes and

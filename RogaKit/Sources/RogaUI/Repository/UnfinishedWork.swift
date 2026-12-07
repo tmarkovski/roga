@@ -12,6 +12,11 @@ struct UnfinishedWork: Equatable {
     /// The subject of the commit being reverted, for the tooltip, when it's been
     /// read. The title row goes by the commit's short hash.
     var subject: String?
+    /// How many of jj's changes conflict under a jj workspace's working copy,
+    /// where git's conflicted files are only those of the working copy's
+    /// parent, and nothing is stuck partway: jj records a conflict in the
+    /// change and goes on (decision 145).
+    var conflictedChanges = 0
 
     /// Nil when nothing is unfinished.
     init?(work: StoppedWork?, conflicts: Int, subject: String? = nil) {
@@ -21,7 +26,16 @@ struct UnfinishedWork: Equatable {
         self.subject = subject
     }
 
-    var hasConflicts: Bool { conflicts > 0 }
+    /// The conflict a jj workspace's working copy is on, or nil when it has
+    /// none.
+    init?(jjConflictedChanges count: Int) {
+        guard count > 0 else { return nil }
+        work = nil
+        conflicts = 0
+        conflictedChanges = count
+    }
+
+    var hasConflicts: Bool { conflicts > 0 || conflictedChanges > 0 }
 
     /// What the title row's tooltip says, which adds the subject of a commit being
     /// reverted, and how to go back.
@@ -67,7 +81,10 @@ struct UnfinishedWork: Equatable {
     /// How far along it is. With no conflicts left, nothing is wrong, but it still
     /// isn't finished.
     var state: String {
-        switch (conflicts, work) {
+        if conflictedChanges > 0 {
+            return conflictedChanges == 1 ? "1 change conflicts" : "\(conflictedChanges.formatted()) changes conflict"
+        }
+        return switch (conflicts, work) {
         case (1, _): "1 conflict"
         case (0, .merge), (0, .revert), (0, .cherryPick): "ready to commit"
         case (0, _): "ready to continue"

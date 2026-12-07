@@ -904,6 +904,11 @@ public final class RepositoryList {
                 continue
             }
             counts[worktree.path] = status.fileCount
+            if worktree.jjWorkspace != nil, let work = await Self.jjUnfinishedWork(in: worktree.path, status: status, session: session) {
+                if work?.hasConflicts == true { conflicted.insert(worktree.path) }
+                unfinished[worktree.path] = work
+                continue
+            }
             if !status.conflicted.isEmpty { conflicted.insert(worktree.path) }
             let stopped = await session.stoppedWorkFromFiles(in: worktree.path)
             unfinished[worktree.path] = UnfinishedWork(work: stopped, conflicts: status.conflicted.count)
@@ -915,6 +920,17 @@ public final class RepositoryList {
         // Along with the counts, so that the row comes up to full strength in
         // the same moment they come in.
         if !repository.hasCounted { repository.hasCounted = true }
+    }
+
+    /// The conflict a jj workspace's working copy is on, by how many changes
+    /// conflict under it, or nil when jj can't say, and git's conflicted
+    /// files stand in. jj records a conflict in the change and goes on, so
+    /// git's are only the working copy's parent's, and a working copy that
+    /// changes no file can't be on one (decision 145).
+    static func jjUnfinishedWork(in worktree: String, status: WorktreeChanges, session: RepositorySession) async -> UnfinishedWork?? {
+        guard status.fileCount > 0 else { return .some(nil) }
+        guard let count = try? await session.jjConflictedChanges(in: worktree) else { return nil }
+        return .some(UnfinishedWork(jjConflictedChanges: count))
     }
 
     /// Reads how far each worktree's branch is from its upstream, with one git

@@ -330,7 +330,13 @@ private struct FileTitle: View {
         if let group = source.group { details.append(isJJWorkspace ? group.jjTitle : group.title) }
         if file.isSubmodule { details.append("Submodule") }
         if let conflicts, conflicts.total > 0 {
-            details.append(conflicts.left == 0 ? "none left" : "\(conflicts.left) of \(conflicts.total) left")
+            if case .worktree = source {
+                details.append(conflicts.left == 0 ? "none left" : "\(conflicts.left) of \(conflicts.total) left")
+            } else {
+                // A recorded change's, which can't be resolved from here
+                // (decision 145).
+                details.append(conflicts.total == 1 ? "1 conflict" : "\(conflicts.total) conflicts")
+            }
         }
         if let oldPath = file.oldPath { details.append("from " + oldPath) }
         if file.oldMode != file.newMode, file.oldMode != 0, file.newMode != 0 {

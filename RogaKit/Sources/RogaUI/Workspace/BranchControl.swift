@@ -940,7 +940,18 @@ struct BranchWords: View {
         HStack(spacing: 0) {
             // A worktree that's stuck comes before anything else it could do,
             // and the house that aborts or goes on with it works in its place.
-            if let unfinished = branch.unfinished, shown.house == nil {
+            if branch.isJJWorkspace {
+                // jj records a conflict in the change and goes on, so nothing
+                // is stuck partway, and git's conflicts are the parent's
+                // (decision 145).
+                if let conflict = branch.jjConflict(), shown.house == nil {
+                    HStack(spacing: 0) {
+                        BranchBarDivider()
+                        JJConflictControl(branch: branch, line: conflict)
+                    }
+                    .transition(roomOpening(keepsTrailingEnd: false))
+                }
+            } else if let unfinished = branch.unfinished, shown.house == nil {
                 HStack(spacing: 0) {
                     BranchBarDivider()
                     UnfinishedWorkControl(branch: branch, unfinished: unfinished)

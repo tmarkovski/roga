@@ -59,6 +59,32 @@ extension RepositorySession {
         return try await reader.workspacesMoved(byRewriting: revision)
     }
 
+    /// The files a conflicted change has conflicts in, by their paths, or
+    /// nil without a jj Roga can run (decision 145).
+    @concurrent
+    public nonisolated func jjConflictedFiles(in commit: ObjectID, worktree: String) async throws -> [String]? {
+        guard let reader = await jjAccess?.reader(in: worktree) else { return nil }
+        return try await reader.conflictedFiles(in: commit)
+    }
+
+    /// How many changes conflict under a jj workspace's working copy, for the
+    /// sidebar and the tabs, or nil without a jj Roga can run (decision 145).
+    @concurrent
+    public nonisolated func jjConflictedChanges(in worktree: String) async throws -> Int? {
+        guard let reader = await jjAccess?.reader(in: worktree) else { return nil }
+        return try await reader.conflictedChangesUnderWorkingCopy()
+    }
+
+    /// A conflicted file of a change, with its conflicts written out between
+    /// git's markers, which the diff panel reads (decision 145).
+    ///
+    /// - Throws: `JJUnavailable` without a jj Roga can run.
+    @concurrent
+    public nonisolated func jjConflictedFile(_ path: String, in commit: ObjectID, worktree: String) async throws -> [UInt8] {
+        guard let reader = await jjAccess?.reader(in: worktree) else { throw JJUnavailable.notFound }
+        return try await reader.conflictedFile(path, in: commit, limit: ConflictCommands.fileLimit)
+    }
+
     nonisolated func jjWriter(in worktree: String) async throws -> JJWriter {
         guard let jjAccess else { throw JJUnavailable.notFound }
         return try await jjAccess.writer(in: worktree, git: git.installation.executable)

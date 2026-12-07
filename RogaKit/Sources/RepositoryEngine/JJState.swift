@@ -21,19 +21,24 @@ public struct JJState: Sendable, Hashable {
     /// moves no ref git has, such as describing the working copy, says it
     /// changed this way (decision 142).
     public var operationHeads: [String]
+    /// The changes jj recorded with a conflict that can still be rewritten,
+    /// and where each one's conflict starts (decision 145).
+    public var conflicts: JJConflictStacks
 
     public init(
         workspaces: [JJWorkspace] = [],
         visibleHeads: [ObjectID] = [],
         bookmarks: [JJBookmark] = [],
         shortestPrefixes: [ObjectID: Int] = [:],
-        operationHeads: [String] = []
+        operationHeads: [String] = [],
+        conflicts: JJConflictStacks = JJConflictStacks()
     ) {
         self.workspaces = workspaces
         self.visibleHeads = visibleHeads
         self.bookmarks = bookmarks
         self.shortestPrefixes = shortestPrefixes
         self.operationHeads = operationHeads
+        self.conflicts = conflicts
     }
 
     /// jj's newest operations, by ID, from its folder beside the git
@@ -295,6 +300,25 @@ enum JJStateParser {
                 parents: line.target.parents.filter { !$0.allSatisfy { $0 == "0" } }.compactMap { ObjectID(hex: $0) },
                 description: line.target.description,
                 isEmpty: line.empty
+            )
+        }
+    }
+
+    /// Each conflicted change on a line of its own: its commit ID, its change
+    /// ID and its parents' commit IDs, with tabs between them and spaces
+    /// between the parents.
+    static let conflictTemplate = #"commit_id ++ "\t" ++ change_id ++ "\t" ++ parents.map(|p| p.commit_id()).join(" ") ++ "\n""#
+
+    static func conflicts(_ text: String, command: ProgramCommand) throws -> [JJConflictedChange] {
+        try text.split(separator: "\n").map { line in
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard parts.count == 3, let commit = ObjectID(hex: parts[0]) else {
+                throw JJError.unexpectedOutput(command, String(line))
+            }
+            return JJConflictedChange(
+                commit: commit,
+                change: ChangeID(parts[1]),
+                parents: parts[2].split(separator: " ").filter { !$0.allSatisfy { $0 == "0" } }.compactMap { ObjectID(hex: $0) }
             )
         }
     }
