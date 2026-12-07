@@ -18,6 +18,13 @@ struct JJParsingTests {
         #expect(JJVersion(major: 0, minor: 47, patch: 9) < JJ.minimumVersion)
     }
 
+    /// The tests that run jj skip an older one, which only holds while their
+    /// minimum is Roga's.
+    @Test func theTestsNeedTheJJRogaNeeds() {
+        let minimum = JJ.minimumVersion
+        #expect(JJRepository.minimumVersion == [minimum.major, minimum.minor, minimum.patch])
+    }
+
     @Test func readsWorkspaces() throws {
         let text = #"""
             {"name":"agent","root":"/w/agent","empty":false,"target":{"commit_id":"b260d20d130c21b41e41a1c83b0071250a88892e","parents":["a36c29952cf7719cc6bfb9bf523cc7e9be62992e"],"change_id":"skkzvmrvqoolowkmrozowlnuwsxqokww","description":"agent work\n\nWhy.\n","author":{"name":"Sam Lee","email":"sam@example.com","timestamp":"2026-12-06T20:01:10-05:00"},"committer":{"name":"Sam Lee","email":"sam@example.com","timestamp":"2026-12-06T20:01:10-05:00"}}}

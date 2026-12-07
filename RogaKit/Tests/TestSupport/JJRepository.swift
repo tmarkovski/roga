@@ -38,8 +38,37 @@ public struct JJRepository: Sendable {
         return ExecutableSearch.candidates(named: ["jj"], searchPath: searchPath, wellKnown: ["/opt/homebrew/bin/jj", "/usr/local/bin/jj"]).first
     }()
 
-    /// Whether the tests can run jj.
-    public static var isAvailable: Bool { executable != nil }
+    /// The oldest jj these tests run against, which is the oldest Roga reads,
+    /// `JJ.minimumVersion`. A test keeps the two the same.
+    public static let minimumVersion = [0, 48, 0]
+
+    /// The version `executable` reports, as its three numbers, or nil when
+    /// there's no jj or it didn't say.
+    public static let version: [Int]? = {
+        guard let executable else { return nil }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = ["--version"]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        // `jj 0.48.0`, or with a build's commit after it, as in `jj 0.48.0-1a2b3c`.
+        let words = text.split(whereSeparator: \.isWhitespace)
+        guard words.count >= 2, words[0] == "jj" else { return nil }
+        let numbers = words[1].prefix { $0.isNumber || $0 == "." }.split(separator: ".").compactMap { Int($0) }
+        return numbers.count == 3 ? numbers : nil
+    }()
+
+    /// Whether the tests can run jj: it's there, and new enough for Roga to
+    /// read. With an older jj, Roga says it's too old, so these tests would
+    /// fail for that alone rather than for anything they check.
+    public static var isAvailable: Bool {
+        guard let version else { return false }
+        return !version.lexicographicallyPrecedes(minimumVersion)
+    }
 
     public static func make() async throws -> JJRepository {
         let root = try SubmoduleRepository.temporaryFolder(in: .forThisTest)
