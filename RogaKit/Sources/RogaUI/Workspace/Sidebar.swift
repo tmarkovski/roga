@@ -313,7 +313,7 @@ struct Sidebar: View {
                 }
             },
             start: worktree.flatMap(NewWorktreePopover.start(of:)),
-            workspaceStart: repository.workspaceStart(from: row.worktree)
+            workspaceStart: worktree.flatMap(repository.workspaceStart(from:))
         ) { name in
             await createWorktree(row, name)
         }

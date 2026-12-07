@@ -72,7 +72,7 @@ struct WorktreeTabStrip: View {
                 if let main = repository.worktrees.first, main.isMain, !main.isBare {
                     NewWorktreeTabButton(
                         start: NewWorktreePopover.start(of: main),
-                        workspaceStart: repository.workspaceStart(from: main.path),
+                        workspaceStart: repository.workspaceStart(from: main),
                         isPresented: isMakingWorktree(from: selection(of: main))
                     ) { name in
                         await actions.createWorktree(main.path, name)
@@ -118,7 +118,7 @@ struct WorktreeTabStrip: View {
         } else {
             let isMaking = isMakingWorktree(from: selection)
             tab.cardPopover(isPresented: isMaking, takesKeys: true, opensOnPress: false) {
-                NewWorktreePopover(start: NewWorktreePopover.start(of: worktree), workspaceStart: repository.workspaceStart(from: worktree.path)) { name in
+                NewWorktreePopover(start: NewWorktreePopover.start(of: worktree), workspaceStart: repository.workspaceStart(from: worktree)) { name in
                     await actions.createWorktree(worktree.path, name)
                 } close: {
                     isMaking.wrappedValue = false
@@ -608,8 +608,8 @@ private struct TabMenuButton: View {
 private struct NewWorktreeTabButton: View {
     /// What the new branch starts from, as in `main`.
     let start: String?
-    /// Names what a new workspace would start on, in a repository jj shares.
-    let workspaceStart: (() async -> [String]?)?
+    /// Where a new workspace would start, in a repository jj shares.
+    let workspaceStart: NewWorktreePopover.WorkspaceStart?
     @Binding var isPresented: Bool
     let create: (String) async -> String?
 
