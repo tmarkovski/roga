@@ -16,12 +16,37 @@ public struct JJState: Sendable, Hashable {
     /// it out, for the changes `jj log` shows by default, by their commits.
     /// jj counts within those first, so the prefixes stay short.
     public var shortestPrefixes: [ObjectID: Int]
+    /// jj's newest operations when this was read, by ID, as its op heads
+    /// folder lists them, which every operation changes. An operation that
+    /// moves no ref git has, such as describing the working copy, says it
+    /// changed this way (decision 142).
+    public var operationHeads: [String]
+    /// The changes jj recorded with a conflict that can still be rewritten,
+    /// and where each one's conflict starts (decision 145).
+    public var conflicts: JJConflictStacks
 
-    public init(workspaces: [JJWorkspace] = [], visibleHeads: [ObjectID] = [], bookmarks: [JJBookmark] = [], shortestPrefixes: [ObjectID: Int] = [:]) {
+    public init(
+        workspaces: [JJWorkspace] = [],
+        visibleHeads: [ObjectID] = [],
+        bookmarks: [JJBookmark] = [],
+        shortestPrefixes: [ObjectID: Int] = [:],
+        operationHeads: [String] = [],
+        conflicts: JJConflictStacks = JJConflictStacks()
+    ) {
         self.workspaces = workspaces
         self.visibleHeads = visibleHeads
         self.bookmarks = bookmarks
         self.shortestPrefixes = shortestPrefixes
+        self.operationHeads = operationHeads
+        self.conflicts = conflicts
+    }
+
+    /// jj's newest operations, by ID, from its folder beside the git
+    /// directory, which takes no jj to read. Concurrent operations leave more
+    /// than one until jj next runs.
+    public static func operationHeads(inRepository folder: String) -> [String] {
+        let heads = (try? FileManager.default.contentsOfDirectory(atPath: folder + "/op_heads/heads")) ?? []
+        return heads.filter { !$0.hasPrefix(".") }.sorted()
     }
 
     /// The workspaces whose working copies are at `commit`, by name.
@@ -82,8 +107,21 @@ public struct JJWorkspace: Sendable, Hashable {
     public var description: String
     /// Whether the working copy changes nothing from its parent.
     public var isEmpty: Bool
+    /// The commit git's `HEAD` names in its folder, read with the rest of the
+    /// state, which jj leaves at the working copy's parent as of the last time
+    /// it updated the files there. Nil when it wasn't read.
+    public var head: ObjectID?
 
-    public init(name: String, root: String, workingCopy: ObjectID, change: ChangeID?, parents: [ObjectID], description: String, isEmpty: Bool) {
+    public init(
+        name: String,
+        root: String,
+        workingCopy: ObjectID,
+        change: ChangeID?,
+        parents: [ObjectID],
+        description: String,
+        isEmpty: Bool,
+        head: ObjectID? = nil
+    ) {
         self.name = name
         self.root = root
         self.workingCopy = workingCopy
@@ -91,6 +129,37 @@ public struct JJWorkspace: Sendable, Hashable {
         self.parents = parents
         self.description = description
         self.isEmpty = isEmpty
+        self.head = head
+    }
+
+    /// Whether another workspace rewrote the change the working copy is on,
+    /// which leaves it stale: jj moved the working copy, but not the files,
+    /// and refuses to run here until they're updated (decision 142). git's
+    /// `HEAD` there is then no longer the working copy's parent.
+    public var isStale: Bool {
+        guard let head, let parent = parents.first else { return false }
+        return head != parent
+    }
+
+    /// The commit git's `HEAD` names in the worktree at `folder`, read from
+    /// its file without running git, or nil when it names a branch or can't
+    /// be read. A linked worktree's `.git` is a file that leads to its own
+    /// folder in the repository's git directory, by a relative path once jj
+    /// has added a workspace.
+    public static func gitHead(inWorktree folder: String) -> ObjectID? {
+        let dotGit = folder + "/.git"
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dotGit, isDirectory: &isFolder) else { return nil }
+        var gitDirectory = dotGit
+        if !isFolder.boolValue {
+            guard let text = try? String(contentsOfFile: dotGit, encoding: .utf8),
+                  let line = text.split(whereSeparator: \.isNewline).first, line.hasPrefix("gitdir:")
+            else { return nil }
+            let path = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+            gitDirectory = path.hasPrefix("/") ? path : (folder as NSString).appendingPathComponent(path)
+        }
+        guard let head = try? String(contentsOfFile: gitDirectory + "/HEAD", encoding: .utf8) else { return nil }
+        return ObjectID(hex: head.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// The description's first line, or empty when there's none.
@@ -235,6 +304,25 @@ enum JJStateParser {
         }
     }
 
+    /// Each conflicted change on a line of its own: its commit ID, its change
+    /// ID and its parents' commit IDs, with tabs between them and spaces
+    /// between the parents.
+    static let conflictTemplate = #"commit_id ++ "\t" ++ change_id ++ "\t" ++ parents.map(|p| p.commit_id()).join(" ") ++ "\n""#
+
+    static func conflicts(_ text: String, command: ProgramCommand) throws -> [JJConflictedChange] {
+        try text.split(separator: "\n").map { line in
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard parts.count == 3, let commit = ObjectID(hex: parts[0]) else {
+                throw JJError.unexpectedOutput(command, String(line))
+            }
+            return JJConflictedChange(
+                commit: commit,
+                change: ChangeID(parts[1]),
+                parents: parts[2].split(separator: " ").filter { !$0.allSatisfy { $0 == "0" } }.compactMap { ObjectID(hex: $0) }
+            )
+        }
+    }
+
     /// One commit ID on each line.
     static func commitIDs(_ text: String) -> [ObjectID] {
         text.split(separator: "\n").compactMap { ObjectID(hex: $0) }
@@ -260,7 +348,11 @@ enum JJStateParser {
                 order.append(line.name)
                 byName[line.name] = JJBookmark(name: line.name, targets: [], remotes: [])
             }
-            let targets = line.target.compactMap { $0.flatMap { ObjectID(hex: $0) } }
+            // A conflicted target is where it moved to and from in turn, as in
+            // [to, from, to], so only every other one is where it is.
+            let targets = line.target.enumerated().compactMap { index, hex in
+                index.isMultiple(of: 2) ? hex.flatMap { ObjectID(hex: $0) } : nil
+            }
             switch line.remote {
             case nil:
                 byName[line.name]!.targets = targets
@@ -289,6 +381,60 @@ enum JJStateParser {
                 isSnapshot: line.is_snapshot ?? false
             )
         }
+    }
+
+    /// Each of jj's settings as one JSON object: its name, its value, and
+    /// where jj found it.
+    static let configTemplate = #""{\"name\":" ++ json(name) ++ ",\"value\":" ++ json(value) ++ ",\"source\":" ++ json(source) ++ ",\"path\":" ++ json(path) ++ "}\n""#
+
+    private struct ConfigLine: Decodable {
+        var name: String
+        /// The value when it's a string, as a name and an email are.
+        var value: String?
+        /// `user`, `repo`, `workspace`, `env`, `cli` or `default`.
+        var source: String
+        var path: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case name, value, source, path
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decode(String.self, forKey: .name)
+            value = try? container.decode(String.self, forKey: .value)
+            source = try container.decode(String.self, forKey: .source)
+            path = try container.decodeIfPresent(String.self, forKey: .path)
+        }
+    }
+
+    /// Who jj makes changes as, from `jj config list user` with
+    /// `configTemplate`, which lists only what's set.
+    ///
+    /// - Parameter userConfig: The file `jj config set --user` writes to.
+    static func identity(_ text: String, userConfig: String?, command: ProgramCommand) throws -> CommitIdentity {
+        var identity = CommitIdentity(maker: .jj(userConfig: userConfig))
+        for line in try lines(text, as: ConfigLine.self, command: command) {
+            let setting = CommitIdentity.Setting(line.value, origin: origin(line.source, path: line.path))
+            switch line.name {
+            case "user.name": identity.name = setting
+            case "user.email": identity.email = setting
+            default: break
+            }
+        }
+        return identity
+    }
+
+    /// Where jj found a setting, as the place git has that's most like it.
+    static func origin(_ source: String, path: String?) -> ConfigOrigin {
+        let scope: ConfigOrigin.Scope = switch source {
+        case "user": .global
+        case "repo": .local
+        case "workspace": .worktree
+        case "env", "cli": .command
+        default: .unknown
+        }
+        return ConfigOrigin(scope: scope, file: path)
     }
 
     private static func lines<Line: Decodable>(_ text: String, as type: Line.Type, command: ProgramCommand) throws -> [Line] {

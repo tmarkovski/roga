@@ -61,6 +61,10 @@ enum HistoryMenu {
         /// Where the target's tag would be pushed, when it's a tag and there's a
         /// remote to push it to.
         var tagRemote: String?
+        /// Whether the worktree is a jj workspace, where Roga changes nothing
+        /// through git (decision 142), so git's commands go, and the rest are in
+        /// jj's words (decision 143).
+        var isJJ = false
     }
 
     /// What the rows do. Each is about the target the menu was made for, because
@@ -122,6 +126,7 @@ enum HistoryMenu {
     /// The rows for right-clicking a commit or a branch, in groups with a line
     /// between them.
     static func entries(for target: Target, in situation: Situation, actions: Actions) -> [RefMenu.Entry] {
+        if situation.isJJ { return jjEntries(for: target, in: situation, actions: actions) }
         let name = target.ref.map(Ref.shortName)
         let isCurrentBranch = target.ref != nil && target.ref == situation.currentBranch
         let sections: [[RefMenu.Entry]] = [
@@ -131,6 +136,41 @@ enum HistoryMenu {
             // A group of its own, so it isn't lost at the end of More.
             actions.replay.map { [.command("Replay history", action: $0)] } ?? [],
             renamingAndDeleting(target, situation, actions),
+        ]
+        let heading: RefMenu.Title = target.refIsBranch ? .branch(name ?? target.shortID) : RefMenu.Title(name ?? target.shortID)
+        var entries: [RefMenu.Entry] = [.header(heading)]
+        for (index, section) in sections.filter({ !$0.isEmpty }).enumerated() {
+            if index > 0 { entries.append(.divider) }
+            entries += section
+        }
+        return entries
+    }
+
+    /// The rows in a jj workspace: copying, reviewing and replaying. The
+    /// heading names a change by its change ID, which is what history's rows
+    /// show there, and a remote's bookmark as `name@remote`, as jj does.
+    private static func jjEntries(for target: Target, in situation: Situation, actions: Actions) -> [RefMenu.Entry] {
+        let name = target.ref.map(Ref.jjName)
+        var copy: [RefMenu.Entry] = []
+        // A row's short ID is its change ID here, unless jj couldn't say, and
+        // the refs panel's rows only know the hash.
+        if !target.shortID.isEmpty, target.shortID != String(target.commit.hex.prefix(target.shortID.count)) {
+            copy.append(.command("Change ID") { actions.copy(target.shortID) })
+        }
+        copy.append(.command("Commit ID") { actions.copy(target.commit.hex) })
+        if let subject = target.subject {
+            copy.append(.command("Subject") { actions.copy(subject) })
+        }
+        if let name {
+            copy.append(.command(target.refIsBranch ? "Bookmark name" : "Tag name") { actions.copy(name) })
+        }
+        var more: [RefMenu.Entry] = [.submenu("Copy", entries: copy)]
+        if let reviewBase = situation.reviewBase {
+            more.append(.command("Review against \(branch: reviewBase)", action: actions.review))
+        }
+        let sections: [[RefMenu.Entry]] = [
+            more,
+            actions.replay.map { [.command("Replay history", action: $0)] } ?? [],
         ]
         let heading: RefMenu.Title = target.refIsBranch ? .branch(name ?? target.shortID) : RefMenu.Title(name ?? target.shortID)
         var entries: [RefMenu.Entry] = [.header(heading)]
@@ -298,8 +338,20 @@ extension RepositoryModel {
     ) -> [RefMenu.Entry] {
         let content = rowContent(row)
         if content.isWorkingTree {
-            // jj has no stashes, and git doesn't discard there (decision 141).
-            guard !isJJWorkspace else { return [] }
+            // jj has no stashes, and discards through jj (decision 142).
+            if isJJWorkspace {
+                let canRun = jjEdits.canRun && !workspaceIsStale
+                // An empty working copy has nothing to move or take back.
+                let hasFiles = uncommittedFiles > 0
+                return [
+                    .command("Squash into parent", isEnabled: canRun && hasFiles) { [jjEdits] in jjEdits.run(.squashEverything, .squash) },
+                    .command("New change", isEnabled: canRun) { [jjEdits] in jjEdits.run(.new, .new) },
+                    .divider,
+                    .command("Discard all changes…", isDestructive: true, isEnabled: canRun && hasFiles) { [jjEdits] in
+                        jjEdits.run(.discardEverything, .discardEverything)
+                    },
+                ]
+            }
             return [
                 .command("Stash changes", isEnabled: canStash) { [weak self] in self?.stashChanges() },
                 .divider,
@@ -414,7 +466,8 @@ extension RepositoryModel {
             reviewBase: target.refIsBranch ? target.ref.flatMap(reviewBase(for:))?.title : nil,
             status: branch.status,
             remotes: remoteNames,
-            tagRemote: target.refIsTag ? branch.tagRemote : nil
+            tagRemote: target.refIsTag ? branch.tagRemote : nil,
+            isJJ: isJJWorkspace
         )
     }
 

@@ -57,6 +57,25 @@ public struct CommitRowContent: Hashable {
         /// The colors it takes from the remotes, which `colored(by:)` gives it
         /// as the row shows, since that's what knows the remotes' order.
         public var colors = Colors()
+        /// What jj says of the bookmark the badge stands for, when it's more
+        /// than where it points (decision 142).
+        public var jjBookmark: JJBookmarkMark?
+        /// Whether the badge is in a jj workspace, where its tooltip names a
+        /// remote's bookmark as `name@remote` and says bookmark for branch
+        /// (decision 143).
+        public var isJJ = false
+
+        /// A bookmark jj has in a state git's branches can't be in.
+        public enum JJBookmarkMark: Hashable {
+            /// Moved here and elsewhere at once, so it's on more than one
+            /// change, as `foo??` in `jj log`. The badge's title has the `??`,
+            /// and it's red.
+            case conflicted
+            /// A remote's copy of a bookmark deleted here, which jj deletes
+            /// on the remote at a push, as `foo (deleted)` in `jj bookmark
+            /// list`. Its name is struck through.
+            case deletedHere
+        }
 
         /// What a badge takes from the remotes (decision 134).
         public struct Colors: Hashable {
@@ -85,7 +104,9 @@ public struct CommitRowContent: Hashable {
             upstream: String? = nil,
             otherRemoteBranches: [String] = [],
             tracks: String? = nil,
-            tracked: Set<String> = []
+            tracked: Set<String> = [],
+            jjBookmark: JJBookmarkMark? = nil,
+            isJJ: Bool = false
         ) {
             self.title = title
             self.kind = kind
@@ -94,6 +115,8 @@ public struct CommitRowContent: Hashable {
             self.otherRemoteBranches = otherRemoteBranches
             self.tracks = tracks
             self.tracked = tracked
+            self.jjBookmark = jjBookmark
+            self.isJJ = isJJ
         }
 
         /// The same badge in the colors of its remotes, in the order they take
@@ -160,9 +183,11 @@ public struct CommitRowContent: Hashable {
         }
 
         /// Whether double-clicking the badge checks out its branch. There's
-        /// nothing to do for the current branch, and a tag isn't a branch.
+        /// nothing to do for the current branch, a tag isn't a branch, and a
+        /// conflicted bookmark is on more than one change.
         public var canCheckOut: Bool {
-            switch kind {
+            guard jjBookmark != .conflicted else { return false }
+            return switch kind {
             case .branch, .remoteBranch: true
             case .currentBranch, .detachedHead, .tag, .mark, .currentWorkspace, .workspace: false
             }
@@ -191,14 +216,26 @@ public struct CommitRowContent: Hashable {
         /// What the badge's tooltip says, and VoiceOver reads. A remote's
         /// branch says its whole name, which names its remote, since its badge
         /// shows that only as a color. A badge for more than one remote's
-        /// branch names each, the tracked ones first.
+        /// branch names each, the tracked ones first. A bookmark jj has in a
+        /// state of its own says so instead (decision 142).
         var spokenTitle: String {
+            switch jjBookmark {
+            case .conflicted:
+                return String(title.dropLast(2)) + ", conflicted: jj has it on more than one change"
+            case .deletedHere:
+                return Self.listed(cloudRefs.map(Ref.jjName)) + ", deleted here, so jj git push --deleted deletes it there"
+            case nil:
+                break
+            }
+            let isJJ = isJJ
+            let name = { (ref: String) in isJJ ? Ref.jjName(ref) : Ref.shortName(ref) }
             if kind == .remoteBranch, !cloudRefs.isEmpty {
                 let refs = cloudRefs
-                let tracked = refs.filter(self.tracked.contains).map(Ref.shortName)
-                let untracked = refs.filter { !self.tracked.contains($0) }.map(Ref.shortName)
+                let tracked = refs.filter(self.tracked.contains).map(name)
+                let untracked = refs.filter { !self.tracked.contains($0) }.map(name)
+                let here = isJJ ? (one: "a bookmark", many: "bookmarks") : (one: "a branch", many: "branches")
                 var parts: [String] = []
-                if !tracked.isEmpty { parts.append(Self.listed(tracked) + (tracked.count == 1 ? ", tracked by a branch here" : ", tracked by branches here")) }
+                if !tracked.isEmpty { parts.append(Self.listed(tracked) + (tracked.count == 1 ? ", tracked by \(here.one) here" : ", tracked by \(here.many) here")) }
                 if !untracked.isEmpty { parts.append(Self.listed(untracked) + ", not tracked here") }
                 return parts.joined(separator: ", and ")
             }
@@ -212,7 +249,7 @@ public struct CommitRowContent: Hashable {
             case .branch, .tag, .mark: break
             }
             if !cloudRefs.isEmpty {
-                parts.append("in sync with " + Self.listed(cloudRefs.map(Ref.shortName)))
+                parts.append("in sync with " + Self.listed(cloudRefs.map(name)))
             }
             return parts.joined(separator: ", ")
         }
@@ -257,10 +294,16 @@ public struct CommitRowContent: Hashable {
     /// something of the commit's elsewhere, such as a block of its lines in a
     /// blame, as pointing at a branch lights its tab (decision 119).
     public var isLit: Bool
-    /// Whether jj recorded the commit as a conflicted change, which a red cross
-    /// in place of its dot and the word Conflict after its subject say
-    /// (decision 141).
-    public var isConflicted: Bool
+    /// How the row shows that jj recorded the commit as a conflicted change,
+    /// or nil when it didn't (decisions 141 and 145).
+    public var conflict: ConflictMark?
+    /// The red line in the margin that joins the rows of a conflict stack, or
+    /// nil for a row outside one (decision 145).
+    public var stackLine: StackLine?
+    /// Whether the subject is Roga's words for a jj change with no
+    /// description, as `jj log` says (no description set), drawn in gray
+    /// since they aren't the change's own (decision 142).
+    public var isUndescribed: Bool
 
     public init(
         shortID: String,
@@ -277,7 +320,9 @@ public struct CommitRowContent: Hashable {
         isPreviewed: Bool = false,
         isFaded: Bool = false,
         isLit: Bool = false,
-        isConflicted: Bool = false
+        conflict: ConflictMark? = nil,
+        stackLine: StackLine? = nil,
+        isUndescribed: Bool = false
     ) {
         self.shortID = shortID
         self.shortIDStress = shortIDStress
@@ -293,8 +338,13 @@ public struct CommitRowContent: Hashable {
         self.isPreviewed = isPreviewed
         self.isFaded = isFaded
         self.isLit = isLit
-        self.isConflicted = isConflicted
+        self.conflict = conflict
+        self.stackLine = stackLine
+        self.isUndescribed = isUndescribed
     }
+
+    /// Whether jj recorded the commit as a conflicted change.
+    public var isConflicted: Bool { conflict != nil }
 
     /// Whether the worktree's `HEAD` is on this commit, which a ring around the
     /// dot and bold text show.
@@ -333,7 +383,12 @@ public struct CommitRowContent: Hashable {
     var spokenText: String {
         var parts: [String] = []
         if let subject { parts.append(subject) }
-        if isConflicted { parts.append("conflict") }
+        switch conflict {
+        case .conflicted: parts.append("conflict")
+        case .start: parts.append("conflict starts here")
+        case .carried(let from, _): parts.append("conflict from \(from)")
+        case nil: break
+        }
         parts += badges.map(\.spokenTitle)
         if let author { parts.append(author) }
         if let date { parts.append(date) }

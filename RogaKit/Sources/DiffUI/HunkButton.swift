@@ -2,7 +2,8 @@ import AppKit
 import ThemeUI
 
 /// A button that does something to a hunk: takes it out of the file, or stages or
-/// unstages it. The buttons show on the hunk's band while the pointer is anywhere in
+/// unstages it, or in a jj workspace, squashes it into the parent change or
+/// splits it into a change of its own (decision 142). The buttons show on the hunk's band while the pointer is anywhere in
 /// that hunk (decision 39), at the size of the small buttons elsewhere.
 ///
 /// It's only its words, with no border, and fills with gray while the pointer is on
@@ -11,13 +12,24 @@ import ThemeUI
 /// header doesn't show through it.
 final class HunkButton: NSButton {
     enum Command: String {
-        case discard, stage, unstage
+        case discard, stage, unstage, squash, split
 
         var title: String {
             switch self {
             case .discard: "Discard Hunk"
             case .stage: "Stage Hunk"
             case .unstage: "Unstage Hunk"
+            case .squash: "Squash Hunk"
+            case .split: "Split Hunk"
+            }
+        }
+
+        /// What its tooltip says, which for jj's says where the hunk goes.
+        var help: String {
+            switch self {
+            case .squash: "Move this hunk into the parent change"
+            case .split: "Move this hunk into a change of its own, before the rest"
+            case .discard, .stage, .unstage: title
             }
         }
     }
@@ -87,7 +99,7 @@ final class HunkButton: NSButton {
             .font: NSFont.systemFont(ofSize: 12),
             .foregroundColor: command == .discard ? Self.red : NSColor.labelColor,
         ])
-        toolTip = command.title
+        toolTip = command.help
         setAccessibilityLabel(command.title)
     }
 

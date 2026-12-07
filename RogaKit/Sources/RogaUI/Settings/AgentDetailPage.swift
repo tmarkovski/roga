@@ -34,7 +34,7 @@ struct AgentDetailPage: View {
                 programRow
             }
             SettingsLeadGroup {
-                SettingsRow(title: "Model", help: "Used whenever Roga runs \(kind.name). Also in the Generate popover.") {
+                SettingsRow(title: "Model", help: "Used for Generate, Resolve and Fix. Also in the Generate popover.") {
                     AgentModelControl(kind: kind)
                 }
             }
@@ -289,7 +289,7 @@ enum CustomAgentWords {
 
     static let commandHelp = "Reads the prompt from standard input and prints the response."
 
-    static let nameHelp = "Shown wherever Roga lists agents."
+    static let nameHelp = "Shown wherever agents are listed."
 
     static let addMessage = "A command that reads a prompt from standard input and prints a response, such as a local model. Custom agents don't show status in the sidebar."
 

@@ -15,6 +15,7 @@ public enum Icon: String, CaseIterable, Sendable {
     case arrowRight = "arrow-right"
     case arrowUpDown = "arrow-up-down"
     case arrowUpFromDot = "arrow-up-from-dot"
+    case atSign = "at-sign"
     case bookCopy = "book-copy"
     case bookmark = "bookmark"
     case bot = "bot"

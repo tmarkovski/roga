@@ -96,16 +96,19 @@ struct ChangesPanel: View {
                 note(message)
                     .textSelection(.enabled)
             case .loaded(let changes):
-                if changes.fileCount == 0 {
-                    note(isJJ ? "The working copy changes no files." : "There are no uncommitted changes.")
-                } else if isJJ {
-                    VStack(spacing: 0) {
-                        list(changes)
-                        Rectangle()
-                            .fill(Palette.separator)
-                            .frame(height: 1)
-                        NothingToStage(change: workingCopyChange)
+                if isJJ {
+                    // An empty change can still be described, and a stale
+                    // one updated, so the box stays (decision 142).
+                    BoxUnderLists {
+                        if changes.fileCount == 0 {
+                            note("The working copy changes no files.")
+                        } else {
+                            list(changes)
+                        }
+                        CommitBox(composer: composer) { isFocused = true }
                     }
+                } else if changes.fileCount == 0 {
+                    note("There are no uncommitted changes.")
                 } else {
                     BoxUnderLists {
                         list(changes)
@@ -191,7 +194,7 @@ struct ChangesPanel: View {
                 guard NSApp.currentEvent?.isRepeatedClick != true else { return }
                 selection.askToDiscardAll(in: group)
             },
-            rowAction: isJJ ? nil : FileRowAction(icon: group.stageIcon, title: group.stageTitle, perform: { file in
+            rowAction: isJJ ? jjRowAction(group) : FileRowAction(icon: group.stageIcon, title: group.stageTitle, perform: { file in
                 selection.toggle(file, in: group)
             }, discard: { file in
                 guard let way = group.discarding(file) else { return nil }
@@ -227,14 +230,48 @@ struct ChangesPanel: View {
             isFocused = true
             fileList.toggleFolder(path, in: group)
         }
-        .environment(\.fileMenu, { [fileMenu, isJJ] file in
+        .environment(\.fileMenu, { [fileMenu, isJJ, selection] file in
             let entries = fileMenu?(file) ?? []
-            guard !isJJ, SelectedChanges.canIgnore(file, in: group) else { return entries }
+            if isJJ { return entries + Self.jjEntries(file, in: group, selection: selection) }
+            guard SelectedChanges.canIgnore(file, in: group) else { return entries }
             return entries + [.divider, ignoreEntry(file.path, isFolder: file.path.hasSuffix("/"), in: group, shortcut: RefMenu.Shortcut("i", modifiers: [.option, .command]))]
         })
         .environment(\.folderMenu, group == .conflicted || isJJ ? nil : { path in
             [.header(RefMenu.Title(path)), ignoreEntry(path, isFolder: true, in: group)]
         })
+    }
+
+    /// A row's button in a jj workspace, which squashes the file into the
+    /// working copy's parent, as staging is the next step for a file in git,
+    /// and the red one before it, which discards it (decision 142). A
+    /// conflict waits for conflict stacks.
+    private func jjRowAction(_ group: WorktreeChanges.Group) -> FileRowAction? {
+        guard group != .conflicted else { return nil }
+        return FileRowAction(icon: .squash, title: "Squash into Parent", perform: { file in
+            selection.jjSquash(file, in: group)
+        }, discard: { file in
+            guard SelectedChanges.jjCanEdit(file, in: group) else { return nil }
+            return RowDiscard(icon: .discard, title: "Discard File") {
+                guard NSApp.currentEvent?.isRepeatedClick != true else { return }
+                selection.jjDiscard(file, in: group)
+            }
+        }, instead: { file in
+            SelectedChanges.jjCanEdit(file, in: group) ? nil : .nothing
+        })
+    }
+
+    /// What a row's menu offers in a jj workspace, each through jj
+    /// (decision 142).
+    private static func jjEntries(_ file: DiffFile, in group: WorktreeChanges.Group, selection: SelectedChanges) -> [RefMenu.Entry] {
+        guard SelectedChanges.jjCanEdit(file, in: group) else { return [] }
+        let canRun = selection.canRunJJEdit
+        return [
+            .divider,
+            .command("Squash into parent", isEnabled: canRun) { selection.jjSquash(file, in: group) },
+            .command("Split into its own change", isEnabled: canRun) { selection.jjSplit(file, in: group) },
+            .divider,
+            .command("Discard changes", isDestructive: true, isEnabled: canRun) { selection.jjDiscard(file, in: group) },
+        ]
     }
 
     /// What a row's menu offers for ignoring a file or a folder (decision 131).

@@ -129,9 +129,27 @@ final class CommitComposer {
     /// names. It's nil for a detached `HEAD`.
     @ObservationIgnored var currentBranch: () -> String? = { nil }
     /// Whether the worktree is a jj workspace, where a git commit would leave
-    /// the old working copy behind as a change with no description, so nothing
-    /// here commits (decision 141).
+    /// the old working copy behind as a change with no description, so Commit
+    /// runs `jj commit`, and the box writes the working copy's description
+    /// (decisions 141 and 142).
     @ObservationIgnored var isJJWorkspace = false
+    /// Runs Commit, Describe and New Change in a jj workspace.
+    @ObservationIgnored var jjEdits: JJEdits?
+    /// The working copy's description in a jj workspace, which the box shows
+    /// in gray while it's empty, and which Commit keeps then.
+    @ObservationIgnored var workingCopyDescription: () -> String = { "" }
+    /// Whether the jj workspace is stale, so that jj refuses to run until its
+    /// files are updated.
+    @ObservationIgnored var workspaceIsStale: () -> Bool = { false }
+    /// Whether the jj workspace's working copy changes any files, without
+    /// which Commit would only make an empty change.
+    @ObservationIgnored var workingCopyChangesFiles: () -> Bool = { true }
+    /// The fix being made for a conflict, while the jj workspace's working
+    /// copy is one, which the box gives way to, and what its buttons do
+    /// (decision 145).
+    @ObservationIgnored var jjFix: () -> JJFix? = { nil }
+    @ObservationIgnored var squashFix: () -> Void = {}
+    @ObservationIgnored var cancelResolving: () -> Void = {}
     /// Selects a commit that was just made, when nothing's left to commit.
     @ObservationIgnored var select: (ObjectID) -> Void = { _ in }
     /// Selects the row for uncommitted changes, as soon as it's there.
@@ -263,6 +281,8 @@ final class CommitComposer {
     /// to the current branch, which the branch row at the top of the window
     /// already names (decision 98).
     var chip: Chip? {
+        // A jj workspace is always on a change, which the branch row names.
+        if isJJWorkspace { return nil }
         if isAmending, let head = changes.loaded?.head { return Chip(kind: .amend, lead: "Amending", subject: String(head.hex.prefix(8))) }
         switch stoppedWork {
         case .merge:
@@ -288,16 +308,26 @@ final class CommitComposer {
         stoppedWork == nil
     }
 
+    /// What the box says while it's empty: the working copy's description in
+    /// a jj workspace, which Commit keeps, and otherwise what it's for.
+    var placeholder: String {
+        guard isJJWorkspace else { return "Message" }
+        let description = workingCopyDescription().trimmingCharacters(in: .whitespacesAndNewlines)
+        return description.isEmpty ? "Description" : description
+    }
+
     /// Whether the chevron can be opened, which it can while its menu has
     /// something to choose: Commit and Commit and Push while Commit can be
     /// pressed, and otherwise Amend. Before a repository's first commit, with
     /// nothing written, nothing in it can run.
     var canChooseMoreWaysToCommit: Bool {
-        hasMoreWaysToCommit && (action.isEnabled || canToggleAmend)
+        if isJJWorkspace { return canRunJJ }
+        return hasMoreWaysToCommit && (action.isEnabled || canToggleAmend)
     }
 
     /// A sentence about something worth knowing before committing.
     var note: String? {
+        if isJJWorkspace { return nil }
         if isAmending, let status = branch.status, let upstream = status.upstream, status.ahead == 0, let head = changes.loaded?.head {
             return "\(head.hex.prefix(8)) is on \(Ref.shortName(upstream)), so pushing this afterward will need a force push."
         }
@@ -310,7 +340,14 @@ final class CommitComposer {
     /// What the button says and whether it can be pressed.
     var action: Action {
         if phase == .committing { return Action(title: "Committing…", isEnabled: false) }
-        if isJJWorkspace { return Action(title: buttonTitle, isEnabled: false) }
+        if isJJWorkspace {
+            // jj refuses a change with no description when it's pushed, so
+            // Commit wants one, from the box or already on the change. An
+            // empty change has nothing to commit, as in git, and New Change
+            // starts another (decision 142).
+            let hasDescription = hasMessage || !workingCopyDescription().allSatisfy(\.isWhitespace)
+            return Action(title: "Commit", isEnabled: canRunJJ && !generator.isWriting && hasDescription && workingCopyChangesFiles())
+        }
         // Nothing commits while git is busy, while an agent is still writing
         // the message, or while Amend hasn't put the commit's message in the
         // box, which until then has the draft for a new commit.
@@ -430,6 +467,7 @@ final class CommitComposer {
     ///   only offered once one has failed.
     func commit(skippingHooks: Bool = false) {
         guard action.isEnabled else { return }
+        if isJJWorkspace { return commitThroughJJ() }
         if isRebasing {
             branch.run(.continuingRebase, failure: "Can't continue the rebase") { [session, worktree] in
                 try await session.continueRebase(in: worktree)
@@ -479,6 +517,69 @@ final class CommitComposer {
             }
             return nil
         }
+    }
+
+    // MARK: jj
+
+    /// Whether jj can run here now: nothing else is running, and the
+    /// workspace isn't stale.
+    private var canRunJJ: Bool {
+        isJJWorkspace && jjEdits?.canRun == true && !workspaceIsStale()
+    }
+
+    /// Whether another workspace rewrote what this jj workspace's working copy
+    /// is on top of, which the top of the box says, with Update beside it.
+    var isStale: Bool { isJJWorkspace && workspaceIsStale() }
+
+    /// Whether Update can run now.
+    var canUpdateStale: Bool { isStale && jjEdits?.canRun == true }
+
+    /// Brings a stale working copy's files up to date, leaving what's been
+    /// edited on top: `jj workspace update-stale`.
+    func updateStaleWorkingCopy() {
+        guard canUpdateStale else { return }
+        jjEdits?.run(.updateStale, .updateStale)
+    }
+
+    /// Whether Describe can run, which writes what's in the box as the working
+    /// copy's description.
+    var canDescribe: Bool {
+        canRunJJ && hasMessage && !generator.isWriting
+    }
+
+    /// Whether New Change can run, which leaves the working copy as it is and
+    /// starts an empty change on top of it.
+    var canStartChange: Bool { canRunJJ }
+
+    /// Describes the working copy with what's in the box, or with its own
+    /// description when the box is empty, and starts a new change on top of
+    /// it: `jj commit`.
+    private func commitThroughJJ() {
+        let text = hasMessage ? message : workingCopyDescription()
+        generator.forget()
+        jjEdits?.run(.commit(text), .commit) { [weak self] in self?.emptyBox(ifStill: text) }
+    }
+
+    /// Writes what's in the box as the working copy's description:
+    /// `jj describe`.
+    func describe() {
+        guard canDescribe else { return }
+        let text = message
+        generator.forget()
+        jjEdits?.run(.describe(text), .describe) { [weak self] in self?.emptyBox(ifStill: text) }
+    }
+
+    /// Starts an empty change on top of the working copy: `jj new`. What's in
+    /// the box stays there, for the new change.
+    func startChange() {
+        guard canStartChange else { return }
+        jjEdits?.run(.new, .new)
+    }
+
+    /// Empties the box once jj has what was in it, unless it's been changed
+    /// since, which would be the start of the next description.
+    func emptyBox(ifStill text: String) {
+        if message == text { message = "" }
     }
 
     /// Commits, then pushes the way `↑` does.

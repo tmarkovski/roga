@@ -173,6 +173,6 @@ struct SigningKeysTests {
         let git = Git(installation: try await TestGit.installation(), environment: TestGit.isolatedEnvironment.merging(["GIT_CONFIG_PARAMETERS": "'gpg.program'='/nonexistent/gpg'"]) { $1 })
         let listing = await SigningKeys.list(.openPGP, git: git, programs: programs(), in: home, home: home)
         #expect(listing.keys.isEmpty)
-        #expect(listing.emptyReason == "Roga can't find /nonexistent/gpg, so it can't list your keys. Type a key ID or fingerprint.")
+        #expect(listing.emptyReason == "Couldn't find /nonexistent/gpg to list your keys. Type a key ID or fingerprint.")
     }
 }

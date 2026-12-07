@@ -122,9 +122,10 @@ public struct Programs: Sendable {
     }
 
     /// The programs that the given git's commands share an environment and a
-    /// log with.
+    /// log with, including any variables git was given beyond Roga's own, as
+    /// the tests give theirs.
     public init(sharingWith git: Git) {
-        self.init(searchPath: git.installation.searchPath, log: git.log)
+        self.init(searchPath: git.installation.searchPath, log: git.log, inheritedEnvironment: git.environment)
     }
 
     /// Runs a program to the end and returns how it exited and what it printed.

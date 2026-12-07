@@ -181,6 +181,8 @@ struct DiffPanel: View {
                         discardHunk: changes?.hunkDiscard,
                         stageHunk: changes?.hunkStage,
                         unstageHunk: changes?.hunkUnstage,
+                        squashHunk: changes?.hunkSquash,
+                        splitHunk: changes?.hunkSplit,
                         resolveConflict: changes?.conflictResolve,
                         agentIsResolving: selection.file.flatMap { changes?.agentWork[$0.path]?.isWorking } == true
                     )
@@ -328,7 +330,13 @@ private struct FileTitle: View {
         if let group = source.group { details.append(isJJWorkspace ? group.jjTitle : group.title) }
         if file.isSubmodule { details.append("Submodule") }
         if let conflicts, conflicts.total > 0 {
-            details.append(conflicts.left == 0 ? "none left" : "\(conflicts.left) of \(conflicts.total) left")
+            if case .worktree = source {
+                details.append(conflicts.left == 0 ? "none left" : "\(conflicts.left) of \(conflicts.total) left")
+            } else {
+                // A recorded change's, which can't be resolved from here
+                // (decision 145).
+                details.append(conflicts.total == 1 ? "1 conflict" : "\(conflicts.total) conflicts")
+            }
         }
         if let oldPath = file.oldPath { details.append("from " + oldPath) }
         if file.oldMode != file.newMode, file.oldMode != 0, file.newMode != 0 {
@@ -432,6 +440,8 @@ private struct DiffText: NSViewRepresentable {
     let discardHunk: ((Int) -> Void)?
     let stageHunk: ((Int) -> Void)?
     let unstageHunk: ((Int) -> Void)?
+    let squashHunk: ((Int) -> Void)?
+    let splitHunk: ((Int) -> Void)?
     let resolveConflict: ((ConflictRequest) -> Void)?
     /// Whether an agent is working on the conflicts showing.
     let agentIsResolving: Bool
@@ -450,6 +460,8 @@ private struct DiffText: NSViewRepresentable {
         controller.discardHunk = discardHunk
         controller.stageHunk = stageHunk
         controller.unstageHunk = unstageHunk
+        controller.squashHunk = squashHunk
+        controller.splitHunk = splitHunk
         controller.resolveConflict = resolveConflict
         if (controller.makeConflictOutline != nil) != agentIsResolving {
             controller.makeConflictOutline = agentIsResolving ? { AgentOutlineView.aroundWork(cornerRadius: 6) } : nil

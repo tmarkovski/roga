@@ -1,6 +1,9 @@
+import AppKit
+import DiffUI
 import Foundation
 import GitCore
 import GitRunner
+import MenuUI
 import RepositoryEngine
 import TestSupport
 import Testing
@@ -60,14 +63,60 @@ struct JJWorkspaceTests {
         let all = rows.values.flatMap(\.badges)
         #expect(!all.contains { $0.kind == .detachedHead })
         #expect(all.filter { $0.kind == .currentWorkspace }.map(\.title) == ["default@"])
+        // The working copy always has a row in a jj workspace (decision 142),
+        // and the badge is on it.
+        #expect(model.showsWorkingTreeRow)
         let current = try #require(rows.first { $0.value.badges.contains { $0.kind == .currentWorkspace } })
-        if model.showsWorkingTreeRow {
-            #expect(current.key == nil)
-        } else {
-            // It folds into the working copy's parent, where git's HEAD is.
-            #expect(current.key == ObjectID(hex: repository.commits["above right"]!))
-        }
+        #expect(current.key == nil)
         #expect(current.value.isCurrent)
+    }
+
+    @Test func aChangeWithNoDescriptionSaysSo() async throws {
+        let repository = try await JJRepository.make()
+        try await repository.jj("new", "main", "--no-edit")
+        let undescribed = try await repository.log("description(exact:\"\") & main+", "commit_id")
+        let model = try await model(in: repository.main)
+        let rows = rows(model)
+
+        // In gray, where `jj log` says (no description set) (decision 142).
+        let row = try #require(rows[try #require(ObjectID(hex: undescribed))])
+        #expect(row.subject == "No description")
+        #expect(row.isUndescribed)
+        let described = try #require(rows[ObjectID(hex: repository.commits["side idea"]!)])
+        #expect(described.subject == "side idea")
+        #expect(!described.isUndescribed)
+        #expect(model.noMessage == "This change has no description.")
+    }
+
+    @Test func conflictedAndDeletedBookmarksAreMarked() async throws {
+        let repository = try await JJRepository.make()
+        // feature moves to two changes at once, as two agents might move it.
+        let before = try await repository.jj("op", "log", "--no-graph", "--limit=1", "--template=id")
+        try await repository.jj("bookmark", "set", "feature", "--allow-backwards", "--revision=" + repository.commits["left"]!)
+        try await repository.jj("--at-op=" + before, "bookmark", "set", "feature", "--allow-backwards", "--revision=" + repository.commits["side idea"]!)
+        // other is tracked, then deleted here while origin still has it.
+        try await repository.jj("bookmark", "track", "other", "--remote=origin")
+        try await repository.jj("bookmark", "delete", "other")
+        let model = try await model(in: repository.main)
+        let rows = rows(model)
+        let badges = { (description: String) in rows[ObjectID(hex: repository.commits[description]!)]?.badges ?? [] }
+
+        // On each change it's on, as feature?? in jj log, and gone from where
+        // it was.
+        for description in ["left", "side idea"] {
+            let feature = badges(description).filter { $0.title.hasPrefix("feature") }
+            #expect(feature.map(\.title) == ["feature??"], "\(description)")
+            #expect(feature.first?.jjBookmark == .conflicted)
+            #expect(feature.first?.canCheckOut == false)
+            #expect(feature.first?.spokenTitle == "feature, conflicted: jj has it on more than one change")
+        }
+        #expect(!badges("above right").contains { $0.title.hasPrefix("feature") })
+
+        // origin's other is struck through, and main isn't marked.
+        let other = try #require(badges("base").first { $0.cloudRefs.contains("refs/remotes/origin/other") })
+        #expect(other.jjBookmark == .deletedHere)
+        #expect(other.spokenTitle == "other@origin, deleted here, so jj git push --deleted deletes it there")
+        #expect(badges("base").filter { $0.jjBookmark != nil }.count == 1)
     }
 
     @Test func theBranchRowNamesTheChangeAndItsBookmark() async throws {
@@ -100,14 +149,22 @@ struct JJWorkspaceTests {
 
         #expect(!model.canStash)
         #expect(!model.canChangeHistory)
-        #expect(!model.composer.action.isEnabled)
+        // Commit runs `jj commit`, and this working copy is described already
+        // (decision 142).
+        #expect(model.composer.action == CommitComposer.Action(title: "Commit", isEnabled: true))
         #expect(!model.composer.canAmend)
         #expect(!model.composer.canUndoLastCommit)
-        #expect(!changes.canDiscardEverything())
+        // Discarding everything goes through jj too.
+        #expect(changes.canDiscardEverything())
         #expect(!changes.canIgnoreSelectedFile)
         #expect(changes.hunkStage == nil)
         #expect(changes.hunkDiscard == nil)
-        #expect(model.menuEntries(forRow: 0, badge: nil, showWorktree: { _, _ in }).isEmpty)
+        // The working copy's row has jj's own commands instead (decision 142).
+        let titles = model.menuEntries(forRow: 0, badge: nil, showWorktree: { _, _ in }).compactMap { entry -> String? in
+            guard case .command(let title, _, _, _, _) = entry else { return nil }
+            return title.plain
+        }
+        #expect(titles == ["Squash into parent", "New change", "Discard all changes…"])
 
         // Staging does nothing, so git's index is as jj left it.
         let index = try await TestGit.make().text(GitCommand("diff", "--cached", "--name-only", in: repository.main))
@@ -116,6 +173,76 @@ struct JJWorkspaceTests {
         await changes.applyingIndexChanges?.value
         #expect(try await TestGit.make().text(GitCommand("diff", "--cached", "--name-only", in: repository.main)) == index)
         #expect(try String(contentsOfFile: repository.main + "/g.txt", encoding: .utf8) == "changed\n")
+    }
+
+    /// What a menu says: each row's title, and a submenu's rows after its
+    /// own, indented.
+    func titles(_ entries: [RefMenu.Entry], indent: String = "") -> [String] {
+        entries.flatMap { entry -> [String] in
+            switch entry {
+            case .header(let title): ["# " + title.plain]
+            case .command(let title, _, _, _, _): [indent + title.plain]
+            case .submenu(let title, _, _, let rows): [indent + title.plain] + titles(rows, indent: indent + "  ")
+            case .divider: [indent + "—"]
+            case .option, .choice: []
+            }
+        }
+    }
+
+    @Test func blameNamesChangesAndTheWorkingCopy() throws {
+        let id = try #require(ObjectID(hex: String(repeating: "a", count: 40)))
+        let progress = BlameProgress(
+            ranges: [
+                BlameRange(commit: id, line: 1, count: 2, sourceLine: 1, path: "a.txt"),
+                BlameRange(commit: nil, line: 3, count: 1, sourceLine: 3, path: "a.txt"),
+            ],
+            commits: [id: BlameCommit(id: id, summary: "Add a"), nil: BlameCommit(id: nil)],
+            isComplete: true
+        )
+        let jj = FileBlame.blocks(from: progress, rows: 3, now: .now, shortID: { _ in "zpqtqpus" }, isJJ: true)
+        #expect(jj.map(\.shortID) == ["zpqtqpus", ""])
+        #expect(jj.last?.subject == "In the working copy")
+        let git = FileBlame.blocks(from: progress, rows: 3, now: .now)
+        #expect(git.map(\.shortID) == ["aaaaaaaa", ""])
+        #expect(git.last?.subject == "Not committed yet")
+    }
+
+    @Test func aChangesMenuIsInJJsWordsWithNoGitCommands() async throws {
+        let repository = try await JJRepository.make()
+        let model = try await model(in: repository.main)
+        let commit = try #require(ObjectID(hex: repository.commits["above right"]!))
+        let row = try #require((0..<model.rowCount).first { model.commit(atRow: $0) == commit })
+        let change = String(try await changeID("above right", in: repository).prefix(8))
+
+        // feature is on it, so the menu is about the bookmark, with nothing
+        // that checks out, merges, resets or deletes through git (decision 143).
+        #expect(titles(model.menuEntries(forRow: row, badge: nil, showWorktree: { _, _ in })) == [
+            "# feature",
+            "Copy",
+            "  Change ID",
+            "  Commit ID",
+            "  Subject",
+            "  Bookmark name",
+            "Review against main",
+            "—",
+            "Replay history",
+        ])
+        // Copying the change ID copies the letters the row shows.
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("roga.test.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let entries = model.menuEntries(forRow: row, badge: nil, pasteboard: pasteboard, showWorktree: { _, _ in })
+        guard case .submenu(_, _, _, let copy) = entries[1], case .command(_, _, _, _, let copyChange) = copy[0] else {
+            Issue.record("No Copy submenu")
+            return
+        }
+        copyChange()
+        #expect(pasteboard.string(forType: .string) == change)
+        // A remote's bookmark is named as jj names it, in menus and tooltips.
+        #expect(Ref.jjName("refs/remotes/origin/tm/fix") == "tm/fix@origin")
+        #expect(Ref.jjName("refs/heads/tm/fix") == "tm/fix")
+        let remoteCopy = "refs/remotes/origin/tm/fix"
+        let badge = CommitRowContent.Badge(title: "origin/tm/fix", kind: .remoteBranch, refName: remoteCopy, tracked: [remoteCopy], isJJ: true)
+        #expect(badge.spokenTitle == "tm/fix@origin, tracked by a bookmark here")
     }
 
     @Test func aWorktreeGitAloneMadeIsntAJJWorkspace() async throws {
@@ -129,6 +256,7 @@ struct JJWorkspaceTests {
         let base = try #require(rows(model)[ObjectID(hex: repository.commits["base"]!)])
         #expect(base.shortID == String(repository.commits["base"]!.prefix(8)))
         #expect(base.shortIDStress == 0)
+        #expect(model.noMessage == "This commit has no message.")
         // Git's writes stay on there.
         #expect(model.canChangeHistory)
     }

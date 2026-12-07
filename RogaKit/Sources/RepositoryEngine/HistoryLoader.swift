@@ -77,7 +77,7 @@ struct HistoryLoader: Sendable {
         async let turnedOff = CommitGraphUpdate.Reason.isTurnedOffInGit(git: git, in: directory)
         // History without jj's heads is still right about everything git
         // knows, so a jj that fails leaves them out rather than failing history.
-        async let jjState = Self.readJJ(jj, in: directory)
+        async let jjState = Self.readJJ(jj, repository: location.jjRepository, in: directory)
         // Map the commit-graph files while git lists the refs, so that reading
         // them from disk overlaps git's work. git ignores files it can't read,
         // and so does Roga. It then lists every commit, which is slower but
@@ -98,9 +98,14 @@ struct HistoryLoader: Sendable {
     }
 
     @concurrent
-    private static func readJJ(_ jj: JJAccess?, in directory: String) async -> JJState? {
+    private static func readJJ(_ jj: JJAccess?, repository: String?, in directory: String) async -> JJState? {
         guard let reader = await jj?.reader(in: directory) else { return nil }
-        return try? await reader.state()
+        // Before jj runs, so that an operation while it does shows as a
+        // change the next time they're compared.
+        let heads = repository.map { JJState.operationHeads(inRepository: $0) } ?? []
+        var state = try? await reader.state()
+        state?.operationHeads = heads
+        return state
     }
 
     private func load(

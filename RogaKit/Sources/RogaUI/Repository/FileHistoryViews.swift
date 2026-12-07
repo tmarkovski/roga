@@ -12,6 +12,7 @@ import SwiftUI
 struct FileScopeBar: View {
     let scope: FileScope
     let leave: () -> Void
+    @Environment(\.isJJWorkspace) private var isJJ
 
     var body: some View {
         HStack(spacing: 8) {
@@ -70,7 +71,7 @@ struct FileScopeBar: View {
         let folder = (scope.path as NSString).deletingLastPathComponent
         if !folder.isEmpty { parts.append("in \(folder)") }
         if let versions = scope.versions {
-            parts.append(versions.count == 1 ? "1 commit" : "\(versions.count.formatted()) commits")
+            parts.append(RepositoryWords(isJJ: isJJ).counted(versions.count))
             if let first = scope.firstPath { parts.append("first as \(first)") }
         } else {
             parts.append("reading its history…")
@@ -175,7 +176,9 @@ struct BlamePanel: View {
                         .textSelection(.enabled)
                 } else if blame.version == nil, !blame.isWaiting {
                     note(scope.versions?.isEmpty == true
-                        ? "No commit has changed this file yet, so it has no lines to blame."
+                        ? model.isJJWorkspace
+                            ? "No change has touched this file yet, so it has no lines to blame."
+                            : "No commit has changed this file yet, so it has no lines to blame."
                         : "Select one version of the file to see who last changed each line.")
                 }
                 if blame.isWaiting {
@@ -191,7 +194,9 @@ struct BlamePanel: View {
     private var tag: String? {
         let blame = scope.blame
         guard let version = blame.version else { return nil }
-        let which = version.commit.map { "at \($0.hex.prefix(8))" } ?? "with uncommitted changes"
+        // A jj workspace names the change, and its working copy (decision 143).
+        let which = version.commit.map { "at \(model.shortName(of: $0))" }
+            ?? (model.isJJWorkspace ? "in the working copy" : "with uncommitted changes")
         return blame.document != nil && !blame.isComplete && blame.problem == nil ? "\(which) · blaming…" : which
     }
 

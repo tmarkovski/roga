@@ -30,7 +30,7 @@ extension BranchModelTests {
         let start = try startRename(model)
         #expect(start == BranchModel.RenameStart(branch: "refs/heads/agent/fix", upstream: "refs/remotes/origin/agent/fix"))
         #expect(model.branch.renamePlace == nil)
-        #expect(model.branch.renameNote(for: start) == "This branch still tracks origin/agent/fix. Roga will push to that same remote branch.")
+        #expect(model.branch.renameNote(for: start) == "This branch still tracks origin/agent/fix. Pushes go to that same remote branch.")
     }
 
     @Test func aRenamedBranchPushesToItsUpstreamByName() async throws {

@@ -97,3 +97,23 @@ struct RepositoryListIdentityTests {
         #expect(listed.identity?.shownEmail == "sam@oss.example")
     }
 }
+
+/// A jj repository's row and title row say who jj makes changes as, since
+/// Roga changes a jj workspace through jj (decision 142).
+@Suite(.enabled(if: JJRepository.isAvailable), .timeLimit(.minutes(1)))
+struct JJRepositoryIdentityTests {
+    @Test func theListReadsJJsUser() async throws {
+        let repository = try await JJRepository.make()
+        let folder = try makeTemporaryFolder()
+        let list = RepositoryList(store: RepositoryStore(file: URL(filePath: folder + "/support/repositories.json")))
+        await list.connect(git: try await TestGit.make())
+        _ = try await list.add(folder: repository.main)
+        let listed = try #require(list.repositories.first)
+        #expect(await AgentTestSupport.eventually(within: .seconds(20)) { listed.identity != nil && list.defaultIdentity != nil })
+        #expect(listed.identity?.isJJ == true)
+        #expect(listed.identity?.shownEmail == "sam.lee@example.com")
+        // The tests keep git's global config out, so jj's user is someone
+        // else, and nothing's wrong.
+        #expect(list.identityExceptions.map(\.exception.problem) == [nil])
+    }
+}

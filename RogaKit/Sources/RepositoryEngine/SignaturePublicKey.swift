@@ -41,12 +41,12 @@ public enum SignaturePublicKey {
     ) async throws -> String {
         switch format {
         case .ssh:
-            guard let ssh = key.ssh else { throw NewSigningKey.Failure("Roga couldn't read the key from the signature.") }
+            guard let ssh = key.ssh else { throw NewSigningKey.Failure("Couldn't read the key from the signature.") }
             return ssh.line
         case .openPGP:
             return try await export(key.id, git: git, programs: programs, in: directory)
         case .x509:
-            throw NewSigningKey.Failure("Roga doesn't read X.509 certificates.")
+            throw NewSigningKey.Failure("X.509 certificates aren't supported.")
         }
     }
 
@@ -68,7 +68,7 @@ public enum SignaturePublicKey {
         let keys = await SigningKeys.list(format, git: git, programs: programs, in: directory, home: home).keys
         switch format {
         case .ssh:
-            guard let ssh = key.ssh else { throw NewSigningKey.Failure("Roga couldn't read the key from the signature.") }
+            guard let ssh = key.ssh else { throw NewSigningKey.Failure("Couldn't read the key from the signature.") }
             guard let local = keys.first(where: { $0.fingerprint == ssh.fingerprint }) else {
                 let listed = SigningKey(value: ssh.literal, title: "\(ssh.typeName) key", details: [ssh.typeName], fingerprint: ssh.fingerprint, emails: [])
                 return Found(key: NewSigningKey.Made(format: .ssh, key: listed, publicKey: publicKey), isThisMacs: false)
@@ -89,7 +89,7 @@ public enum SignaturePublicKey {
             let listed = local ?? SigningKey(value: key.id, title: key.id, details: [], fingerprint: key.id, emails: [])
             return Found(key: NewSigningKey.Made(format: .openPGP, key: listed, publicKey: publicKey), isThisMacs: local != nil)
         case .x509:
-            throw NewSigningKey.Failure("Roga doesn't read X.509 certificates.")
+            throw NewSigningKey.Failure("X.509 certificates aren't supported.")
         }
     }
 
@@ -99,7 +99,7 @@ public enum SignaturePublicKey {
     private static func export(_ id: String, git: Git, programs: Programs, in directory: String) async throws -> String {
         let found = await SigningPrograms.find(git: git, programs: programs, in: directory)
         guard let gpg = found.openPGP.path else {
-            throw NewSigningKey.Failure(found.openPGP.warning ?? "Roga can't find gpg, which has the key's public half.")
+            throw NewSigningKey.Failure(found.openPGP.warning ?? "Couldn't find gpg, which is needed to export the public key.")
         }
         var command = ProgramCommand(gpg, exportArguments(id))
         // The first run can wait while gpg starts its agent.
@@ -107,7 +107,7 @@ public enum SignaturePublicKey {
         let result = try await programs.run(command)
         let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard result.succeeded, !text.isEmpty else {
-            throw NewSigningKey.Failure("gpg doesn't have the key \(id), so Roga can't copy its public half.")
+            throw NewSigningKey.Failure("gpg doesn't have the key \(id), so its public key can't be copied.")
         }
         return text
     }

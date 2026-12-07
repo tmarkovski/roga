@@ -118,6 +118,11 @@
           "product-name": "AgentHooks",
           "build-phase": { "build-phase": "frameworks" },
         },
+        {
+          "package": "RogaKit",
+          "product-name": "Askpass",
+          "build-phase": { "build-phase": "frameworks" },
+        },
       ],
       "build-settings": {
         "CODE_SIGN_IDENTITY": "-",

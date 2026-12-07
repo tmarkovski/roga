@@ -29,10 +29,14 @@ public struct ConflictSides: Sendable, Hashable {
     public var ours: Side
     /// The side git calls theirs.
     public var theirs: Side
+    /// What to say about the common ancestor in place of the label after its
+    /// marker, such as jj's change and description, or nil to show the label.
+    public var base: String?
 
-    public init(ours: Side, theirs: Side) {
+    public init(ours: Side, theirs: Side, base: String? = nil) {
         self.ours = ours
         self.theirs = theirs
+        self.base = base
     }
 }
 
@@ -235,7 +239,7 @@ nonisolated extension DiffTextBuilder {
             // Each marker is a line of the file, which the numbers count.
             var number = addSide(.ours, sides.ours.name, sides.ours.detail, file.bytes[conflict.ours], from: number + 1, numbered: numbered)
             if let base = conflict.base {
-                number = addSide(.base, "Common ancestor", conflict.baseLabel ?? "", file.bytes[base], from: number + 1, numbered: numbered)
+                number = addSide(.base, "Common ancestor", sides.base ?? conflict.baseLabel ?? "", file.bytes[base], from: number + 1, numbered: numbered)
             }
             return addSide(.theirs, sides.theirs.name, sides.theirs.detail, file.bytes[conflict.theirs], from: number + 1, numbered: numbered) + 1
         }

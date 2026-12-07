@@ -1,3 +1,4 @@
+import Askpass
 import Foundation
 import GitCore
 import GitRunner
@@ -31,6 +32,17 @@ final class BranchModel {
         case cherryPicking
         /// Checking out the commit that's recorded for a submodule (decision 75).
         case updatingSubmodule
+        /// Changing a jj workspace through jj (decision 142).
+        case squashing
+        case splitting
+        case discarding
+        case describing
+        case startingChange
+        case updatingWorkspace
+        case revertingOperation
+        /// Going back from the fix for a jj conflict and abandoning it
+        /// (decision 145).
+        case cancellingResolve
 
         /// Whether this sends commits to a remote or brings them from one, as
         /// a push, a force push and deleting from a remote, which pushes too,
@@ -60,6 +72,14 @@ final class BranchModel {
             case .rebasing: "Rebasing…"
             case .cherryPicking: "Cherry-picking…"
             case .updatingSubmodule: "Updating…"
+            case .squashing: "Squashing…"
+            case .splitting: "Splitting…"
+            case .discarding: "Discarding…"
+            case .describing: "Describing…"
+            case .startingChange: "Starting a change…"
+            case .updatingWorkspace: "Updating…"
+            case .revertingOperation: "Reverting…"
+            case .cancellingResolve: "Going back…"
             }
         }
     }
@@ -397,6 +417,9 @@ final class BranchModel {
     /// What to tell the user about something that didn't work, until they've
     /// seen it.
     var failure: Failure?
+    /// A password, a token or a passphrase that git or ssh is asking for while
+    /// something runs, until someone answers or cancels (issue 187).
+    var credentialPrompt: CredentialPrompt?
     /// A pull or a revert that stopped on a conflict, until the user has said what
     /// to do.
     var conflict: Conflict?
@@ -512,6 +535,14 @@ final class BranchModel {
     /// under jj, so none of them start (decision 141). Fetching and pushing
     /// work as they do anywhere.
     @ObservationIgnored var isJJWorkspace = false
+    /// The pushes `↑` offers in a jj workspace, which go through jj, since
+    /// there's no branch checked out for git to push (decision 142).
+    @ObservationIgnored var jjPushes: () -> [JJPushChoice] = { [] }
+    /// The conflict a jj workspace's working copy is on, or the one it's
+    /// resolving, and what the branch row's buttons for it do (decision 145).
+    @ObservationIgnored var jjConflict: () -> JJConflictLine? = { nil }
+    @ObservationIgnored var resolveJJConflict: () -> Void = {}
+    @ObservationIgnored var cancelJJResolving: () -> Void = {}
     /// Asks the worktree's model to look at what a fetch or a pull may have moved.
     @ObservationIgnored var lookAgain: () -> Void = {}
     /// Asks the worktree's model to select the row for uncommitted changes and
@@ -536,6 +567,13 @@ final class BranchModel {
     /// they look.
     @ObservationIgnored var timeToShowFinished: (_ note: FinishedNote) -> Duration = { BranchModel.timeToShow($0) }
     @ObservationIgnored private(set) var running: Task<Void, Never>?
+    /// Where the answer to `credentialPrompt` goes.
+    @ObservationIgnored var credentialReply: CheckedContinuation<String?, Never>?
+    /// The password typed beside a username, for git's next question.
+    @ObservationIgnored var heldPassword: (host: String?, password: String)?
+    /// Whether someone cancelled a question while `running` ran, so its refusal
+    /// needn't show.
+    @ObservationIgnored var promptWasCancelled = false
     /// Finding out what deleting a branch would come to.
     @ObservationIgnored private(set) var preparingDeletion: Task<Void, Never>?
     /// Finding out what a merge or a rebase would come to.
@@ -1017,6 +1055,16 @@ final class BranchModel {
         }
     }
 
+    /// Pushes a bookmark through jj, moving it first if that's the choice.
+    /// Once it's moved, a refused push leaves it moved.
+    func push(_ push: JJPush) {
+        guard isJJWorkspace else { return }
+        run(.pushing, failure: "Can't push \(push.bookmark)", changesNothing: push.move == nil, fetchesAfterFailing: true) { [session, worktree] in
+            try await session.push(push, in: worktree)
+            return "Pushed \(push.bookmark)"
+        }
+    }
+
     /// Finds out what a force push would overwrite, and asks about that.
     func askToForcePush() {
         guard !isBusy, let status, let upstream = status.upstream else { return }
@@ -1453,7 +1501,7 @@ final class BranchModel {
         guard let upstream = start.upstream else { return nil }
         let name = Ref.shortName(upstream)
         if upstream == measuredDistance?.base { return "This branch still tracks \(name)." }
-        return "This branch still tracks \(name). Roga will push to that same remote branch."
+        return "This branch still tracks \(name). Pushes go to that same remote branch."
     }
 
     private func rename(_ rename: BranchRename) async -> String? {
@@ -1528,8 +1576,10 @@ final class BranchModel {
         playsHouse = animatesHouse()
         let started = ContinuousClock.now
         running = Task {
+            promptWasCancelled = false
             do {
-                if let message = try await work() {
+                let answering: AskpassListener.Answer = { [weak self] prompt in await self?.ask(prompt) }
+                if let message = try await CredentialPrompts.shared.answering(with: answering, work) {
                     // A quick git shouldn't change the words before the house
                     // has played once. Bad news doesn't wait for it, and
                     // nothing waits for a house that isn't there.
@@ -1537,11 +1587,15 @@ final class BranchModel {
                     show(finished: message, by: action)
                 }
             } catch {
-                failure = Failure(title: title, error: error, changedNothing: changesNothing)
+                // Someone who cancelled git's question knows why it stopped.
+                if !promptWasCancelled {
+                    failure = Failure(title: title, error: error, changedNothing: changesNothing)
+                }
                 if fetchesAfterFailing, fetchesByItself(), let remote = status?.remote {
                     fetchRecord = await session.fetchQuietly(from: remote, minimumInterval: .zero)
                 }
             }
+            heldPassword = nil
             fetchRecord = await session.lastFetch()
             self.action = nil
             running = nil

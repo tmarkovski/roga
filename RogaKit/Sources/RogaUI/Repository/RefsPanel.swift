@@ -207,8 +207,10 @@ struct RefsPanel: View {
     }
 
     /// The button on the Branches heading that deletes the merged branches no
-    /// worktree has, while there are any (decision 119).
+    /// worktree has, while there are any (decision 119). A jj workspace has
+    /// none, since it deletes through git (decision 142).
     private var deleteMergedCommand: SectionCommand? {
+        guard !model.isJJWorkspace else { return nil }
         let merged = refs.deletableMergedBranches
         guard !merged.isEmpty, let main = merged.first?.main?.other else { return nil }
         let words = merged.count == 1 ? "Delete 1 merged branch…" : "Delete \(merged.count.formatted()) merged branches…"
@@ -257,7 +259,8 @@ struct RefsPanel: View {
     /// the folder (decision 121). A folder of branches only on remotes has no
     /// menu.
     private func folderMenu(_ ref: String, in rows: BranchRows, current: String?) -> [RefMenu.Entry] {
-        guard ref.hasPrefix(Ref.branchPrefix) else { return [] }
+        // A jj workspace deletes nothing through git (decision 142).
+        guard ref.hasPrefix(Ref.branchPrefix), !model.isJJWorkspace else { return [] }
         let path = Ref.shortName(ref)
         let branches = rows.localLines.compactMap(\.local).filter { $0.name.hasPrefix(ref) }
         return [
@@ -268,6 +271,7 @@ struct RefsPanel: View {
 
     /// What right-clicking one of the picked branches offers (decision 121).
     private func pickedMenu(in details: RefDetails) -> [RefMenu.Entry] {
+        guard !model.isJJWorkspace else { return [] }
         let branches = details.branches.filter { refs.picked.contains($0.name) }
         return [
             .header(RefMenu.Title("\(branches.count.formatted()) branches")),
@@ -302,7 +306,7 @@ struct RefsPanel: View {
     private func branchRow(_ branch: BranchDetails, line: BranchLine, title: String, depth: Int, isCurrent: Bool, lists: RefDetails) -> some View {
         let otherWorktree = isCurrent ? nil : branch.worktree
         let isPicked = refs.picked.contains(branch.name)
-        let icon: Icon = if otherWorktree == nil { .branch } else if branch.isWorktreeLocked { .lock } else { .worktree }
+        let icon: Icon = if otherWorktree == nil { .branch(isJJ: model.isJJWorkspace) } else if branch.isWorktreeLocked { .lock } else { .worktree }
         let details = branch.details(isCurrent: isCurrent) + line.untrackedCopiesDetails
         let slot = refs.slot(of: branch)
         return RefRow(
@@ -430,7 +434,7 @@ struct RefsPanel: View {
         let details = line.detailsOnlyOnRemotes()
         let first = line.copies[0]
         return RefRow(
-            icon: .branch,
+            icon: .branch(isJJ: model.isJJWorkspace),
             isIconDashed: true,
             title: title,
             help: ([line.shortName] + details).joined(separator: "\n"),
@@ -1045,12 +1049,16 @@ private struct RefRow<Trailing: View, Commands: View>: View {
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var commands: Commands
     @State private var isHovering = false
+    @Environment(\.isJJWorkspace) private var isJJ
 
     var body: some View {
         let showsCommands = isHovering && hasCommands
         HStack(spacing: RefIcon.gap) {
             Group {
-                if isIconDashed {
+                if isIconDashed, isJJ {
+                    DashedBookmarkMark()
+                        .frame(width: RefIcon.dashedSize, height: RefIcon.dashedSize)
+                } else if isIconDashed {
                     DashedBranchMark()
                         .frame(width: RefIcon.dashedSize, height: RefIcon.dashedSize)
                 } else {
@@ -1263,6 +1271,7 @@ private struct RefFolderRow: View {
     var menu: [RefMenu.Entry] = []
     let toggle: () -> Void
     @State private var isHovering = false
+    @Environment(\.isJJWorkspace) private var isJJ
 
     var body: some View {
         HStack(spacing: RefIcon.gap) {
@@ -1297,14 +1306,15 @@ private struct RefFolderRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(path)
         .accessibilityValue("\(branches), \(isCollapsed ? "Collapsed" : "Expanded")")
-        .accessibilityHint("Shows or hides its branches")
+        .accessibilityHint("Shows or hides its \(RepositoryWords(isJJ: isJJ).branches)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, toggle)
         .accessibilityActions { refMenuActions(menu) }
     }
 
     private var branches: String {
-        "\(count.formatted()) \(count == 1 ? "branch" : "branches")"
+        let words = RepositoryWords(isJJ: isJJ)
+        return "\(count.formatted()) \(count == 1 ? words.branch : words.branches)"
     }
 }
 

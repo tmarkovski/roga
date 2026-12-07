@@ -29,6 +29,7 @@ extension BranchModel.Action {
         case .pulling: .heave
         case .undoing, .aborting, .continuingRebase: .waddle
         case .fetching, .committing, .reverting, .merging, .fastForwarding, .rebasing, .cherryPicking, .updatingSubmodule: nil
+        case .squashing, .splitting, .discarding, .describing, .startingChange, .updatingWorkspace, .revertingOperation, .cancellingResolve: nil
         }
     }
 

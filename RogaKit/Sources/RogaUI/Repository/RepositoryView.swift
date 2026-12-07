@@ -92,6 +92,7 @@ struct RepositoryView: View {
                 }
             }
             .environment(\.fileMenu, { [weak model] file in model?.fileMenu(for: file) ?? [] })
+            .environment(\.isJJWorkspace, model.isJJWorkspace)
         }
     }
 }

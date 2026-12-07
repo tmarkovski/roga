@@ -2,7 +2,8 @@ import Foundation
 
 /// Who a repository's commits go out as, and whether they're signed, as git's
 /// config says for it (decision 103). Roga reads it with one `git config` and
-/// changes it with `git config`, so it keeps no profiles of its own.
+/// changes it with `git config`, so it keeps no profiles of its own. In a jj
+/// repository it's jj's user, which jj's config says (decision 142).
 public struct CommitIdentity: Sendable, Hashable {
     /// A setting's value, and where git found it.
     public struct Setting: Sendable, Hashable {
@@ -48,6 +49,9 @@ public struct CommitIdentity: Sendable, Hashable {
         /// commit would stop at signing. OpenPGP and X.509 pick a key from
         /// the committer's email, so they don't need one.
         case noSigningKey
+        /// jj has no `user.name` or no `user.email`, so the changes it makes
+        /// have none, and it won't push them.
+        case noJJUser
     }
 
     /// `user.name`
@@ -62,6 +66,17 @@ public struct CommitIdentity: Sendable, Hashable {
     public var signingFormat: Setting?
     /// `gpg.ssh.defaultKeyCommand`, which picks an SSH key when no key is set.
     public var defaultKeyCommand: Setting?
+    /// What makes the commits: git, or jj in a jj repository.
+    public var maker: Maker
+
+    /// What makes a repository's commits.
+    public enum Maker: Sendable, Hashable {
+        case git
+        /// jj, which reads its own `user.name` and `user.email` rather than
+        /// git's, and signs as its own config says (decision 142). It's the
+        /// file `jj config set --user` writes to, when jj says.
+        case jj(userConfig: String?)
+    }
 
     public init(
         name: Setting? = nil,
@@ -69,7 +84,8 @@ public struct CommitIdentity: Sendable, Hashable {
         signingKey: Setting? = nil,
         signsCommits: Setting? = nil,
         signingFormat: Setting? = nil,
-        defaultKeyCommand: Setting? = nil
+        defaultKeyCommand: Setting? = nil,
+        maker: Maker = .git
     ) {
         self.name = name
         self.email = email
@@ -77,6 +93,12 @@ public struct CommitIdentity: Sendable, Hashable {
         self.signsCommits = signsCommits
         self.signingFormat = signingFormat
         self.defaultKeyCommand = defaultKeyCommand
+        self.maker = maker
+    }
+
+    /// Whether jj makes the commits, so the settings are jj's.
+    public var isJJ: Bool {
+        if case .jj = maker { true } else { false }
     }
 
     /// The name commits carry, when one is set.
@@ -102,6 +124,8 @@ public struct CommitIdentity: Sendable, Hashable {
 
     /// What would go wrong with a commit made now, or nil when nothing would.
     public var problem: Problem? {
+        // jj needs both, and Roga doesn't read how jj signs.
+        if isJJ { return shownName == nil || shownEmail == nil ? .noJJUser : nil }
         if shownEmail == nil { return .noEmail }
         if signs, format == .ssh, key == nil, !hasDefaultKeyCommand { return .noSigningKey }
         return nil

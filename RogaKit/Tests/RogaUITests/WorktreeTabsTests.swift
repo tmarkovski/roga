@@ -1,5 +1,7 @@
 import Foundation
 import GitCore
+import IconUI
+import MenuUI
 import Testing
 @testable import AgentHooks
 @testable import RogaUI
@@ -56,6 +58,37 @@ struct WorktreeTabsTests {
         #expect(WorktreeTabs.mark(for: stopped) == .conflicts)
         #expect(WorktreeTabs.mark(for: WorktreeFacts(worktree: fixLogin, agent: agent(.working))) == .agent(.working))
         #expect(WorktreeTabs.mark(for: WorktreeFacts(worktree: fixLogin, agent: agent(.finished))) == .agent(.finished))
+    }
+
+    @Test func aStaleJJWorkspaceComesAfterConflictsAndBeforeAnAgentAtWork() {
+        var stale = WorktreeFacts(worktree: fixLogin, agent: agent(.working))
+        stale.isStale = true
+        #expect(WorktreeTabs.mark(for: stale) == .stale)
+        // Its tooltip and menu row say so, in the amber of a waiting agent.
+        let detail = WorktreeMenu.details(for: stale).first { $0.text == "Working copy stale" }
+        #expect(detail?.color == WorktreeMenu.agentWaitingColor)
+        stale.hasConflicts = true
+        #expect(WorktreeTabs.mark(for: stale) == .conflicts)
+        stale.hasConflicts = false
+        stale.agent = agent(.waiting(.permission))
+        #expect(WorktreeTabs.mark(for: stale) == .agent(.waiting(.permission)))
+    }
+
+    @Test func eachJJWorkspaceHasJJsWorkspaceMarkTheRepositorysFolderIncluded() {
+        var own = main
+        own.jjWorkspace = "default"
+        var agent = fixLogin
+        agent.jjWorkspace = "agent"
+        #expect(WorktreeTabs.mark(for: WorktreeFacts(worktree: own)) == .workspace)
+        #expect(WorktreeTabs.mark(for: WorktreeFacts(worktree: agent)) == .workspace)
+        // The sidebar's menus draw the same icon.
+        #expect(Icon.worktree(isJJ: true, isMain: true) == .workspace)
+        #expect(Icon.worktree(isJJ: false, isMain: true) == .repository)
+        // The repository's own tab names its workspace, since it's on no branch.
+        #expect(WorktreeTabs.help(for: WorktreeFacts(worktree: own), repositoryName: "agents-demo", index: 0) == "agents-demo, in workspace default  ⌘1\n~/code/agents-demo")
+        // A lock still says so first.
+        agent.isLocked = true
+        #expect(WorktreeTabs.mark(for: WorktreeFacts(worktree: agent)) == .locked)
     }
 
     @Test func withNothingToSayItsTheRepositoryOnItsOwnTabAndTheWorktreeOnTheOthers() {

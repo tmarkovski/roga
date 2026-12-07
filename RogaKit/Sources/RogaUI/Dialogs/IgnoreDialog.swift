@@ -150,7 +150,7 @@ extension SelectedChanges {
 
         var note: DialogText?
         if ignoring.existingRule == nil, ignoring.committedCount > 0, !ignoring.canStageGitignore {
-            note = "\(code: ".gitignore") has changes of its own, so Roga leaves it unstaged."
+            note = "\(code: ".gitignore") has changes of its own, so it's left unstaged."
         }
 
         return DialogContent(

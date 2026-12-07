@@ -184,12 +184,18 @@ enum WorktreeTabs {
         case agent(AgentSummary.State)
         /// Files with conflicts, or a merge, rebase or revert that stopped on them.
         case conflicts
+        /// A jj workspace another workspace left stale, where jj won't run,
+        /// so an agent there would stop (decision 142).
+        case stale
         case folderMissing
         case locked
         /// The repository's own folder, with nothing else to say.
         case repository
         /// A linked worktree, with nothing else to say.
         case worktree
+        /// A jj workspace, the repository's own folder included, since jj has
+        /// no main workspace (decision 143).
+        case workspace
     }
 
     /// The one number after a tab's name.
@@ -226,16 +232,20 @@ enum WorktreeTabs {
     }
 
     /// An agent waiting for you comes first, as on a sidebar row's second line,
-    /// then conflicts, then an agent at work or one that finished, then what
-    /// stops the worktree being used. Otherwise it's the repository's icon on
-    /// its own tab and the worktree icon on the others, as in the sidebar's
-    /// menus.
+    /// then conflicts, then a stale jj workspace, since an agent at work there
+    /// would stop at its next jj command, then an agent at work or one that
+    /// finished, then what stops the worktree being used. Otherwise it's the
+    /// repository's icon on its own tab and the worktree icon on the others,
+    /// as in the sidebar's menus, or jj's workspace icon on each of its
+    /// workspaces.
     static func mark(for facts: WorktreeFacts) -> Mark {
         if let agent = facts.agent, case .waiting = agent.state { return .agent(agent.state) }
         if facts.hasConflicts || facts.unfinished?.hasConflicts == true { return .conflicts }
+        if facts.isStale { return .stale }
         if let agent = facts.agent { return .agent(agent.state) }
         if facts.worktree.isPrunable { return .folderMissing }
         if facts.worktree.isLocked { return .locked }
+        if facts.worktree.jjWorkspace != nil { return .workspace }
         return facts.worktree.isMain ? .repository : .worktree
     }
 
@@ -269,7 +279,10 @@ enum WorktreeTabs {
     ///   - index: Where the tab is among the tabs, for its shortcut.
     ///   - now: The time to say how long agents have been at it from.
     static func help(for facts: WorktreeFacts, repositoryName: String?, index: Int, now: Date = .now) -> String {
-        var title = repositoryName.map { "\($0), on \(facts.worktree.title)" } ?? facts.worktree.title
+        // A jj workspace is never on a branch, so it's named as the
+        // workspace it is (decision 143).
+        let place = facts.worktree.jjWorkspace.map { "in workspace \($0)" } ?? "on \(facts.worktree.title)"
+        var title = repositoryName.map { "\($0), \(place)" } ?? facts.worktree.title
         if index < 9 { title += "  ⌘\(index + 1)" }
         let details = WorktreeMenu.details(for: facts, now: now).map(\.text).joined(separator: " · ")
         return [title, details, facts.worktree.lockReasonLine, StatusFailureNote.worktree(facts.statusFailure)?.help]
@@ -511,6 +524,9 @@ private struct TabMark: View {
             case .conflicts:
                 Icon.warning.image
                     .foregroundStyle(Palette.red)
+            case .stale:
+                Icon.refreshCw.image
+                    .foregroundStyle(AgentColors.warn)
             case .folderMissing:
                 Icon.folderX.image
                     .foregroundStyle(.secondary)
@@ -522,6 +538,9 @@ private struct TabMark: View {
                     .foregroundStyle(.secondary)
             case .worktree:
                 Icon.worktree.image
+                    .foregroundStyle(.secondary)
+            case .workspace:
+                Icon.workspace.image
                     .foregroundStyle(.secondary)
             }
         }
