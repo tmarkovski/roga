@@ -32,6 +32,17 @@ final class BranchModel {
         case cherryPicking
         /// Checking out the commit that's recorded for a submodule (decision 75).
         case updatingSubmodule
+        /// Changing a jj workspace through jj (decision 142).
+        case squashing
+        case splitting
+        case discarding
+        case describing
+        case startingChange
+        case updatingWorkspace
+        case revertingOperation
+        /// Going back from the fix for a jj conflict and abandoning it
+        /// (decision 145).
+        case cancellingResolve
 
         /// Whether this sends commits to a remote or brings them from one, as
         /// a push, a force push and deleting from a remote, which pushes too,
@@ -61,6 +72,14 @@ final class BranchModel {
             case .rebasing: "Rebasing…"
             case .cherryPicking: "Cherry-picking…"
             case .updatingSubmodule: "Updating…"
+            case .squashing: "Squashing…"
+            case .splitting: "Splitting…"
+            case .discarding: "Discarding…"
+            case .describing: "Describing…"
+            case .startingChange: "Starting a change…"
+            case .updatingWorkspace: "Updating…"
+            case .revertingOperation: "Reverting…"
+            case .cancellingResolve: "Going back…"
             }
         }
     }
@@ -511,6 +530,19 @@ final class BranchModel {
     @ObservationIgnored private let reportBranchChange: () async -> Void
     /// Whether a checkout is running, which nothing here may run alongside.
     @ObservationIgnored var isCheckingOut: () -> Bool = { false }
+    /// Whether the worktree is a jj workspace, where pulling, merging,
+    /// rebasing and switching to a new branch would each move git's `HEAD`
+    /// under jj, so none of them start (decision 141). Fetching and pushing
+    /// work as they do anywhere.
+    @ObservationIgnored var isJJWorkspace = false
+    /// The pushes `↑` offers in a jj workspace, which go through jj, since
+    /// there's no branch checked out for git to push (decision 142).
+    @ObservationIgnored var jjPushes: () -> [JJPushChoice] = { [] }
+    /// The conflict a jj workspace's working copy is on, or the one it's
+    /// resolving, and what the branch row's buttons for it do (decision 145).
+    @ObservationIgnored var jjConflict: () -> JJConflictLine? = { nil }
+    @ObservationIgnored var resolveJJConflict: () -> Void = {}
+    @ObservationIgnored var cancelJJResolving: () -> Void = {}
     /// Asks the worktree's model to look at what a fetch or a pull may have moved.
     @ObservationIgnored var lookAgain: () -> Void = {}
     /// Asks the worktree's model to select the row for uncommitted changes and
@@ -677,7 +709,7 @@ final class BranchModel {
     /// Pulls the way clicking `↓` does. When the branch has diverged and the user's
     /// configuration doesn't say how, it asks.
     func pull() {
-        guard let status else { return }
+        guard !isJJWorkspace, let status else { return }
         if let pull = status.pull {
             self.pull(pull)
         } else if status.hasDiverged {
@@ -702,6 +734,7 @@ final class BranchModel {
     }
 
     func pull(_ pull: Pull, remembering: Bool = false) {
+        guard !isJJWorkspace else { return }
         let move = status?.upstream.map { ChangesAside.Move.pull(upstream: $0, rebases: rebases(pull)) }
         let message = "Roga: before pulling \(branchName)"
         runMove(
@@ -770,7 +803,7 @@ final class BranchModel {
     ///
     /// - Parameter ref: The other branch's full name.
     func askToIntegrate(_ way: BranchIntegration.Way, ref: String) {
-        guard !isBusy, preparingIntegration == nil else { return }
+        guard !isJJWorkspace, !isBusy, preparingIntegration == nil else { return }
         let name = Self.shortened(Ref.shortName(ref))
         preparingIntegration = Task {
             do {
@@ -1019,6 +1052,16 @@ final class BranchModel {
         run(.pushing, failure: "Can't push \(branchName)", changesNothing: true, fetchesAfterFailing: true) { [session, worktree] in
             try await session.push(push, in: worktree)
             return "Pushed"
+        }
+    }
+
+    /// Pushes a bookmark through jj, moving it first if that's the choice.
+    /// Once it's moved, a refused push leaves it moved.
+    func push(_ push: JJPush) {
+        guard isJJWorkspace else { return }
+        run(.pushing, failure: "Can't push \(push.bookmark)", changesNothing: push.move == nil, fetchesAfterFailing: true) { [session, worktree] in
+            try await session.push(push, in: worktree)
+            return "Pushed \(push.bookmark)"
         }
     }
 
@@ -1360,6 +1403,9 @@ final class BranchModel {
     /// - Returns: What git said if it refused, which the popover shows.
     func create(_ branch: NewBranch, showWorktree: @escaping (String, ObjectID?) -> Void) async -> String? {
         guard !isBusy else { return nil }
+        if isJJWorkspace, !branch.inNewWorktree {
+            return "A jj workspace isn't on a branch, so Roga can't switch it to one. Start the branch in a new worktree, or set a bookmark with jj bookmark set."
+        }
         do {
             try await session.create(branch, in: worktree)
         } catch {

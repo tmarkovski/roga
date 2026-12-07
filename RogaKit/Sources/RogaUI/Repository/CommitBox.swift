@@ -54,7 +54,9 @@ struct CommitBox: View {
     private var generator: MessageGenerator { composer.generator }
 
     private var generateButton: GenerateButtonState {
-        GenerateButtonState(
+        // An agent writes from what's staged, and jj has no staging area.
+        if composer.isJJWorkspace { return .hidden }
+        return GenerateButtonState(
             agent: agents?.defaultAgent.flatMap { agents?.named($0) },
             // What the box shows, which during a rebase is the message of the
             // commit it stopped on rather than the draft underneath.
@@ -66,9 +68,15 @@ struct CommitBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            top
-            editor
-            row
+            // A fix for a conflict isn't described: it goes into the change
+            // where the conflict starts (decision 145).
+            if composer.isJJWorkspace, let fix = composer.jjFix() {
+                JJFixBox(fix: fix, canRun: composer.jjEdits?.canRun == true, squash: composer.squashFix, cancel: composer.cancelResolving)
+            } else {
+                top
+                editor
+                row
+            }
         }
         .background(Palette.surface)
         .overlay(alignment: .top) {
@@ -95,13 +103,14 @@ struct CommitBox: View {
     /// What the top of the box says about who the commit goes out as, which
     /// is always something in a repository (decision 105).
     private var identity: CommitBoxIdentity? {
-        guard let repository, let list else { return nil }
+        // jj writes changes as its own user, which git's settings don't say.
+        guard !composer.isJJWorkspace, let repository, let list else { return nil }
         return CommitBoxIdentity(repository.identity, defaultIdentity: list.defaultIdentity)
     }
 
     /// Whether anything shows above the text.
     private var hasTop: Bool {
-        if composer.chip != nil || composer.note != nil || identity != nil { return true }
+        if composer.chip != nil || composer.note != nil || identity != nil || composer.isStale { return true }
         if case .failed = composer.phase { return true }
         switch generator.phase {
         case .failed: return true
@@ -120,6 +129,9 @@ struct CommitBox: View {
                     CommitBoxChip(chip: chip, isEnabled: composer.phase != .committing && !generator.isWriting) {
                         composer.setAmending(false)
                     }
+                }
+                if composer.isStale {
+                    StaleWorkingCopy(canUpdate: composer.canUpdateStale, update: composer.updateStaleWorkingCopy)
                 }
                 if let note = composer.note {
                     Text(note)
@@ -187,6 +199,7 @@ struct CommitBox: View {
                 textHeight: $textHeight,
                 leave: leave,
                 isCovered: isWriting,
+                label: RepositoryWords(isJJ: composer.isJJWorkspace).messageTitle,
                 replacedTextMotion: reducesMotion ? nil : ChangesSplit.motion
             )
             .opacity(isWriting ? 0 : 1)
@@ -195,7 +208,7 @@ struct CommitBox: View {
                 CommitBoxBars()
             } else {
                 if composer.shownMessage.isEmpty {
-                    Text("Message")
+                    Text(composer.placeholder)
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .allowsHitTesting(false)
@@ -423,7 +436,7 @@ private struct CommitButton: View {
                 .menuIndicator(.hidden)
                 .disabled(!canChoose)
                 .onHover { isHoveringMenu = $0 }
-                .help("Commit and Push, or Amend")
+                .help(composer.isJJWorkspace ? "Describe, or New Change" : "Commit and Push, or Amend")
                 .accessibilityLabel("More Ways to Commit")
             }
         }
@@ -437,6 +450,64 @@ private struct CommitButton: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
         .fixedSize()
+    }
+}
+
+/// What the Working Copy panel has in the message box's place while a jj
+/// workspace's working copy is a fix for a conflict: what to do, then Cancel
+/// at the left of the row and Squash into the change at the right, in the
+/// orange Commit has, since that's how the fix gets in (decision 145).
+private struct JJFixBox: View {
+    let fix: JJFix
+    let canRun: Bool
+    let squash: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Resolving \(fix.start.letters)")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(fix.text)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // Lined up with the message's text, and the row with its buttons.
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            HStack(spacing: 6) {
+                Button("Cancel", action: cancel)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(canRun ? Color.primary : Color.secondary)
+                    .disabled(!canRun)
+                    .help("Go back to where the working copy was and abandon the fix")
+                Spacer(minLength: 12)
+                Button(action: squash) {
+                    Text("Squash into \(fix.start.letters)")
+                        .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .frame(height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(CommitButtonPartStyle())
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(canRun ? Color.white : Color.secondary)
+                .background {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(canRun ? Palette.actionFill : Palette.selection)
+                }
+                .fixedSize()
+                .disabled(!canRun)
+                .help("jj squash, then back to where the working copy was")
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .frame(height: 38)
+            .padding(.bottom, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -460,6 +531,22 @@ struct CommitMenuItems: View {
         Button(action.menuTitle) { composer.commit() }
             .keyboardShortcut(RepositoryCommands.commitShortcut)
             .disabled(!action.isEnabled)
+        if composer.isJJWorkspace {
+            // Describe is to a change what Amend is to a commit, so it has
+            // Amend's keys.
+            Button("Describe") { composer.describe() }
+                .keyboardShortcut(RepositoryCommands.amendShortcut)
+                .disabled(!composer.canDescribe)
+            Divider()
+            Button("New change") { composer.startChange() }
+                .disabled(!composer.canStartChange)
+        } else {
+            gitItems
+        }
+    }
+
+    @ViewBuilder private var gitItems: some View {
+        let action = composer.action
         Button("Commit and push") { composer.commitAndPush() }
             .keyboardShortcut(RepositoryCommands.commitAndPushShortcut)
             .disabled(!action.isEnabled || composer.stoppedWork != nil)
@@ -805,6 +892,8 @@ struct MessageEditor: NSViewRepresentable {
     /// has the text from before, since AppKit doesn't skip a view for being
     /// see-through.
     var isCovered = false
+    /// What VoiceOver calls it: Commit Message, or Description in a jj workspace.
+    var label = "Commit Message"
     /// How the height changes for text that comes from elsewhere, such as the
     /// message Amend brings in. Typing changes it at once, to keep up with the text.
     var replacedTextMotion: Animation?
@@ -852,7 +941,7 @@ struct MessageEditor: NSViewRepresentable {
         // No Writing Tools, whose Write with Siri bubble macOS 27 puts at the
         // cursor in an empty text view. The Generate button writes messages.
         textView.writingToolsBehavior = .none
-        textView.setAccessibilityLabel("Commit Message")
+        textView.setAccessibilityLabel(label)
 
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false

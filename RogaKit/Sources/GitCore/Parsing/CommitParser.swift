@@ -17,6 +17,8 @@ public enum CommitParser {
         var committer: ArraySlice<UInt8> = []
         var encoding: String.Encoding?
         var signatureFormat: CommitIdentity.SigningFormat?
+        var changeID: ChangeID?
+        var isConflictedChange = false
 
         // Headers end at the first empty line. A line that starts with a
         // space continues the header before it, as in a signature, and those
@@ -46,6 +48,11 @@ public enum CommitParser {
                 encoding = Self.encoding(named: String(decoding: value, as: UTF8.self))
             case "gpgsig", "gpgsig-sha256":
                 signatureFormat = Self.signatureFormat(value)
+            case "change-id":
+                // jj's (decision 141).
+                changeID = ChangeID(String(decoding: value, as: UTF8.self))
+            case "jj:trees":
+                isConflictedChange = true
             default:
                 break
             }
@@ -60,7 +67,9 @@ public enum CommitParser {
             author: signature(author, encoding: encoding),
             committer: signature(committer, encoding: encoding),
             message: decode(message, encoding: encoding),
-            signatureFormat: signatureFormat
+            signatureFormat: signatureFormat,
+            recordedChangeID: changeID,
+            isConflictedChange: isConflictedChange
         )
     }
 

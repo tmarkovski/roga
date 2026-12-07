@@ -338,9 +338,10 @@ struct IdentityExceptionRow: Identifiable, Equatable {
     }
 
     /// Whether Use Global can remove what makes it someone else: only a
-    /// repository's own value, which is in its own config.
+    /// repository's own value, which is in its own config. jj's are changed
+    /// in jj's config, which its Set… shows how to do.
     var canUseGlobal: Bool {
-        guard case .someoneElse(let identity) = exception else { return false }
+        guard case .someoneElse(let identity) = exception, !identity.isJJ else { return false }
         return identity.email?.origin.scope == .local || identity.name?.origin.scope == .local
     }
 
@@ -419,7 +420,7 @@ private struct IdentityExceptionRowView: View {
         case .someoneElse(let identity):
             let email = identity.shownEmail ?? "No email"
             guard let origin = (identity.email ?? identity.name)?.origin else { return email }
-            return "\(email) · \(IdentityWords.origin(origin, globalFiles: GlobalConfigFiles()))"
+            return "\(email) · \(IdentityWords.origin(origin, globalFiles: GlobalConfigFiles(), isJJ: identity.isJJ))"
         }
     }
 

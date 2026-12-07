@@ -445,13 +445,15 @@ public struct WorkspaceView: View {
 
     private func model(for selected: WorktreeSelection, session: RepositorySession) -> RepositoryModel {
         let isBare = list.repository(at: selected.repository)?.worktrees.first { $0.path == selected.worktree }?.isBare ?? false
-        return recent.model(for: selected, session: session, isBare: isBare) { [list] count, failure in
+        let model = recent.model(for: selected, session: session, isBare: isBare) { [list] count, failure in
             list.setUncommittedFiles(count, failure: failure, in: selected)
         } reportConflicts: { [list] hasConflicts in
             list.setHasConflicts(hasConflicts, in: selected)
         } reportBranchChange: { [list] in
             await list.refresh(repositoryAt: selected.repository)
         }
+        model.agentState = { [agentMonitor, list] in agentMonitor.summary(forWorktree: selected.worktree, in: list)?.state }
+        return model
     }
 
     @ViewBuilder private var detail: some View {

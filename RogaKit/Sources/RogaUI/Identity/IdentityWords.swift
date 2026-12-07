@@ -36,9 +36,10 @@ struct IdentityWords {
     /// Where the email comes from, or the name when there's no email.
     func from(capitalized: Bool) -> String {
         guard let origin = (identity.email ?? identity.name)?.origin else {
-            return capitalized ? "Git author identity is missing" : "not set"
+            if !capitalized { return "not set" }
+            return identity.isJJ ? "jj's user isn't set" : "Git author identity is missing"
         }
-        let words = Self.origin(origin, globalFiles: globalFiles)
+        let words = Self.origin(origin, globalFiles: globalFiles, isJJ: identity.isJJ)
         return capitalized ? words.prefix(1).uppercased() + words.dropFirst() : words
     }
 
@@ -49,15 +50,28 @@ struct IdentityWords {
             return "Set a name and email. Otherwise Git may reject the commit or derive an email from your username and Mac's name."
         case .noSigningKey:
             return "SSH signing requires a key. Choose one before committing."
+        case .noJJUser:
+            return "Set jj's user.name and user.email. Until then, jj makes changes with no author, and won't push them."
         case nil:
+            // Roga doesn't read how jj signs.
+            if identity.isJJ { return "Changes here are made through jj" }
             guard identity.signs else { return "Not signed" }
             return ["Signed with \(identity.format.title)", identity.key].compactMap(\.self).joined(separator: " · ")
         }
     }
 
     /// Where a setting comes from, in lowercase, as the popover writes it
-    /// under each field.
-    static func origin(_ origin: ConfigOrigin, globalFiles: GlobalConfigFiles) -> String {
+    /// under each field. jj's places have git's scopes, and words of their own.
+    static func origin(_ origin: ConfigOrigin, globalFiles: GlobalConfigFiles, isJJ: Bool = false) -> String {
+        if isJJ {
+            switch origin.scope {
+            case .global: return origin.file.map { "from \(globalFiles.abbreviated($0))" } ?? "from jj's config"
+            case .local: return "set in this repository"
+            case .worktree: return "set in this workspace"
+            case .command: return "from jj's environment"
+            case .system, .unknown: return "from jj's config"
+            }
+        }
         switch origin.scope {
         case .global, .system:
             guard let file = origin.file else { return "from git's config" }
@@ -83,6 +97,7 @@ struct IdentityWords {
         switch problem {
         case .noEmail: "No email for commits"
         case .noSigningKey: "Signing needs a key"
+        case .noJJUser: "jj needs a name and email"
         }
     }
 
@@ -102,6 +117,8 @@ struct IdentityWords {
             ("No email to commit with", "Git may refuse to commit, or guess an email from your login and computer name.")
         case .noSigningKey:
             ("Signing is on, but there's no key", "SSH signing requires user.signingkey. Commits will fail at signing.")
+        case .noJJUser:
+            ("jj has no name or email", "jj makes changes here with no author, and won't push them until its user.name and user.email are set.")
         }
     }
 }
@@ -186,11 +203,18 @@ struct IdentityFiles {
 
     /// Starts keeping track of the files outside repositories that an
     /// identity's settings came from, such as one that `~/.gitconfig`
-    /// includes for some folders.
+    /// includes for some folders. jj keeps even a repository's own config
+    /// outside it, and the file `jj config set --user` writes to counts
+    /// before it's there, so setting jj's user in a terminal shows when
+    /// someone comes back.
     mutating func remember(_ identity: CommitIdentity) {
         let settings = [identity.name, identity.email, identity.signingKey, identity.signsCommits, identity.signingFormat, identity.defaultKeyCommand]
-        for case let setting? in settings where setting.origin.scope == .global || setting.origin.scope == .system {
-            guard let file = setting.origin.file, file.hasPrefix("/"), !dates.keys.contains(file) else { continue }
+        var files: [String] = []
+        for case let setting? in settings where identity.isJJ || setting.origin.scope == .global || setting.origin.scope == .system {
+            if let file = setting.origin.file { files.append(file) }
+        }
+        if case .jj(let userConfig?) = identity.maker { files.append(userConfig) }
+        for file in files where file.hasPrefix("/") && !dates.keys.contains(file) {
             dates[file] = Self.modificationDate(file)
         }
     }

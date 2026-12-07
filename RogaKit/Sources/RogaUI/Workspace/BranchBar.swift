@@ -84,7 +84,7 @@ struct BranchBar: View {
                     .padding(.leading, Self.leadingPadding)
             } else {
                 HStack(spacing: 0) {
-                    BranchControl(branch: model.branch, worktree: worktree, repositoryName: repositoryName, switchBranch: switchBranch, unlock: unlock)
+                    BranchControl(branch: model.branch, worktree: worktree, repositoryName: repositoryName, switchBranch: switchBranch, unlock: unlock, jj: model.jjBranchLine)
                         .padding(.leading, Self.leadingPadding - Self.partPadding)
                         .layoutPriority(1)
                     // Roga's words stay whole, and the branch's name is cut

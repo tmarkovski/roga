@@ -13,10 +13,12 @@ public final class DiffTextController: NSObject {
     private let gutter: LineNumberGutter
     private let sides: SideBySideView
     /// The buttons on a hunk's band: Discard Hunk, then Stage Hunk or Unstage Hunk
-    /// at the edge, as a file's row has them.
+    /// at the edge, as a file's row has them. In a jj workspace, Split Hunk
+    /// comes between them, and Squash Hunk is at the edge (decision 142).
     let hunkButton = HunkButton(.discard)
+    let splittingHunkButton = HunkButton(.split)
     let stagingHunkButton = HunkButton(.stage)
-    private var hunkButtons: [HunkButton] { [hunkButton, stagingHunkButton] }
+    private var hunkButtons: [HunkButton] { [hunkButton, splittingHunkButton, stagingHunkButton] }
     /// What each hunk's band says, over the gutter and the text.
     let hunkHeaders = HunkHeaders()
     /// What each side of a conflict is, over the gutter and the text.
@@ -47,6 +49,19 @@ public final class DiffTextController: NSObject {
     /// Takes a hunk of a staged diff back out of the index, by the index of its
     /// header, or nil when the hunks showing can't be unstaged.
     public var unstageHunk: ((Int) -> Void)? {
+        didSet { updateHunkButton() }
+    }
+
+    /// Moves a hunk of a jj working copy's diff into its parent, by the index
+    /// of its header, or nil when the hunks showing can't go on their own.
+    public var squashHunk: ((Int) -> Void)? {
+        didSet { updateHunkButton() }
+    }
+
+    /// Moves a hunk of a jj working copy's diff into a change of its own, by
+    /// the index of its header, or nil when the hunks showing can't go on
+    /// their own.
+    public var splitHunk: ((Int) -> Void)? {
         didSet { updateHunkButton() }
     }
 
@@ -117,7 +132,7 @@ public final class DiffTextController: NSObject {
 
         gutter = LineNumberGutter(textView: textView)
         sides = SideBySideView(
-            gutter: gutter, scrollView: scrollView, headers: [hunkHeaders, conflictSideLabels], hunkButtons: [hunkButton, stagingHunkButton]
+            gutter: gutter, scrollView: scrollView, headers: [hunkHeaders, conflictSideLabels], hunkButtons: [hunkButton, splittingHunkButton, stagingHunkButton]
         )
         view = sides
 
@@ -302,10 +317,13 @@ public final class DiffTextController: NSObject {
     private var hunkCommands: [HunkButton.Command] {
         var commands: [HunkButton.Command] = []
         if discardHunk != nil { commands.append(.discard) }
+        if splitHunk != nil { commands.append(.split) }
         if stageHunk != nil {
             commands.append(.stage)
         } else if unstageHunk != nil {
             commands.append(.unstage)
+        } else if squashHunk != nil {
+            commands.append(.squash)
         }
         return commands
     }
@@ -328,10 +346,16 @@ public final class DiffTextController: NSObject {
             hideHunkButtons()
             return
         }
-        if let staging = commands.first(where: { $0 != .discard }) {
+        if let staging = commands.first(where: { $0 != .discard && $0 != .split }) {
             stagingHunkButton.command = staging
         }
-        let shown = commands.map { $0 == .discard ? hunkButton : stagingHunkButton }
+        let shown = commands.map { command in
+            switch command {
+            case .discard: hunkButton
+            case .split: splittingHunkButton
+            case .stage, .unstage, .squash: stagingHunkButton
+            }
+        }
         var right = visible.maxX - scrollerCover(of: visible) - 6
         for button in shown.reversed() {
             let size = button.size
@@ -404,6 +428,8 @@ public final class DiffTextController: NSObject {
         case .discard: discardHunk?(header)
         case .stage: stageHunk?(header)
         case .unstage: unstageHunk?(header)
+        case .squash: squashHunk?(header)
+        case .split: splitHunk?(header)
         }
     }
 

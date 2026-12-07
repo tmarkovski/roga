@@ -245,6 +245,14 @@ struct SortedPaths: Sendable, Hashable {
         // submodule inside the worktree, neither of which changes what git
         // lists for it.
         if parts.contains(".git") { return }
+        if parts.first == ".jj" {
+            // jj's own records (decision 141). Every operation moves its op
+            // heads, and can move bookmarks, workspaces and the changes that
+            // history shows. The rest, such as its snapshot of the working
+            // copy, says nothing git's files don't.
+            if parts.count >= 3, parts[1] == "repo", parts[2] == "op_heads" { changes.refs = true }
+            return
+        }
         if parts.last == ".gitignore" { ignoreRules?.insert(worktree.path) }
         candidates[worktree.path, default: []].insert(ChangedPath(path: path, isFolder: event.isFolder))
     }

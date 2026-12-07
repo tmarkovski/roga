@@ -26,6 +26,9 @@ public struct Worktree: Sendable, Hashable {
     /// What `git worktree lock --reason` said about the lock, or nil when it's
     /// not locked or no reason was given.
     public var lockReason: String?
+    /// The name jj gives the worktree, when it's one of a colocated
+    /// repository's jj workspaces (decision 141). Git names it after its folder.
+    public var jjWorkspace: String?
 
     public init(
         path: String,

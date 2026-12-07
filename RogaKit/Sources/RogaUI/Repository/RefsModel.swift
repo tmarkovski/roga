@@ -53,6 +53,19 @@ final class RefsModel {
             }
         }
 
+        /// What a jj workspace calls the section, where branches are bookmarks
+        /// (decision 141).
+        func title(isJJ: Bool) -> String {
+            isJJ && self == .branches ? "Bookmarks" : title
+        }
+
+        /// How many it has, in words, as in `12 branches`, or `12 bookmarks` in a
+        /// jj workspace, Only on remotes' included (decision 143).
+        func counted(_ count: Int, isJJ: Bool) -> String {
+            guard isJJ, self == .branches || self == .onlyOnRemotes else { return counted(count) }
+            return "\(count.formatted()) \(count == 1 ? "bookmark" : "bookmarks")"
+        }
+
         /// How many it has, in words, as in `12 branches`, for VoiceOver to
         /// say after its header's title, where the header shows the number
         /// (decision 125).

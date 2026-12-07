@@ -1,0 +1,335 @@
+import Foundation
+import GitCore
+import GitRunner
+import Synchronization
+
+/// jj, Jujutsu's command-line tool, which Roga runs to read what only jj knows
+/// about a colocated repository (decision 141): its workspaces, the changes no
+/// branch points to, its bookmarks' remotes, and its operation log.
+///
+/// Everything else comes from git, as in any repository, because jj keeps a
+/// colocated repository's commits in git's object store and writes each one's
+/// change ID and conflict into the commit itself (`CommitInfo`).
+///
+/// Every command runs with `--ignore-working-copy`. Without it jj would first
+/// snapshot the working copy and import git's refs, and each of those is an
+/// operation in the user's log. With it, jj only reads what its last operation
+/// recorded, so it doesn't see a branch git made since then until jj next runs,
+/// and Roga reads branches from git for that reason. `--at-op=@` is no
+/// substitute: jj 0.48 imports git's refs with it.
+public struct JJ: Sendable, Hashable {
+    /// The path of the program that was found.
+    public var executable: String
+    public var version: JJVersion
+
+    public init(executable: String, version: JJVersion) {
+        self.executable = executable
+        self.version = version
+    }
+
+    /// The oldest jj Roga reads, which is the one its templates were checked
+    /// against. jj changes its commands between releases until 1.0, so a newer
+    /// minimum is safer than an older one that was never tried.
+    public static let minimumVersion = JJVersion(major: 0, minor: 48, patch: 0)
+
+    /// Where jj is installed when the login shell's `PATH` doesn't have it:
+    /// Homebrew's folders and Cargo's.
+    public static func wellKnownPaths(home: String) -> [String] {
+        GitInstallation.homebrewDirectories.map { $0 + "/jj" } + [home + "/.cargo/bin/jj"]
+    }
+
+    /// What looking for jj found.
+    public enum Lookup: Sendable, Hashable {
+        case found(JJ)
+        /// jj is there, but older than `minimumVersion`.
+        case tooOld(path: String, version: JJVersion)
+        /// No jj, or none that said which version it is.
+        case notFound
+    }
+
+    /// Finds the first jj in `searchPath` or the well-known paths, and checks its
+    /// version. The answer for each search path is kept for as long as Roga
+    /// runs, because every repository's session asks.
+    public static func find(searchPath: String, programs: Programs, home: String = NSHomeDirectory()) async -> Lookup {
+        let task = lookups.withLock { tasks in
+            if let task = tasks[searchPath] { return task }
+            let task = Task { await look(searchPath: searchPath, programs: programs, home: home) }
+            tasks[searchPath] = task
+            return task
+        }
+        return await task.value
+    }
+
+    private static let lookups = Mutex<[String: Task<Lookup, Never>]>([:])
+
+    @concurrent
+    static func look(searchPath: String, programs: Programs, home: String) async -> Lookup {
+        let candidates = ExecutableSearch.candidates(named: ["jj"], searchPath: searchPath, wellKnown: wellKnownPaths(home: home))
+        guard let path = candidates.first else { return .notFound }
+        var command = ProgramCommand(path, ["--version"])
+        command.timeout = .seconds(5)
+        guard let result = try? await programs.run(command), result.succeeded,
+              let version = JJVersion(versionOutput: result.text)
+        else { return .notFound }
+        guard version >= minimumVersion else { return .tooOld(path: path, version: version) }
+        return .found(JJ(executable: path, version: version))
+    }
+}
+
+/// jj's version, as `jj --version` prints it.
+public struct JJVersion: Sendable, Hashable, Comparable, CustomStringConvertible {
+    public var major: Int
+    public var minor: Int
+    public var patch: Int
+
+    public init(major: Int, minor: Int, patch: Int) {
+        self.major = major
+        self.minor = minor
+        self.patch = patch
+    }
+
+    /// Reads `jj 0.48.0`, which a build from source follows with a `-` and the
+    /// commit it was built from.
+    public init?(versionOutput: String) {
+        let words = versionOutput.split(whereSeparator: \.isWhitespace)
+        guard words.count >= 2, words[0] == "jj" else { return nil }
+        let numbers = words[1].prefix { $0 != "-" && $0 != "+" }.split(separator: ".").map { Int($0) }
+        guard numbers.count == 3, let major = numbers[0], let minor = numbers[1], let patch = numbers[2] else { return nil }
+        self.init(major: major, minor: minor, patch: patch)
+    }
+
+    public var description: String { "\(major).\(minor).\(patch)" }
+
+    public static func < (lhs: JJVersion, rhs: JJVersion) -> Bool {
+        (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
+    }
+}
+
+public enum JJError: Error, Sendable, Hashable, CustomStringConvertible {
+    /// jj exited with a status other than 0. The message is what it printed.
+    case failed(ProgramCommand, message: String)
+    /// jj printed something Roga didn't expect.
+    case unexpectedOutput(ProgramCommand, String)
+
+    public var description: String {
+        switch self {
+        case .failed(_, let message):
+            message.isEmpty ? "jj failed." : message
+        case .unexpectedOutput(let command, let output):
+            "\(command) printed something unexpected: \(output.prefix(200).debugDescription)."
+        }
+    }
+}
+
+/// How a session reaches jj: it looks for jj the first time it needs it, with
+/// the same `PATH` and command log as git.
+struct JJAccess: Sendable {
+    let searchPath: String
+    let programs: Programs
+
+    func lookup() async -> JJ.Lookup {
+        await JJ.find(searchPath: searchPath, programs: programs)
+    }
+
+    /// A reader for the workspace at `folder`, or nil without a jj Roga can run.
+    func reader(in folder: String) async -> JJReader? {
+        guard case .found(let jj) = await lookup() else { return nil }
+        return JJReader(jj: jj, programs: programs, workspace: folder)
+    }
+
+    /// A writer for the workspace at `folder` (decision 142).
+    ///
+    /// - Parameter git: The git that applies a hunk inside jj's diff editor.
+    /// - Throws: `JJUnavailable` without a jj Roga can run.
+    func writer(in folder: String, git: String) async throws -> JJWriter {
+        switch await lookup() {
+        case .found(let jj): JJWriter(jj: jj, programs: programs, workspace: folder, git: git)
+        case .tooOld(_, let version): throw JJUnavailable.tooOld(version)
+        case .notFound: throw JJUnavailable.notFound
+        }
+    }
+}
+
+/// Why Roga can't change a jj workspace through jj.
+public enum JJUnavailable: Error, Sendable, Hashable, CustomStringConvertible {
+    case notFound
+    case tooOld(JJVersion)
+
+    public var description: String {
+        switch self {
+        case .notFound: "Roga can't find jj. Install it, or add the folder it's in to your PATH."
+        case .tooOld(let version): "jj \(version) is too old. Roga needs jj \(JJ.minimumVersion) or later."
+        }
+    }
+}
+
+/// Reads a colocated repository with jj, from one of its workspaces.
+struct JJReader: Sendable {
+    let jj: JJ
+    let programs: Programs
+    /// The folder of the workspace jj runs in.
+    let workspace: String
+
+    /// What jj knows that git doesn't, at its last operation. The commands
+    /// run at once, and each takes a few tens of milliseconds.
+    @concurrent
+    func state() async throws -> JJState {
+        async let workspaces = run(["workspace", "list", "-T", JJStateParser.workspaceTemplate])
+        async let heads = run(["log", "--no-graph", "-r", "visible_heads()", "-T", #"commit_id ++ "\n""#])
+        async let bookmarks = run(["bookmark", "list", "--all-remotes", "-T", #"json(self) ++ "\n""#])
+        // The changes `jj log` shows by default, which are the ones people work
+        // on, with the part of each change ID that's enough to name it.
+        async let prefixes = run(["log", "--no-graph", "-r", "builtin_log()", "-T", #"commit_id ++ "\t" ++ change_id.shortest().prefix() ++ "\n""#])
+        // The conflicted changes that can still be rewritten (decision 145).
+        // jj checks each of `mutable()`, which is what hasn't been pushed to
+        // the main bookmark, rather than all of history.
+        async let conflicts = run(["log", "--no-graph", "-r", "mutable() & conflicts()", "-T", JJStateParser.conflictTemplate])
+        var listed = try JJStateParser.workspaces(try await workspaces.text, command: try await workspaces.command)
+        // Read with the rest, so that whether each workspace is stale comes
+        // from one look, rather than from a list of worktrees git read at
+        // another moment.
+        for index in listed.indices {
+            listed[index].head = JJWorkspace.gitHead(inWorktree: listed[index].root)
+        }
+        return JJState(
+            workspaces: listed,
+            visibleHeads: JJStateParser.commitIDs(try await heads.text),
+            bookmarks: try JJStateParser.bookmarks(try await bookmarks.text, command: try await bookmarks.command),
+            shortestPrefixes: JJStateParser.prefixLengths(try await prefixes.text),
+            conflicts: JJConflictStacks(try JJStateParser.conflicts(try await conflicts.text, command: try await conflicts.command))
+        )
+    }
+
+    /// The files a change has conflicts in, by their paths from the top of
+    /// the workspace (decision 145).
+    @concurrent
+    func conflictedFiles(in commit: ObjectID) async throws -> [String] {
+        let result = try await run(["file", "list", "-r", commit.hex, "-T", #"if(conflict, json(path) ++ "\n")"#])
+        return try result.text.split(separator: "\n").map { line in
+            guard let path = try? JSONDecoder().decode(String.self, from: Data(line.utf8)) else {
+                throw JJError.unexpectedOutput(result.command, String(line))
+            }
+            return path
+        }
+    }
+
+    /// How many changes conflict under the working copy, leaving out the
+    /// working copy itself while it's an empty change with no description,
+    /// which only carries its parent's conflict, as of jj's last operation
+    /// (decision 145). It counts every conflicted change jj can still rewrite
+    /// that the working copy is on.
+    @concurrent
+    func conflictedChangesUnderWorkingCopy() async throws -> Int {
+        let revset = #"(::@ & mutable() & conflicts()) ~ (@ & empty() & description(exact:""))"#
+        let result = try await run(["log", "--no-graph", "-r", revset, "-T", #"commit_id ++ "\n""#])
+        return result.text.split(separator: "\n").count
+    }
+
+    /// A file of a change with its conflicts written out as git writes them,
+    /// between `<<<<<<<`, `|||||||`, `=======` and `>>>>>>>`, each followed
+    /// by jj's name for that side, as in `ypkrswqy 65f14849 "Main changes c"
+    /// (rebase destination)`. That's the style the diff panel reads.
+    @concurrent
+    func conflictedFile(_ path: String, in commit: ObjectID, limit: Int) async throws -> [UInt8] {
+        var command = ProgramCommand(
+            jj.executable,
+            Self.readOnlyArguments + ["--repository", workspace, "file", "show", "-r", commit.hex]
+                + Self.gitConflictMarkers + ["--", JJWriter.fileset(path)],
+            in: workspace
+        )
+        command.timeout = .seconds(20)
+        command.outputLimit = limit
+        let result = try await programs.run(command)
+        guard result.succeeded else {
+            throw JJError.failed(command, message: result.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return result.output
+    }
+
+    /// What has jj write conflicts as git does, which Roga reads, rather than
+    /// in its own style, which shows one side as a diff.
+    static let gitConflictMarkers = ["--config", "ui.conflict-marker-style=git"]
+
+    /// Every workspace, without the rest of `state()`.
+    @concurrent
+    func workspaces() async throws -> [JJWorkspace] {
+        let result = try await run(["workspace", "list", "-T", JJStateParser.workspaceTemplate])
+        return try JJStateParser.workspaces(result.text, command: result.command)
+    }
+
+    /// The newest `limit` operations, newest first.
+    @concurrent
+    func operations(limit: Int) async throws -> [JJOperation] {
+        let result = try await run(["operation", "log", "--no-graph", "--limit", String(limit), "-T", #"json(self) ++ "\n""#])
+        return try JJStateParser.operations(result.text, command: result.command)
+    }
+
+    /// The descriptions of the commits a revset names, newest first, one for
+    /// each.
+    @concurrent
+    func descriptions(of revset: String) async throws -> [String] {
+        let result = try await run(["log", "--no-graph", "-r", revset, "-T", #"json(description) ++ "\n""#])
+        return try result.text.split(separator: "\n").map { line in
+            guard let description = try? JSONDecoder().decode(String.self, from: Data(line.utf8)) else {
+                throw JJError.unexpectedOutput(result.command, String(line))
+            }
+            return description
+        }
+    }
+
+    /// The other workspaces whose working copies a rewrite of `revision` would
+    /// move, by name. jj rebases what's on top of a change it rewrites, and a
+    /// workspace whose working copy moves that way is stale until it's updated:
+    /// jj refuses to run there until then (decision 142).
+    @concurrent
+    func workspacesMoved(byRewriting revision: String) async throws -> [String] {
+        let result = try await run([
+            "log", "--no-graph", "-r", "descendants(\(revision)) & working_copies()",
+            "-T", #"working_copies.map(|w| json(w.name())).join("\n") ++ "\n""#,
+        ])
+        let own = try await workspaceName()
+        var names: [String] = []
+        for line in result.text.split(separator: "\n") {
+            guard let name = try? JSONDecoder().decode(String.self, from: Data(line.utf8)) else {
+                throw JJError.unexpectedOutput(result.command, String(line))
+            }
+            if name != own, !names.contains(name) { names.append(name) }
+        }
+        return names.sorted()
+    }
+
+    /// Who jj makes changes as here: its own `user.name` and `user.email`,
+    /// which it doesn't take from git's config.
+    @concurrent
+    func identity() async throws -> CommitIdentity {
+        async let settings = run(["config", "list", "-T", JJStateParser.configTemplate, "user"])
+        // Where `jj config set --user` writes, which may not be there yet. jj
+        // prints one file for each that `JJ_CONFIG` names, and writes to the
+        // first.
+        async let userConfig = try? run(["config", "path", "--user"])
+        let userFile = await userConfig?.text.split(separator: "\n").first.map(String.init)
+        let result = try await settings
+        return try JJStateParser.identity(result.text, userConfig: userFile, command: result.command)
+    }
+
+    /// The name of the workspace jj runs in.
+    private func workspaceName() async throws -> String? {
+        JJState(workspaces: try await workspaces()).workspace(at: workspace)?.name
+    }
+
+    /// The arguments every command starts with: no snapshot and no import of
+    /// git's refs, so that reading adds nothing to the operation log, and
+    /// nothing meant for a terminal.
+    static let readOnlyArguments = ["--ignore-working-copy", "--no-pager", "--color=never"]
+
+    private func run(_ arguments: [String]) async throws -> (command: ProgramCommand, text: String) {
+        var command = ProgramCommand(jj.executable, Self.readOnlyArguments + ["--repository", workspace] + arguments, in: workspace)
+        command.timeout = .seconds(20)
+        command.outputLimit = 64 << 20
+        let result = try await programs.run(command)
+        guard result.succeeded else {
+            throw JJError.failed(command, message: result.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return (command, result.text)
+    }
+}

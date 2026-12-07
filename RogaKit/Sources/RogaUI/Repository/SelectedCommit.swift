@@ -118,6 +118,9 @@ final class SelectedCommit {
     @ObservationIgnored private var patience: Task<Void, any Error>?
     @ObservationIgnored private let session: RepositorySession
     @ObservationIgnored private let worktree: String?
+    /// Whether the window shows a jj workspace, where a conflicted change
+    /// lists its conflicts (decision 145).
+    @ObservationIgnored var isJJWorkspace = false
     /// Reading what the rows of the submodules among the files say, which
     /// starts once the files are listed (decision 75).
     @ObservationIgnored private(set) var readingSubmodules: Task<Void, Never>?
@@ -229,6 +232,14 @@ final class SelectedCommit {
         switch subject {
         case .commit(let id):
             guard await read([id]) else { return }
+            if isJJWorkspace, let worktree {
+                let isConflicted = info?.isConflictedChange == true
+                let parent = info?.parents.first
+                await loadFiles { [session] in
+                    try await Self.jjFiles(of: id, parent: parent, isConflicted: isConflicted, worktree: worktree, session: session)
+                }
+                return
+            }
             await loadFiles { [session] in
                 [FileGroup(group: nil, files: try await session.changedFiles(in: id), source: .commit(id))]
             }
@@ -336,6 +347,39 @@ final class SelectedCommit {
                 files = .loaded(current)
             }
         }
+    }
+
+    /// A jj change's files, without the folders jj keeps each side of a
+    /// conflict in, which git lists as files of a conflicted change and of
+    /// whatever resolves one on top of it. A conflicted change lists the
+    /// files it has conflicts in first, under Conflicts, whose diff is the
+    /// file with its conflicts between git's markers, and its other changes
+    /// under Changes (decision 145).
+    private static func jjFiles(
+        of id: ObjectID,
+        parent: ObjectID?,
+        isConflicted: Bool,
+        worktree: String,
+        session: RepositorySession
+    ) async throws -> [FileGroup] {
+        let changed = try await session.changedFiles(in: id).filter { !JJConflictStacks.isConflictTree($0.path) }
+        guard isConflicted, let paths = try await session.jjConflictedFiles(in: id, worktree: worktree), !paths.isEmpty else {
+            return [FileGroup(group: nil, files: changed, source: .commit(id))]
+        }
+        let conflicted = Set(paths)
+        let conflicts = paths.map { path in
+            var file = changed.first { $0.path == path } ?? DiffFile(status: .conflicted, path: path, oldMode: 0o100644, newMode: 0o100644)
+            // Counts of zero, so the row shows none, as the working copy's
+            // conflicted files do: its diff is the file's conflicts.
+            file.status = .conflicted
+            file.lines = DiffFile.LineCounts(added: 0, removed: 0)
+            file.newMode = file.oldMode
+            return file
+        }
+        return [
+            FileGroup(group: .conflicted, files: conflicts, source: .commits(from: parent, to: id, group: .conflicted)),
+            FileGroup(group: nil, files: changed.filter { !conflicted.contains($0.path) }, source: .commit(id)),
+        ]
     }
 
     /// Loads the files and selects the first that shows.

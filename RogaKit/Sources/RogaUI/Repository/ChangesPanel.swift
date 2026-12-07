@@ -22,6 +22,9 @@ struct ChangesPanel: View {
     /// Whether the changes can be stashed now, and what stashes them (decision 81).
     var canStash = false
     var stash: () -> Void = {}
+    /// The change the working copy is, in a jj workspace, once Roga has read it
+    /// (decision 141).
+    var workingCopyChange: ShownChangeID?
     @FocusState private var isFocused: Bool
     /// Where the lists are in the scrolled files, for their headings to stay in
     /// view. Only the headings read it, so scrolling draws nothing else again.
@@ -35,6 +38,10 @@ struct ChangesPanel: View {
     private static let listEnd = 6.0
 
     private var fileList: FileListModel { selection.fileList }
+    /// Whether the worktree is a jj workspace, where git doesn't stage or commit,
+    /// so the panel lists the files and says why there's nothing to stage
+    /// (decision 141).
+    private var isJJ: Bool { selection.isJJWorkspace }
     private var motion: Animation? { reducesMotion ? nil : ChangesSplit.motion }
 
     var body: some View {
@@ -49,6 +56,17 @@ struct ChangesPanel: View {
                 } close: {
                     closeFilter()
                 }
+            } else if isJJ {
+                HStack(spacing: 6) {
+                    Text("Working Copy")
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                    if let workingCopyChange {
+                        ChangeIDText(change: workingCopyChange)
+                            .font(.system(size: 12).monospaced())
+                    }
+                }
+                .padding(.leading, 4)
             } else {
                 Text("Uncommitted Changes")
                     .font(.system(size: 13, weight: .medium))
@@ -59,12 +77,14 @@ struct ChangesPanel: View {
             // Discarding everything has no button here, because each list's
             // heading has Discard All… right under it. It's in the Changes menu
             // and on history's row for uncommitted changes. Stashing is about all
-            // of them at once, so it's here (decision 81).
-            Button("Stash Changes", icon: .createStash) { stash() }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.icon)
-                .disabled(!canStash)
-                .help("Stash Changes (\(RepositoryCommands.stashShortcut.symbols))")
+            // of them at once, so it's here (decision 81). jj has no stashes.
+            if !isJJ {
+                Button("Stash Changes", icon: .createStash) { stash() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.icon)
+                    .disabled(!canStash)
+                    .help("Stash Changes (\(RepositoryCommands.stashShortcut.symbols))")
+            }
             FileListCommands(list: fileList, closeFilter: closeFilter)
         } content: {
             switch selection.files {
@@ -76,7 +96,18 @@ struct ChangesPanel: View {
                 note(message)
                     .textSelection(.enabled)
             case .loaded(let changes):
-                if changes.fileCount == 0 {
+                if isJJ {
+                    // An empty change can still be described, and a stale
+                    // one updated, so the box stays (decision 142).
+                    BoxUnderLists {
+                        if changes.fileCount == 0 {
+                            note("The working copy changes no files.")
+                        } else {
+                            list(changes)
+                        }
+                        CommitBox(composer: composer) { isFocused = true }
+                    }
+                } else if changes.fileCount == 0 {
                     note("There are no uncommitted changes.")
                 } else {
                     BoxUnderLists {
@@ -149,6 +180,7 @@ struct ChangesPanel: View {
     private func groupOfFiles(_ group: WorktreeChanges.Group, in changes: WorktreeChanges, place: StuckHeadings.Place, reveal: @escaping () -> Void) -> some View {
         GroupOfFiles(
             group: group,
+            isJJ: isJJ,
             files: changes[group],
             list: fileList,
             headings: headings,
@@ -162,7 +194,7 @@ struct ChangesPanel: View {
                 guard NSApp.currentEvent?.isRepeatedClick != true else { return }
                 selection.askToDiscardAll(in: group)
             },
-            rowAction: FileRowAction(icon: group.stageIcon, title: group.stageTitle, perform: { file in
+            rowAction: isJJ ? jjRowAction(group) : FileRowAction(icon: group.stageIcon, title: group.stageTitle, perform: { file in
                 selection.toggle(file, in: group)
             }, discard: { file in
                 guard let way = group.discarding(file) else { return nil }
@@ -184,8 +216,8 @@ struct ChangesPanel: View {
                     return .nothing
                 }
             } : nil),
-            folderAction: group == .conflicted ? nil : { path in selection.toggleFolder(path, in: group) },
-            folderDiscard: group.folderDiscard.map { way in { path in
+            folderAction: group == .conflicted || isJJ ? nil : { path in selection.toggleFolder(path, in: group) },
+            folderDiscard: isJJ ? nil : group.folderDiscard.map { way in { path in
                 RowDiscard(icon: way.icon, title: way.folderTitle) {
                     guard NSApp.currentEvent?.isRepeatedClick != true else { return }
                     selection.askToDiscardFolder(path, in: group)
@@ -198,14 +230,48 @@ struct ChangesPanel: View {
             isFocused = true
             fileList.toggleFolder(path, in: group)
         }
-        .environment(\.fileMenu, { [fileMenu] file in
+        .environment(\.fileMenu, { [fileMenu, isJJ, selection] file in
             let entries = fileMenu?(file) ?? []
+            if isJJ { return entries + Self.jjEntries(file, in: group, selection: selection) }
             guard SelectedChanges.canIgnore(file, in: group) else { return entries }
             return entries + [.divider, ignoreEntry(file.path, isFolder: file.path.hasSuffix("/"), in: group, shortcut: RefMenu.Shortcut("i", modifiers: [.option, .command]))]
         })
-        .environment(\.folderMenu, group == .conflicted ? nil : { path in
+        .environment(\.folderMenu, group == .conflicted || isJJ ? nil : { path in
             [.header(RefMenu.Title(path)), ignoreEntry(path, isFolder: true, in: group)]
         })
+    }
+
+    /// A row's button in a jj workspace, which squashes the file into the
+    /// working copy's parent, as staging is the next step for a file in git,
+    /// and the red one before it, which discards it (decision 142). A
+    /// conflict waits for conflict stacks.
+    private func jjRowAction(_ group: WorktreeChanges.Group) -> FileRowAction? {
+        guard group != .conflicted else { return nil }
+        return FileRowAction(icon: .squash, title: "Squash into Parent", perform: { file in
+            selection.jjSquash(file, in: group)
+        }, discard: { file in
+            guard SelectedChanges.jjCanEdit(file, in: group) else { return nil }
+            return RowDiscard(icon: .discard, title: "Discard File") {
+                guard NSApp.currentEvent?.isRepeatedClick != true else { return }
+                selection.jjDiscard(file, in: group)
+            }
+        }, instead: { file in
+            SelectedChanges.jjCanEdit(file, in: group) ? nil : .nothing
+        })
+    }
+
+    /// What a row's menu offers in a jj workspace, each through jj
+    /// (decision 142).
+    private static func jjEntries(_ file: DiffFile, in group: WorktreeChanges.Group, selection: SelectedChanges) -> [RefMenu.Entry] {
+        guard SelectedChanges.jjCanEdit(file, in: group) else { return [] }
+        let canRun = selection.canRunJJEdit
+        return [
+            .divider,
+            .command("Squash into parent", isEnabled: canRun) { selection.jjSquash(file, in: group) },
+            .command("Split into its own change", isEnabled: canRun) { selection.jjSplit(file, in: group) },
+            .divider,
+            .command("Discard changes", isDestructive: true, isEnabled: canRun) { selection.jjDiscard(file, in: group) },
+        ]
     }
 
     /// What a row's menu offers for ignoring a file or a folder (decision 131).
@@ -250,6 +316,9 @@ struct ChangesPanel: View {
 /// stays one element.
 private struct GroupOfFiles: View {
     let group: WorktreeChanges.Group
+    /// Whether the files are in a jj workspace, where the lists have jj's names
+    /// and no buttons, because git doesn't stage there.
+    let isJJ: Bool
     let files: [DiffFile]
     let list: FileListModel
     let headings: StuckHeadings
@@ -261,7 +330,7 @@ private struct GroupOfFiles: View {
     let selectedFile: SelectedFile
     let toggleAll: () -> Void
     let discardAll: () -> Void
-    let rowAction: FileRowAction
+    let rowAction: FileRowAction?
     let folderAction: ((String) -> Void)?
     let folderDiscard: ((String) -> RowDiscard)?
     let select: (DiffFile) -> Void
@@ -290,7 +359,7 @@ private struct GroupOfFiles: View {
         return HStack(spacing: 8) {
             // The title and count never give way, because they say which files the
             // buttons act on, and the buttons have shorter forms.
-            Text(group.title)
+            Text(title)
                 .fontWeight(.medium)
                 .fixedSize()
             Text(matching.count, format: .number)
@@ -306,7 +375,7 @@ private struct GroupOfFiles: View {
                 }
             }
             Spacer(minLength: 0)
-            if group != .conflicted {
+            if hasButtons {
                 buttons(stageTitle: stageTitle, discardTitle: discardTitle)
                     .layoutPriority(1)
             }
@@ -316,11 +385,11 @@ private struct GroupOfFiles: View {
         .padding(.horizontal, 14)
         .padding(.vertical, StuckHeadings.aroundTitle)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(group.title)
+        .accessibilityLabel(title)
         .accessibilityValue(spokenValue(count: matching.count, added: added, removed: removed))
         .accessibilityAddTraits(.isHeader)
         .accessibilityActions {
-            if group != .conflicted {
+            if hasButtons {
                 if let discardTitle {
                     Button(discardTitle, action: discardAll)
                 }
@@ -328,6 +397,12 @@ private struct GroupOfFiles: View {
             }
         }
     }
+
+    private var title: String { isJJ ? group.jjTitle : group.title }
+
+    /// Conflicts get resolved from their files' diffs, and a jj workspace has
+    /// no staging.
+    private var hasButtons: Bool { group != .conflicted && !isJJ }
 
     /// The buttons, in words while there's room for them. A narrower panel gets
     /// discarding as an icon, and then staging too, because a button cut short says
@@ -400,6 +475,19 @@ extension WorktreeChanges.Group {
         case .conflicted: "Conflicts"
         case .unstaged: "Unstaged"
         case .untracked: "Untracked"
+        case .staged: "Staged"
+        }
+    }
+
+    /// What the panels call the group in a jj workspace, where jj records every
+    /// changed file in the working copy's change. Git lists the files jj has
+    /// recorded as unstaged, new ones included, and those it hasn't seen yet as
+    /// untracked (decision 141).
+    var jjTitle: String {
+        switch self {
+        case .conflicted: "Conflicts"
+        case .unstaged: "Changes"
+        case .untracked: "New Files"
         case .staged: "Staged"
         }
     }

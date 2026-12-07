@@ -65,6 +65,14 @@ jobs:
 
       - run: xcodebuild -version
 
+      # The oldest jj Roga reads, so that the tests that read a jj repository
+      # (decision 141) run here too, since this is the run every release has.
+      # ci.yml says why it isn't Homebrew's.
+      - name: Install jj
+        run: |
+          Scripts/install-jj.sh 0.48.0 "$HOME/jj" b07c08bb399066b4997322f368a2b55c0cac904e20027a2cd8ba0dbbcca65ede
+          echo "$HOME/jj" >> "$GITHUB_PATH"
+
       # Tests run before anything is signed. A build that fails its own tests
       # has no business being notarized.
       #

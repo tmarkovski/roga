@@ -1,0 +1,462 @@
+import Foundation
+import GitCore
+import GitRunner
+
+/// What jj knows about a colocated repository that git doesn't, as of jj's
+/// last operation (decision 141).
+public struct JJState: Sendable, Hashable {
+    /// Every workspace, in jj's order, which is by name.
+    public var workspaces: [JJWorkspace]
+    /// The commits jj shows that have no visible children. Some of these have
+    /// no branch pointing to them, so git can't list them.
+    public var visibleHeads: [ObjectID]
+    /// Every bookmark, by name, with its copies on each remote.
+    public var bookmarks: [JJBookmark]
+    /// How many letters of each change ID are enough to name it, as jj works
+    /// it out, for the changes `jj log` shows by default, by their commits.
+    /// jj counts within those first, so the prefixes stay short.
+    public var shortestPrefixes: [ObjectID: Int]
+    /// jj's newest operations when this was read, by ID, as its op heads
+    /// folder lists them, which every operation changes. An operation that
+    /// moves no ref git has, such as describing the working copy, says it
+    /// changed this way (decision 142).
+    public var operationHeads: [String]
+    /// The changes jj recorded with a conflict that can still be rewritten,
+    /// and where each one's conflict starts (decision 145).
+    public var conflicts: JJConflictStacks
+
+    public init(
+        workspaces: [JJWorkspace] = [],
+        visibleHeads: [ObjectID] = [],
+        bookmarks: [JJBookmark] = [],
+        shortestPrefixes: [ObjectID: Int] = [:],
+        operationHeads: [String] = [],
+        conflicts: JJConflictStacks = JJConflictStacks()
+    ) {
+        self.workspaces = workspaces
+        self.visibleHeads = visibleHeads
+        self.bookmarks = bookmarks
+        self.shortestPrefixes = shortestPrefixes
+        self.operationHeads = operationHeads
+        self.conflicts = conflicts
+    }
+
+    /// jj's newest operations, by ID, from its folder beside the git
+    /// directory, which takes no jj to read. Concurrent operations leave more
+    /// than one until jj next runs.
+    public static func operationHeads(inRepository folder: String) -> [String] {
+        let heads = (try? FileManager.default.contentsOfDirectory(atPath: folder + "/op_heads/heads")) ?? []
+        return heads.filter { !$0.hasPrefix(".") }.sorted()
+    }
+
+    /// The workspaces whose working copies are at `commit`, by name.
+    public func workspaces(at commit: ObjectID) -> [JJWorkspace] {
+        workspaces.filter { $0.workingCopy == commit }
+    }
+
+    /// The workspace whose folder is `folder`, compared as real paths, since
+    /// git and jj can spell a folder differently, as with `/private/tmp`.
+    public func workspace(at folder: String) -> JJWorkspace? {
+        let real = ExecutableSearch.realPath(folder)
+        return workspaces.first { $0.root == folder || ExecutableSearch.realPath($0.root) == real }
+    }
+
+    /// The commits history starts from besides git's refs and `HEAD`: every
+    /// visible head, but not the working copy of the workspace at `folder`.
+    /// That one's files are on disk, so the uncommitted row stands for it, and
+    /// jj's copy of it is only as new as jj's last snapshot. Another workspace's
+    /// working copy that folds into its parent's row is left out too, and its
+    /// parents start history in its place.
+    public func extraTips(besidesWorkspaceAt folder: String) -> [ObjectID] {
+        let own = workspace(at: folder)?.workingCopy
+        var tips: [ObjectID] = []
+        for head in visibleHeads where head != own {
+            if let folded = workspaces.first(where: { $0.workingCopy == head && $0.foldsIntoParent }) {
+                tips += folded.parents.filter { !tips.contains($0) }
+            } else if !tips.contains(head) {
+                tips.append(head)
+            }
+        }
+        return tips
+    }
+
+    /// The commit whose row in history has `workspace`'s badge: its working
+    /// copy's, or its parent's when the working copy folds into that row,
+    /// which is when it changes nothing, says nothing and has no children, as
+    /// a workspace that's just been made or committed has.
+    public func shownCommit(of workspace: JJWorkspace) -> ObjectID? {
+        guard workspace.foldsIntoParent, visibleHeads.contains(workspace.workingCopy) else { return workspace.workingCopy }
+        return workspace.parents.first
+    }
+}
+
+/// One of a repository's jj workspaces. Since jj 0.46 each one in a colocated
+/// repository is also a git worktree, with a detached `HEAD` at the working
+/// copy's parent.
+public struct JJWorkspace: Sendable, Hashable {
+    public var name: String
+    /// Its folder.
+    public var root: String
+    /// The commit that holds its working copy, `@`, as of jj's last snapshot.
+    public var workingCopy: ObjectID
+    public var change: ChangeID?
+    /// The working copy's parents, leaving out jj's root commit, which git
+    /// doesn't have.
+    public var parents: [ObjectID]
+    /// The working copy's description, which is empty until someone writes one.
+    public var description: String
+    /// Whether the working copy changes nothing from its parent.
+    public var isEmpty: Bool
+    /// The commit git's `HEAD` names in its folder, read with the rest of the
+    /// state, which jj leaves at the working copy's parent as of the last time
+    /// it updated the files there. Nil when it wasn't read.
+    public var head: ObjectID?
+
+    public init(
+        name: String,
+        root: String,
+        workingCopy: ObjectID,
+        change: ChangeID?,
+        parents: [ObjectID],
+        description: String,
+        isEmpty: Bool,
+        head: ObjectID? = nil
+    ) {
+        self.name = name
+        self.root = root
+        self.workingCopy = workingCopy
+        self.change = change
+        self.parents = parents
+        self.description = description
+        self.isEmpty = isEmpty
+        self.head = head
+    }
+
+    /// Whether another workspace rewrote the change the working copy is on,
+    /// which leaves it stale: jj moved the working copy, but not the files,
+    /// and refuses to run here until they're updated (decision 142). git's
+    /// `HEAD` there is then no longer the working copy's parent.
+    public var isStale: Bool {
+        guard let head, let parent = parents.first else { return false }
+        return head != parent
+    }
+
+    /// The commit git's `HEAD` names in the worktree at `folder`, read from
+    /// its file without running git, or nil when it names a branch or can't
+    /// be read. A linked worktree's `.git` is a file that leads to its own
+    /// folder in the repository's git directory, by a relative path once jj
+    /// has added a workspace.
+    public static func gitHead(inWorktree folder: String) -> ObjectID? {
+        let dotGit = folder + "/.git"
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dotGit, isDirectory: &isFolder) else { return nil }
+        var gitDirectory = dotGit
+        if !isFolder.boolValue {
+            guard let text = try? String(contentsOfFile: dotGit, encoding: .utf8),
+                  let line = text.split(whereSeparator: \.isNewline).first, line.hasPrefix("gitdir:")
+            else { return nil }
+            let path = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+            gitDirectory = path.hasPrefix("/") ? path : (folder as NSString).appendingPathComponent(path)
+        }
+        guard let head = try? String(contentsOfFile: gitDirectory + "/HEAD", encoding: .utf8) else { return nil }
+        return ObjectID(hex: head.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The description's first line, or empty when there's none.
+    public var subject: String {
+        description.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+    }
+
+    /// Whether the working copy changes nothing and has no description, so
+    /// that history shows its workspace on its parent's row rather than give it
+    /// a row of its own that says nothing, as long as nothing's on top of it.
+    /// Its folder's files can have changed since jj's last snapshot, which only
+    /// the workspace's own row can show.
+    public var foldsIntoParent: Bool {
+        isEmpty && description.isEmpty
+    }
+}
+
+/// A jj bookmark: where it points here, and its copies on remotes.
+public struct JJBookmark: Sendable, Hashable {
+    public var name: String
+    /// Where it points here: one commit, more than one when it moved here and
+    /// somewhere else at once, which jj calls a conflict, or none when it was
+    /// deleted here.
+    public var targets: [ObjectID]
+    /// Its copies on remotes, leaving out jj's `git` remote, which stands for
+    /// the colocated repository's own branches.
+    public var remotes: [Remote]
+
+    public struct Remote: Sendable, Hashable {
+        public var name: String
+        public var targets: [ObjectID]
+        /// Whether the bookmark here follows this copy, so that a fetch moves it
+        /// and a push updates it. An untracked copy was fetched, and that's all.
+        public var isTracked: Bool
+
+        public init(name: String, targets: [ObjectID], isTracked: Bool) {
+            self.name = name
+            self.targets = targets
+            self.isTracked = isTracked
+        }
+    }
+
+    public init(name: String, targets: [ObjectID], remotes: [Remote]) {
+        self.name = name
+        self.targets = targets
+        self.remotes = remotes
+    }
+
+    public var isConflicted: Bool { targets.count > 1 }
+
+    /// Deleted here while a remote still has it, so the next push deletes it
+    /// there.
+    public var isDeletedHere: Bool { targets.isEmpty && remotes.contains(where: \.isTracked) }
+}
+
+/// One entry in jj's operation log.
+public struct JJOperation: Sendable, Hashable, Identifiable {
+    public var id: String
+    public var started: Date
+    public var ended: Date
+    /// What jj says the operation did, such as `new empty commit`.
+    public var description: String
+    /// The command that ran it, as jj recorded it, when it recorded one.
+    public var command: String?
+    /// The workspace it ran in, which says which agent ran it when each agent
+    /// has a workspace.
+    public var workspace: String?
+    /// Whether it only recorded the files on disk, which jj does before most
+    /// commands.
+    public var isSnapshot: Bool
+
+    public init(id: String, started: Date, ended: Date, description: String, command: String?, workspace: String?, isSnapshot: Bool) {
+        self.id = id
+        self.started = started
+        self.ended = ended
+        self.description = description
+        self.command = command
+        self.workspace = workspace
+        self.isSnapshot = isSnapshot
+    }
+}
+
+/// Reads what jj prints with the templates Roga gives it: JSON on each line,
+/// which is output meant for machines (ARCHITECTURE.md).
+enum JJStateParser {
+    /// Each workspace as one JSON object: its name, folder, whether its
+    /// working copy is empty, and the working copy's commit as jj writes a
+    /// commit in JSON.
+    static let workspaceTemplate = #""{\"name\":" ++ json(name) ++ ",\"root\":" ++ json(self.root()) ++ ",\"empty\":" ++ json(target.empty()) ++ ",\"target\":" ++ json(target) ++ "}\n""#
+
+    private struct WorkspaceLine: Decodable {
+        var name: String
+        var root: String
+        var empty: Bool
+        var target: CommitLine
+    }
+
+    private struct CommitLine: Decodable {
+        var commit_id: String
+        var parents: [String]
+        var change_id: String
+        var description: String
+    }
+
+    private struct BookmarkLine: Decodable {
+        var name: String
+        var remote: String?
+        var target: [String?]
+        var tracking_target: [String?]?
+    }
+
+    private struct OperationLine: Decodable {
+        struct Time: Decodable {
+            var start: String
+            var end: String
+        }
+
+        var id: String
+        var time: Time
+        var description: String
+        var workspace_name: String?
+        var is_snapshot: Bool?
+        var attributes: [String: String]?
+    }
+
+    static func workspaces(_ text: String, command: ProgramCommand) throws -> [JJWorkspace] {
+        try lines(text, as: WorkspaceLine.self, command: command).map { line in
+            guard let workingCopy = ObjectID(hex: line.target.commit_id) else {
+                throw JJError.unexpectedOutput(command, line.target.commit_id)
+            }
+            return JJWorkspace(
+                name: line.name,
+                root: line.root,
+                workingCopy: workingCopy,
+                change: ChangeID(line.target.change_id),
+                // jj's root commit, which every other commit descends from, is
+                // all zeros, and git has no such commit.
+                parents: line.target.parents.filter { !$0.allSatisfy { $0 == "0" } }.compactMap { ObjectID(hex: $0) },
+                description: line.target.description,
+                isEmpty: line.empty
+            )
+        }
+    }
+
+    /// Each conflicted change on a line of its own: its commit ID, its change
+    /// ID and its parents' commit IDs, with tabs between them and spaces
+    /// between the parents.
+    static let conflictTemplate = #"commit_id ++ "\t" ++ change_id ++ "\t" ++ parents.map(|p| p.commit_id()).join(" ") ++ "\n""#
+
+    static func conflicts(_ text: String, command: ProgramCommand) throws -> [JJConflictedChange] {
+        try text.split(separator: "\n").map { line in
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard parts.count == 3, let commit = ObjectID(hex: parts[0]) else {
+                throw JJError.unexpectedOutput(command, String(line))
+            }
+            return JJConflictedChange(
+                commit: commit,
+                change: ChangeID(parts[1]),
+                parents: parts[2].split(separator: " ").filter { !$0.allSatisfy { $0 == "0" } }.compactMap { ObjectID(hex: $0) }
+            )
+        }
+    }
+
+    /// One commit ID on each line.
+    static func commitIDs(_ text: String) -> [ObjectID] {
+        text.split(separator: "\n").compactMap { ObjectID(hex: $0) }
+    }
+
+    /// A commit ID and its change ID's shortest prefix on each line, with a tab
+    /// between them.
+    static func prefixLengths(_ text: String) -> [ObjectID: Int] {
+        var lengths: [ObjectID: Int] = [:]
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "\t")
+            guard parts.count == 2, let id = ObjectID(hex: parts[0]), ChangeID(parts[1]) != nil else { continue }
+            lengths[id] = parts[1].count
+        }
+        return lengths
+    }
+
+    static func bookmarks(_ text: String, command: ProgramCommand) throws -> [JJBookmark] {
+        var order: [String] = []
+        var byName: [String: JJBookmark] = [:]
+        for line in try lines(text, as: BookmarkLine.self, command: command) {
+            if byName[line.name] == nil {
+                order.append(line.name)
+                byName[line.name] = JJBookmark(name: line.name, targets: [], remotes: [])
+            }
+            // A conflicted target is where it moved to and from in turn, as in
+            // [to, from, to], so only every other one is where it is.
+            let targets = line.target.enumerated().compactMap { index, hex in
+                index.isMultiple(of: 2) ? hex.flatMap { ObjectID(hex: $0) } : nil
+            }
+            switch line.remote {
+            case nil:
+                byName[line.name]!.targets = targets
+            case "git":
+                // The colocated repository's own branch, which git lists.
+                continue
+            case let remote?:
+                byName[line.name]!.remotes.append(.init(name: remote, targets: targets, isTracked: line.tracking_target != nil))
+            }
+        }
+        return order.map { byName[$0]! }
+    }
+
+    static func operations(_ text: String, command: ProgramCommand) throws -> [JJOperation] {
+        try lines(text, as: OperationLine.self, command: command).map { line in
+            guard let started = date(line.time.start), let ended = date(line.time.end) else {
+                throw JJError.unexpectedOutput(command, line.time.start)
+            }
+            return JJOperation(
+                id: line.id,
+                started: started,
+                ended: ended,
+                description: line.description,
+                command: line.attributes?["args"],
+                workspace: line.workspace_name,
+                isSnapshot: line.is_snapshot ?? false
+            )
+        }
+    }
+
+    /// Each of jj's settings as one JSON object: its name, its value, and
+    /// where jj found it.
+    static let configTemplate = #""{\"name\":" ++ json(name) ++ ",\"value\":" ++ json(value) ++ ",\"source\":" ++ json(source) ++ ",\"path\":" ++ json(path) ++ "}\n""#
+
+    private struct ConfigLine: Decodable {
+        var name: String
+        /// The value when it's a string, as a name and an email are.
+        var value: String?
+        /// `user`, `repo`, `workspace`, `env`, `cli` or `default`.
+        var source: String
+        var path: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case name, value, source, path
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decode(String.self, forKey: .name)
+            value = try? container.decode(String.self, forKey: .value)
+            source = try container.decode(String.self, forKey: .source)
+            path = try container.decodeIfPresent(String.self, forKey: .path)
+        }
+    }
+
+    /// Who jj makes changes as, from `jj config list user` with
+    /// `configTemplate`, which lists only what's set.
+    ///
+    /// - Parameter userConfig: The file `jj config set --user` writes to.
+    static func identity(_ text: String, userConfig: String?, command: ProgramCommand) throws -> CommitIdentity {
+        var identity = CommitIdentity(maker: .jj(userConfig: userConfig))
+        for line in try lines(text, as: ConfigLine.self, command: command) {
+            let setting = CommitIdentity.Setting(line.value, origin: origin(line.source, path: line.path))
+            switch line.name {
+            case "user.name": identity.name = setting
+            case "user.email": identity.email = setting
+            default: break
+            }
+        }
+        return identity
+    }
+
+    /// Where jj found a setting, as the place git has that's most like it.
+    static func origin(_ source: String, path: String?) -> ConfigOrigin {
+        let scope: ConfigOrigin.Scope = switch source {
+        case "user": .global
+        case "repo": .local
+        case "workspace": .worktree
+        case "env", "cli": .command
+        default: .unknown
+        }
+        return ConfigOrigin(scope: scope, file: path)
+    }
+
+    private static func lines<Line: Decodable>(_ text: String, as type: Line.Type, command: ProgramCommand) throws -> [Line] {
+        let decoder = JSONDecoder()
+        return try text.split(separator: "\n").map { line in
+            do {
+                return try decoder.decode(Line.self, from: Data(line.utf8))
+            } catch {
+                throw JJError.unexpectedOutput(command, String(line))
+            }
+        }
+    }
+
+    /// Reads jj's times, such as `2026-12-06T20:01:10.38-05:00`, which have
+    /// between none and nine digits after the seconds. The digits are read
+    /// apart, because `ISO8601DateFormatter` only reads up to three.
+    static func date(_ text: String) -> Date? {
+        guard let dot = text.firstIndex(of: ".") else { return ISO8601DateFormatter().date(from: text) }
+        let digits = text[text.index(after: dot)...].prefix(while: \.isNumber)
+        guard !digits.isEmpty, let whole = ISO8601DateFormatter().date(from: String(text[..<dot] + text[digits.endIndex...])),
+              let fraction = Double("0." + digits)
+        else { return nil }
+        return whole.addingTimeInterval(fraction)
+    }
+}

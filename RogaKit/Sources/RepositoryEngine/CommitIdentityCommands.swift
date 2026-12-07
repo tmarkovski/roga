@@ -108,10 +108,20 @@ public enum CommitIdentityCommands {
 
 extension RepositorySession {
     /// Who the repository's commits go out as, read in the git directory that
-    /// every worktree shares (decision 103).
+    /// every worktree shares (decision 103). In a jj repository it's who jj
+    /// makes changes as, read in jj's first workspace, since Roga changes a jj
+    /// workspace through jj (decision 142).
+    ///
+    /// - Throws: `JJUnavailable` in a jj repository without a jj Roga can run.
     @concurrent
     public nonisolated func identity() async throws -> CommitIdentity {
-        try await CommitIdentityCommands.read(git: git, in: location.commonDirectory)
+        if let jjRepository = location.jjRepository {
+            // `<folder>/.jj/repo`
+            let folder = ((jjRepository as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
+            guard let reader = await jjAccess?.reader(in: folder) else { throw JJUnavailable.notFound }
+            return try await reader.identity()
+        }
+        return try await CommitIdentityCommands.read(git: git, in: location.commonDirectory)
     }
 
     /// Checks a commit's signature with gpg or ssh-keygen, as git's config

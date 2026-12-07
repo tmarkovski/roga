@@ -157,7 +157,8 @@ public struct RepositoryCommands: Commands {
             .disabled(deleteSelectedWorktree == nil)
         }
         CommandGroup(after: .pasteboard) {
-            Button("Copy Commit Hash") {
+            // jj calls a commit's hash its commit ID (decision 143).
+            Button(repository?.isJJWorkspace == true ? "Copy Commit ID" : "Copy Commit Hash") {
                 repository?.selectedCommit.copyHash()
             }
             .keyboardShortcut(Self.copyHashShortcut)
@@ -230,7 +231,9 @@ public struct RepositoryCommands: Commands {
         CommandGroup(before: .toolbar) {
             // The worktrees of the window's repository, in the order of their
             // tabs, with a checkmark on the one on screen.
-            Menu("Show Worktree") {
+            // A repository jj shares calls its worktrees workspaces (decision 143).
+            let worktree = repository?.isJJRepository == true ? "Workspace" : "Worktree"
+            Menu("Show \(worktree)") {
                 let worktrees = worktreeCommands?.worktrees ?? []
                 ForEach(Array(worktrees.enumerated()), id: \.element.path) { index, worktree in
                     Toggle(worktree.title, isOn: Binding { worktree.isCurrent } set: { _ in worktree.show() })
@@ -238,12 +241,12 @@ public struct RepositoryCommands: Commands {
                         .disabled(!worktree.isEnabled)
                 }
                 Divider()
-                Button("Next Worktree") {
+                Button("Next \(worktree)") {
                     worktreeCommands?.worktree(after: 1)?.show()
                 }
                 .keyboardShortcut(Self.nextWorktreeShortcut)
                 .disabled(worktreeCommands?.worktree(after: 1) == nil)
-                Button("Previous Worktree") {
+                Button("Previous \(worktree)") {
                     worktreeCommands?.worktree(after: -1)?.show()
                 }
                 .keyboardShortcut(Self.previousWorktreeShortcut)
@@ -310,12 +313,19 @@ public struct RepositoryCommands: Commands {
                 repository?.leaveFileScope()
             }
             .disabled(repository?.fileScope == nil)
+            // Only a repository jj shares has one (decision 141).
+            if repository?.isJJRepository == true {
+                Button("Operation Log") {
+                    repository?.showOperationLog()
+                }
+            }
             Divider()
         }
         CommandMenu("Changes") {
             ChangesMenuItems(repository: repository, agents: agents, openSettings: openSettings)
         }
-        CommandMenu("Branch") {
+        // A jj workspace is on a change, never a branch (decision 143).
+        CommandMenu(repository?.isJJWorkspace == true ? "Workspace" : "Branch") {
             if let branch = repository?.branch {
                 BranchMenuItems(
                     branch: branch,
@@ -349,14 +359,18 @@ public struct RepositoryCommands: Commands {
                     .disabled(true)
             }
             Divider()
-            // It names the branch it compares with, as the refs panel's button does.
+            // It names the branch it compares with, as the refs panel's button
+            // does. A jj workspace is never on a branch, so it has none to
+            // review (decision 143).
             let base = repository?.currentReviewBase
-            Button(base.map { "Review Against \($0)" } ?? "Review Branch") {
-                repository?.reviewCurrentBranch()
+            if repository?.isJJWorkspace != true {
+                Button(base.map { "Review Against \($0)" } ?? "Review Branch") {
+                    repository?.reviewCurrentBranch()
+                }
+                .keyboardShortcut(Self.reviewShortcut)
+                .disabled(base == nil)
+                Divider()
             }
-            .keyboardShortcut(Self.reviewShortcut)
-            .disabled(base == nil)
-            Divider()
             Button("Replay History") {
                 repository?.replayHistory()
             }
@@ -405,6 +419,10 @@ private struct ChangesMenuItems: View {
 
     private var changes: SelectedChanges? { repository?.selectedChanges }
     private var composer: CommitComposer? { repository?.composer }
+    /// Whether the worktree is a jj workspace, where git doesn't stage, stash or
+    /// commit (decision 141), so the items that would aren't there, rather
+    /// than off, since they never apply (decision 143).
+    private var isJJ: Bool { repository?.isJJWorkspace == true }
 
     /// The selected file's group, while uncommitted changes are showing.
     private var group: WorktreeChanges.Group? {
@@ -414,7 +432,7 @@ private struct ChangesMenuItems: View {
     /// Whether an agent can write the message now, which needs the changes'
     /// row to be showing, something to describe, and nothing else under way.
     private var canGenerate: Bool {
-        changes?.isSelected == true && composer?.generator.readiness == .ready
+        !isJJ && changes?.isSelected == true && composer?.generator.readiness == .ready
     }
 
     private var discardFileTitle: String {
@@ -423,28 +441,30 @@ private struct ChangesMenuItems: View {
     }
 
     var body: some View {
-        Button("Go to Uncommitted Changes") {
+        Button(isJJ ? "Go to Working Copy" : "Go to Uncommitted Changes") {
             repository?.goToChanges()
         }
         .keyboardShortcut(RepositoryCommands.goToChangesShortcut)
         .disabled(repository?.hasWorkingTreeRow != true)
         Divider()
-        Button(group?.stageTitle ?? "Stage File") {
-            changes?.toggleSelectedFile()
+        if !isJJ {
+            Button(group?.stageTitle ?? "Stage File") {
+                changes?.toggleSelectedFile()
+            }
+            .keyboardShortcut(RepositoryCommands.stageShortcut)
+            .disabled(group == nil)
+            Button("Stage All") {
+                changes?.toggleAll(in: group == .untracked ? .untracked : .unstaged)
+            }
+            .keyboardShortcut(RepositoryCommands.stageAllShortcut)
+            .disabled(changes?.isSelected != true || (changes?.loaded?.unstaged.isEmpty != false && changes?.loaded?.untracked.isEmpty != false))
+            Button("Unstage All") {
+                changes?.toggleAll(in: .staged)
+            }
+            .keyboardShortcut(RepositoryCommands.unstageAllShortcut)
+            .disabled(changes?.isSelected != true || changes?.loaded?.staged.isEmpty != false)
+            Divider()
         }
-        .keyboardShortcut(RepositoryCommands.stageShortcut)
-        .disabled(group == nil)
-        Button("Stage All") {
-            changes?.toggleAll(in: group == .untracked ? .untracked : .unstaged)
-        }
-        .keyboardShortcut(RepositoryCommands.stageAllShortcut)
-        .disabled(changes?.isSelected != true || (changes?.loaded?.unstaged.isEmpty != false && changes?.loaded?.untracked.isEmpty != false))
-        Button("Unstage All") {
-            changes?.toggleAll(in: .staged)
-        }
-        .keyboardShortcut(RepositoryCommands.unstageAllShortcut)
-        .disabled(changes?.isSelected != true || changes?.loaded?.staged.isEmpty != false)
-        Divider()
         Button(discardFileTitle) {
             changes?.discardSelectedFile()
         }
@@ -455,28 +475,43 @@ private struct ChangesMenuItems: View {
         }
         .keyboardShortcut(RepositoryCommands.discardAllShortcut)
         .disabled(repository?.hasWorkingTreeRow != true || changes?.canDiscardEverything() != true)
-        Button("Undo Discard") {
-            changes?.undoDiscard()
+        // jj records the files before it discards, so the Operation Log takes
+        // a discard back (decision 142).
+        if !isJJ {
+            Button("Undo Discard") {
+                changes?.undoDiscard()
+            }
+            .keyboardShortcut(RepositoryCommands.undoDiscardShortcut)
+            .disabled(changes?.discards.isEmpty != false)
         }
-        .keyboardShortcut(RepositoryCommands.undoDiscardShortcut)
-        .disabled(changes?.discards.isEmpty != false)
-        Button(group == nil || group == .untracked ? "Ignore…" : "Stop Tracking and Ignore…") {
-            changes?.ignoreSelectedFile()
+        if !isJJ {
+            Button(group == nil || group == .untracked ? "Ignore…" : "Stop Tracking and Ignore…") {
+                changes?.ignoreSelectedFile()
+            }
+            .keyboardShortcut(RepositoryCommands.ignoreFileShortcut)
+            .disabled(changes?.canIgnoreSelectedFile != true)
+            Divider()
+            Button("Stash Changes") {
+                repository?.stashChanges()
+            }
+            .keyboardShortcut(RepositoryCommands.stashShortcut)
+            .disabled(repository?.canStash != true)
         }
-        .keyboardShortcut(RepositoryCommands.ignoreFileShortcut)
-        .disabled(changes?.canIgnoreSelectedFile != true)
         Divider()
-        Button("Stash Changes") {
-            repository?.stashChanges()
-        }
-        .keyboardShortcut(RepositoryCommands.stashShortcut)
-        .disabled(repository?.canStash != true)
-        Divider()
-        Button("Write Commit Message") {
+        Button(isJJ ? "Write Description" : "Write Commit Message") {
             composer?.askForFocus()
         }
         .keyboardShortcut(RepositoryCommands.writeMessageShortcut)
         .disabled(changes?.isSelected != true)
+        // Generate isn't in a jj workspace's message box (decision 142).
+        if !isJJ { generateItems }
+        // The message's items are a group of their own, apart from making the
+        // commit, as the canvas's Changes menu has them.
+        Divider()
+        commitItems
+    }
+
+    @ViewBuilder private var generateItems: some View {
         Button("Generate Message") {
             composer?.generator.generate(with: agents.generation())
         }
@@ -497,27 +532,41 @@ private struct ChangesMenuItems: View {
             }
             .disabled(openSettings == nil)
         }
-        // The message's items are a group of their own, apart from making the
-        // commit, as the canvas's Changes menu has them.
-        Divider()
+    }
+
+    @ViewBuilder private var commitItems: some View {
         Button(composer?.action.title ?? "Commit") {
             composer?.commit()
         }
         .keyboardShortcut(RepositoryCommands.commitShortcut)
         .disabled(changes?.isSelected != true || composer?.action.isEnabled != true)
-        Button("Commit and Push") {
-            composer?.commitAndPush()
-        }
-        .keyboardShortcut(RepositoryCommands.commitAndPushShortcut)
-        .disabled(changes?.isSelected != true || composer?.action.isEnabled != true || composer?.stoppedWork != nil)
-        Toggle("Amend", isOn: Binding { composer?.isAmending == true } set: { composer?.setAmending($0) })
+        if isJJ {
+            // jj's own ways on from the working copy (decision 142). Undoing
+            // is the Operation Log's, which can take back any of them.
+            Button("Describe") {
+                composer?.describe()
+            }
             .keyboardShortcut(RepositoryCommands.amendShortcut)
-            .disabled(changes?.isSelected != true || composer?.canToggleAmend != true)
-        Divider()
-        Button("Undo Commit") {
-            composer?.undoLastCommit()
+            .disabled(changes?.isSelected != true || composer?.canDescribe != true)
+            Button("New Change") {
+                composer?.startChange()
+            }
+            .disabled(composer?.canStartChange != true)
+        } else {
+            Button("Commit and Push") {
+                composer?.commitAndPush()
+            }
+            .keyboardShortcut(RepositoryCommands.commitAndPushShortcut)
+            .disabled(changes?.isSelected != true || composer?.action.isEnabled != true || composer?.stoppedWork != nil)
+            Toggle("Amend", isOn: Binding { composer?.isAmending == true } set: { composer?.setAmending($0) })
+                .keyboardShortcut(RepositoryCommands.amendShortcut)
+                .disabled(changes?.isSelected != true || composer?.canToggleAmend != true)
+            Divider()
+            Button("Undo Commit") {
+                composer?.undoLastCommit()
+            }
+            .keyboardShortcut(RepositoryCommands.undoCommitShortcut)
+            .disabled(composer?.canUndoLastCommit != true)
         }
-        .keyboardShortcut(RepositoryCommands.undoCommitShortcut)
-        .disabled(composer?.canUndoLastCommit != true)
     }
 }

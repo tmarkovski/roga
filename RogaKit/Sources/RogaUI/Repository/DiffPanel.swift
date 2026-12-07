@@ -84,6 +84,9 @@ struct DiffPanel: View {
                 // and its buttons are the ones it would have under Unstaged.
                 let file = selection.shownSubmodule ?? file
                 SubmoduleButtons(file: file, group: .unstaged, stage: { commands.stage(file) }, update: { commands.update(file) })
+            } else if changes?.isJJWorkspace == true {
+                // Git doesn't stage or discard in a jj workspace (decision 141).
+                EmptyView()
             } else if let changes, let file = selection.file, let group = selection.group, file.isSubmodule {
                 // Once the panel has read the submodule, the buttons go by the
                 // same reading as the words under them.
@@ -178,6 +181,8 @@ struct DiffPanel: View {
                         discardHunk: changes?.hunkDiscard,
                         stageHunk: changes?.hunkStage,
                         unstageHunk: changes?.hunkUnstage,
+                        squashHunk: changes?.hunkSquash,
+                        splitHunk: changes?.hunkSplit,
                         resolveConflict: changes?.conflictResolve,
                         agentIsResolving: selection.file.flatMap { changes?.agentWork[$0.path]?.isWorking } == true
                     )
@@ -239,7 +244,7 @@ struct DiffPanel: View {
 
     @ViewBuilder private var title: some View {
         if let shown = selection.shown {
-            FileTitle(file: shown.file, source: shown.source, conflicts: shown.conflicts)
+            FileTitle(file: shown.file, source: shown.source, conflicts: shown.conflicts, isJJWorkspace: changes?.isJJWorkspace == true)
         } else {
             Text("Diff")
                 .font(.system(size: 13, weight: .medium))
@@ -293,6 +298,8 @@ private struct FileTitle: View {
     let file: DiffFile
     let source: PatchSource
     var conflicts: ConflictSummary?
+    /// Whether the file is in a jj workspace, whose lists have jj's names.
+    var isJJWorkspace = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -320,10 +327,16 @@ private struct FileTitle: View {
 
     private var details: String {
         var details: [String] = []
-        if let group = source.group { details.append(group.title) }
+        if let group = source.group { details.append(isJJWorkspace ? group.jjTitle : group.title) }
         if file.isSubmodule { details.append("Submodule") }
         if let conflicts, conflicts.total > 0 {
-            details.append(conflicts.left == 0 ? "none left" : "\(conflicts.left) of \(conflicts.total) left")
+            if case .worktree = source {
+                details.append(conflicts.left == 0 ? "none left" : "\(conflicts.left) of \(conflicts.total) left")
+            } else {
+                // A recorded change's, which can't be resolved from here
+                // (decision 145).
+                details.append(conflicts.total == 1 ? "1 conflict" : "\(conflicts.total) conflicts")
+            }
         }
         if let oldPath = file.oldPath { details.append("from " + oldPath) }
         if file.oldMode != file.newMode, file.oldMode != 0, file.newMode != 0 {
@@ -427,6 +440,8 @@ private struct DiffText: NSViewRepresentable {
     let discardHunk: ((Int) -> Void)?
     let stageHunk: ((Int) -> Void)?
     let unstageHunk: ((Int) -> Void)?
+    let squashHunk: ((Int) -> Void)?
+    let splitHunk: ((Int) -> Void)?
     let resolveConflict: ((ConflictRequest) -> Void)?
     /// Whether an agent is working on the conflicts showing.
     let agentIsResolving: Bool
@@ -445,6 +460,8 @@ private struct DiffText: NSViewRepresentable {
         controller.discardHunk = discardHunk
         controller.stageHunk = stageHunk
         controller.unstageHunk = unstageHunk
+        controller.squashHunk = squashHunk
+        controller.splitHunk = splitHunk
         controller.resolveConflict = resolveConflict
         if (controller.makeConflictOutline != nil) != agentIsResolving {
             controller.makeConflictOutline = agentIsResolving ? { AgentOutlineView.aroundWork(cornerRadius: 6) } : nil

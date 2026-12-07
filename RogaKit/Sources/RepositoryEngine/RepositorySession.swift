@@ -18,6 +18,9 @@ public actor RepositorySession {
     public nonisolated let trash: FileTrash
     private nonisolated let catFile: CatFileSession
     private nonisolated let watcher: RepositoryWatcher
+    /// How the session reaches jj, or nil when jj doesn't share the
+    /// repository (decision 141).
+    nonisolated let jjAccess: JJAccess?
     /// The latest `git status` in each worktree that more than one look can
     /// share, by the worktree's folder.
     private var statusRuns: [String: StatusRun] = [:]
@@ -41,6 +44,34 @@ public actor RepositorySession {
         // worktree shares.
         catFile = try CatFileSession(git: git, directory: location.commonDirectory)
         watcher = RepositoryWatcher(git: git)
+        jjAccess = location.isJJ ? JJAccess(searchPath: git.installation.searchPath, programs: Programs(sharingWith: git)) : nil
+    }
+
+    /// Whether jj found a jj Roga can run, for a repository jj shares, or nil
+    /// for one it doesn't.
+    public nonisolated func jjLookup() async -> JJ.Lookup? {
+        await jjAccess?.lookup()
+    }
+
+    /// What jj knows that git doesn't, read from the workspace at `worktree`,
+    /// or nil when jj doesn't share the repository or Roga has no jj to run.
+    @concurrent
+    public nonisolated func jjState(in worktree: String) async throws -> JJState? {
+        try await jjAccess?.reader(in: worktree)?.state()
+    }
+
+    /// jj's newest operations, by ID, as its folder lists them now, or nil
+    /// when jj doesn't share the repository. History has them as of when it
+    /// was read, so jj ran since when they differ.
+    public nonisolated func jjOperationHeads() -> [String]? {
+        location.jjRepository.map { JJState.operationHeads(inRepository: $0) }
+    }
+
+    /// jj's newest `limit` operations, newest first, or nil when jj doesn't
+    /// share the repository or Roga has no jj to run.
+    @concurrent
+    public nonisolated func jjOperations(in worktree: String, limit: Int = 200) async throws -> [JJOperation]? {
+        try await jjAccess?.reader(in: worktree)?.operations(limit: limit)
     }
 
     /// Finds the repository that `path` is in and starts a session for it.
@@ -65,7 +96,7 @@ public actor RepositorySession {
         sort: HistoryOrder.Sort,
         firstRows: Int = 100
     ) -> AsyncThrowingStream<History, any Error> {
-        HistoryLoader(git: git, location: location, directory: worktree ?? location.directory, catFile: catFile, firstRows: firstRows)
+        HistoryLoader(git: git, location: location, directory: worktree ?? location.directory, catFile: catFile, jj: jjAccess, firstRows: firstRows)
             .load(sort: sort)
     }
 
@@ -104,11 +135,35 @@ public actor RepositorySession {
     @concurrent
     public nonisolated func worktrees() async throws -> [Worktree] {
         let command = GitCommand(WorktreeListParser.arguments, in: location.commonDirectory)
+        let worktrees: [Worktree]
         do {
-            return try WorktreeListParser.parse(try await git.run(command).output)
+            worktrees = try WorktreeListParser.parse(try await git.run(command).output)
         } catch let error as ParseError {
             throw RepositoryError.unexpectedOutput(command, error.description)
         }
+        guard let jjAccess else { return worktrees }
+        return await Self.namingJJWorkspaces(worktrees, jj: jjAccess)
+    }
+
+    /// Gives each of the worktrees that's a jj workspace jj's name for it. A
+    /// workspace jj has just made has its `HEAD` on jj's own `refs/jj/root`
+    /// until jj next runs there, which isn't a branch anyone checked out. When
+    /// jj can't say, the worktrees are as git listed them.
+    @concurrent
+    private static func namingJJWorkspaces(_ worktrees: [Worktree], jj: JJAccess) async -> [Worktree] {
+        var worktrees = worktrees
+        for index in worktrees.indices where worktrees[index].branch?.hasPrefix("refs/jj/") == true {
+            worktrees[index].branch = nil
+        }
+        guard let folder = worktrees.first(where: { !$0.isBare && RepositoryLocation.isJJWorkspace($0.path) })?.path,
+              let reader = await jj.reader(in: folder),
+              let workspaces = try? await reader.workspaces()
+        else { return worktrees }
+        let state = JJState(workspaces: workspaces)
+        for index in worktrees.indices {
+            worktrees[index].jjWorkspace = state.workspace(at: worktrees[index].path)?.name
+        }
+        return worktrees
     }
 
     /// Mends the links between the repository and a linked worktree that moved to
@@ -717,6 +772,21 @@ public actor RepositorySession {
     public func push(_ push: Push, in worktree: String) async throws {
         await clearTheWayForSomeone()
         _ = try await Self.run(push.arguments, in: worktree, git: git)
+    }
+
+    /// Pushes a bookmark through jj from a jj workspace, first moving it to
+    /// `commit` when that's given, once any fetch that's running has stopped
+    /// (decision 142).
+    ///
+    /// - Throws: `JJError` when jj refuses, as for a change with no
+    ///   description, or `JJUnavailable` without a jj Roga can run.
+    public func push(_ push: JJPush, in worktree: String) async throws {
+        await clearTheWayForSomeone()
+        let writer = try await jjWriter(in: worktree)
+        if let move = push.move {
+            try await writer.setBookmark(push.bookmark, to: move.commit, allowingBackwards: move.isBackwards)
+        }
+        try await writer.push(bookmark: push.bookmark, to: push.remote)
     }
 
     /// Finds out what deleting a branch would come to, without changing anything.

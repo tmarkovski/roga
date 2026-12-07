@@ -40,6 +40,9 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
         public var pointAtRow: (Int?) -> Void = { _ in }
         /// Says that the user pressed Escape in the list.
         public var cancel: () -> Void = {}
+        /// Says that the user clicked Resolve… on the row where a conflict
+        /// starts (decision 145).
+        public var resolveConflict: (Int) -> Void = { _ in }
 
         public init(
             count: @escaping () -> Int,
@@ -255,7 +258,30 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
     }
 
     @objc private func clicked() {
-        reportClick(onRow: tableView.clickedRow, modifiers: NSApp.currentEvent?.modifierFlags ?? [])
+        let modifiers = NSApp.currentEvent?.modifierFlags ?? []
+        if let event = NSApp.currentEvent, modifiers.intersection([.command, .shift]).isEmpty,
+           let row = resolveButton(at: tableView.convert(event.locationInWindow, from: nil)) {
+            source.resolveConflict(row)
+        }
+        reportClick(onRow: tableView.clickedRow, modifiers: modifiers)
+    }
+
+    /// The row whose Resolve… button is at a point in the table, if there's
+    /// one there (decision 145). The button is drawn, so this works out where
+    /// it is from what the row shows, as finding a badge does.
+    func resolveButton(at point: NSPoint) -> Int? {
+        let row = tableView.row(at: point)
+        guard row >= 0 else { return nil }
+        let content = source.content(row)
+        guard case .start(canResolve: true) = content.conflict, let subject = content.subject else { return nil }
+        let frame = tableView.frameOfCell(atColumn: 0, row: row)
+        let layout = CommitRowLayout(content: content, size: frame.size)
+        let placement = ConflictPlacement(
+            mark: .start(canResolve: true), subject: subject, subjectStyle: CommitCellView.subjectStyle(of: content), layout: layout, size: frame.size
+        )
+        let inRow = NSPoint(x: point.x - frame.minX, y: point.y - frame.minY)
+        guard let button = placement.resolveButton, button.contains(inRow) else { return nil }
+        return row
     }
 
     /// A click on the row that's already the only one selected reports it again,

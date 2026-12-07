@@ -188,11 +188,13 @@ final class CommitCellView: NSView {
             path.stroke()
         }
         let layout = CommitRowLayout(content: content, size: bounds.size)
+        content.stackLine?.draw(height: bounds.height)
         if let lanes = content.lanes {
             LaneRenderer.draw(
                 lanes, at: CommitRowLayout.graphX, height: bounds.height,
                 isHollow: content.isWorkingTree, isCurrent: content.isCurrent,
-                ringColor: GitColors.remote(content.currentSlot).mark, isFaded: content.isFaded
+                ringColor: GitColors.remote(content.currentSlot).mark, isFaded: content.isFaded,
+                conflict: content.conflict
             )
         }
         // The text and badges are faded as one layer, so that a badge's text
@@ -211,7 +213,11 @@ final class CommitCellView: NSView {
         }
         for column in layout.columns {
             if let text = column.text {
-                draw(text, at: column.x, width: column.width, style: column.style)
+                if column.stress > 0 {
+                    drawStressed(text, stress: column.stress, at: column.x, width: column.width)
+                } else {
+                    draw(text, at: column.x, width: column.width, style: column.style)
+                }
             }
         }
         // A signed commit has a shield after its short ID, in the author's and
@@ -224,21 +230,141 @@ final class CommitCellView: NSView {
             drawBadge(content.badges[index], in: frame, isHovered: index == hoveredBadge)
         }
         if let subject = content.subject, layout.subjectMaxX > layout.subjectX {
-            let style = content.isWarning ? Style.warningSubject
-                : content.isWorkingTree ? Style.uncommittedSubject
-                : content.isCurrent ? Style.currentSubject
-                : Style.subject
-            draw(subject, at: layout.subjectX, width: layout.subjectMaxX - layout.subjectX, style: style)
-            if let body = content.body, !body.isEmpty { drawBody(body, after: subject, in: style, layout: layout) }
+            let style = Self.subjectStyle(of: content)
+            if let conflict = content.conflict {
+                drawConflicted(subject, mark: conflict, body: content.body, style: style, layout: layout)
+            } else {
+                draw(subject, at: layout.subjectX, width: layout.subjectMaxX - layout.subjectX, style: style)
+                if let body = content.body, !body.isEmpty { drawBody(body, after: subject, in: style, layout: layout) }
+            }
         }
+    }
+
+    /// How a row's subject is drawn.
+    static func subjectStyle(of content: CommitRowContent) -> Style {
+        content.isWarning ? Style.warningSubject
+            : content.isWorkingTree || content.isUndescribed ? Style.uncommittedSubject
+            : content.isCurrent ? Style.currentSubject
+            : Style.subject
+    }
+
+    /// What follows a conflicted jj change's subject when where its conflict
+    /// starts isn't known, in the subject's room, which a long subject gives
+    /// up first.
+    static let conflictWord = "Conflict"
+
+    /// A conflicted change's subject, what follows it, and its body after
+    /// that while there's room: the word Conflict, a Starts here pill with
+    /// Resolve… after it, or From and the change where the conflict starts
+    /// (decision 145).
+    private func drawConflicted(_ subject: String, mark: ConflictMark, body: String?, style: Style, layout: CommitRowLayout) {
+        let placement = ConflictPlacement(mark: mark, subject: subject, subjectStyle: style, layout: layout, size: bounds.size)
+        if placement.subjectWidth > 0 {
+            draw(subject, at: layout.subjectX, width: placement.subjectWidth, style: style)
+        }
+        if placement.markWidth > 0 {
+            switch mark {
+            case .conflicted:
+                draw(Self.conflictWord, at: placement.markX, width: placement.markWidth, style: Style.conflict)
+            case .start:
+                drawStartsHere(at: placement.markX, width: placement.markWidth)
+                if let button = placement.resolveButton { drawResolveButton(in: button) }
+            case .carried(let from, let stress):
+                drawCarried(from: from, stress: stress, at: placement.markX, width: placement.markWidth)
+            }
+        }
+        if let body, !body.isEmpty {
+            drawBody(body, from: placement.bodyX, maxX: layout.subjectMaxX)
+        }
+    }
+
+    /// The red pill that says a conflict starts here: a warning icon and
+    /// Starts here, in white.
+    private func drawStartsHere(at x: CGFloat, width: CGFloat) {
+        let height = ConflictPlacement.pillHeight
+        let pill = NSRect(x: x, y: ((bounds.height - height) / 2).rounded(.down), width: width, height: height)
+        NSGraphicsContext.current?.saveGraphicsState()
+        defer { NSGraphicsContext.current?.restoreGraphicsState() }
+        let shape = NSBezierPath(roundedRect: pill, xRadius: ConflictPlacement.pillRadius, yRadius: ConflictPlacement.pillRadius)
+        GitColors.red.setFill()
+        shape.fill()
+        shape.addClip()
+        var textX = pill.minX + ConflictPlacement.pillPadding
+        if let icon = Self.warningIcon(color: .white) {
+            draw(icon, at: textX, in: pill)
+        }
+        textX += ConflictPlacement.iconSize + ConflictPlacement.iconGap
+        draw(ConflictPlacement.startWords, at: textX, width: pill.maxX - textX, style: Style.startsHere)
+    }
+
+    /// The Resolve… button after Starts here, in ink, which the list's
+    /// controller presses from where it is.
+    private func drawResolveButton(in frame: NSRect) {
+        let radius = ConflictPlacement.buttonRadius
+        NSColor.labelColor.setFill()
+        NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius).fill()
+        draw(ConflictPlacement.resolveWords, at: frame.minX + ConflictPlacement.buttonPadding, width: frame.width - 2 * ConflictPlacement.buttonPadding, style: Style.resolveButton)
+    }
+
+    /// From and the change a carried conflict starts in, in gray, after a red
+    /// warning icon.
+    private func drawCarried(from change: String, stress: Int, at x: CGFloat, width: CGFloat) {
+        let maxX = x + width
+        let line = NSRect(x: x, y: 0, width: width, height: bounds.height)
+        if let icon = Self.warningIcon(color: GitColors.red), ConflictPlacement.iconSize <= width {
+            draw(icon, at: x, in: line)
+        }
+        var textX = x + ConflictPlacement.iconSize + ConflictPlacement.iconGap
+        let words = CommitRowLayout.width(of: ConflictPlacement.fromWords, in: Style.carriedFrom)
+        draw(ConflictPlacement.fromWords, at: textX, width: max(0, min(words, maxX - textX)), style: Style.carriedFrom)
+        textX += words + 4
+        guard textX < maxX else { return }
+        let split = change.index(change.startIndex, offsetBy: min(stress, change.count))
+        let string = NSMutableAttributedString(string: String(change[..<split]), attributes: Style.stressedCarriedChange.attributes)
+        string.append(NSAttributedString(string: String(change[split...]), attributes: Style.carriedChange.attributes))
+        string.draw(with: textFrame(at: textX, width: maxX - textX, style: Style.carriedChange), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+
+    private struct WarningKey: Hashable {
+        var isWhite: Bool
+        var isDark: Bool
+        var theme: ColorTheme
+    }
+
+    /// The warning icons made so far, white for the pill and red after From.
+    private static var warningIcons: [WarningKey: NSImage] = [:]
+
+    private static func warningIcon(color: NSColor) -> NSImage? {
+        let isDark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let key = WarningKey(isWhite: color == .white, isDark: isDark, theme: ColorTheme.current)
+        if let icon = warningIcons[key] { return icon }
+        let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .bold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+        let icon = Icon.warning.nsImage?.withSymbolConfiguration(configuration)
+        warningIcons[key] = icon
+        return icon
+    }
+
+    /// A short ID whose first `stress` letters are darker and heavier, as jj
+    /// draws a change ID's shortest prefix.
+    private func drawStressed(_ text: String, stress: Int, at x: CGFloat, width: CGFloat) {
+        let split = text.index(text.startIndex, offsetBy: min(stress, text.count))
+        let string = NSMutableAttributedString(string: String(text[..<split]), attributes: Style.stressedShortID.attributes)
+        string.append(NSAttributedString(string: String(text[split...]), attributes: Style.shortID.attributes))
+        string.draw(with: textFrame(at: x, width: width, style: Style.shortID), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
     /// Draws the body in whatever room the subject leaves, if that's enough to
     /// be worth reading.
     private func drawBody(_ body: String, after subject: String, in subjectStyle: Style, layout: CommitRowLayout) {
         let subjectWidth = ceil((subject as NSString).size(withAttributes: subjectStyle.attributes).width)
-        let x = layout.subjectX + subjectWidth + CommitRowLayout.bodyGap
-        let width = layout.subjectMaxX - x
+        drawBody(body, from: layout.subjectX + subjectWidth + CommitRowLayout.bodyGap, maxX: layout.subjectMaxX)
+    }
+
+    /// Draws the body from `x`, if there's enough room before `maxX` to be worth
+    /// reading.
+    private func drawBody(_ body: String, from x: CGFloat, maxX: CGFloat) {
+        let width = maxX - x
         guard width >= CommitRowLayout.minimumBodyWidth else { return }
         // Laying out text takes time in proportion to its length, so this leaves
         // out what can't fit, going by how narrow a line's characters can average.
@@ -300,7 +426,7 @@ final class CommitCellView: NSView {
             NSRect(x: textMaxX.rounded(), y: rect.midY - 6, width: 1, height: 12).fill()
             textMaxX -= CommitRowLayout.badgeDividerGap
         }
-        draw(name, at: textX, width: max(0, textMaxX - textX), style: look.style)
+        draw(name, at: textX, width: max(0, textMaxX - textX), style: badge.jjBookmark == .deletedHere ? look.struckStyle : look.style)
     }
 
     private func draw(_ icon: NSImage, at x: CGFloat, in rect: NSRect) {
@@ -329,7 +455,7 @@ final class CommitCellView: NSView {
     fileprivate static func icon(for kind: CommitRowContent.Badge.Kind) -> NSImage? {
         switch kind {
         case .tag: symbol(.tag, size: 8.5, weight: .regular, for: kind)
-        case .currentBranch, .detachedHead, .branch, .remoteBranch, .mark: nil
+        case .currentBranch, .detachedHead, .branch, .remoteBranch, .mark, .currentWorkspace, .workspace: nil
         }
     }
 
@@ -382,11 +508,13 @@ final class CommitCellView: NSView {
         let attributes: [NSAttributedString.Key: Any]
         let lineHeight: CGFloat
 
-        init(font: NSFont, color: NSColor) {
+        init(font: NSFont, color: NSColor, isStruck: Bool = false) {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
             self.font = font
-            attributes = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+            if isStruck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            self.attributes = attributes
             lineHeight = ceil(font.ascender - font.descender)
         }
 
@@ -396,10 +524,24 @@ final class CommitCellView: NSView {
         /// The words of the row for uncommitted changes, in the gray of the
         /// author and date, because they aren't a commit on the branch yet, as
         /// its hollow dot says (decision 86). A faded row says the same of a
-        /// commit a pull would bring, but fading would dim the dot too.
+        /// commit a pull would bring, but fading would dim the dot too. A jj
+        /// change with no description has its words in it too (decision 142).
         static let uncommittedSubject = Style(font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
         static let detail = Style(font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
         static let shortID = Style(font: .monospacedSystemFont(ofSize: 11.5, weight: .regular), color: .tertiaryLabelColor)
+        /// The letters of a jj change ID that are enough to name it, in full
+        /// color (decision 141).
+        static let stressedShortID = Style(font: .monospacedSystemFont(ofSize: 11.5, weight: .semibold), color: .labelColor)
+        /// The word after a conflicted jj change's subject.
+        static let conflict = Style(font: .systemFont(ofSize: 12, weight: .semibold), color: GitColors.red)
+        /// Starts here, in white on its red pill (decision 145).
+        static let startsHere = Style(font: .systemFont(ofSize: 12, weight: .semibold), color: .white)
+        /// Resolve…, in the window's color on ink.
+        static let resolveButton = Style(font: .systemFont(ofSize: 12, weight: .medium), color: .windowBackgroundColor)
+        /// From, before the change a carried conflict starts in.
+        static let carriedFrom = Style(font: .systemFont(ofSize: 12), color: .secondaryLabelColor)
+        static let carriedChange = Style(font: .monospacedSystemFont(ofSize: 11.5, weight: .regular), color: .secondaryLabelColor)
+        static let stressedCarriedChange = Style(font: .monospacedSystemFont(ofSize: 11.5, weight: .semibold), color: .secondaryLabelColor)
 
     }
 
@@ -414,6 +556,9 @@ final class CommitCellView: NSView {
         let edge: NSColor
         let text: NSColor
         let style: Style
+        /// For the name of a remote's copy of a bookmark deleted here
+        /// (decision 142).
+        let struckStyle: Style
         /// For the remote's name after a branch's.
         let remoteStyle: Style
         /// Whether its clouds take its text's color rather than each its own
@@ -425,6 +570,7 @@ final class CommitCellView: NSView {
             self.edge = edge
             self.text = text
             style = Style(font: .systemFont(ofSize: 11, weight: weight), color: text)
+            struckStyle = Style(font: .systemFont(ofSize: 11, weight: weight), color: text, isStruck: true)
             remoteStyle = Style(font: .systemFont(ofSize: 11), color: text)
             self.cloudsTakeText = cloudsTakeText
         }
@@ -447,6 +593,9 @@ final class CommitCellView: NSView {
         }
 
         private static let others = BadgeLook(fill: plainFill, edge: plainEdge, text: GitColors.color(light: 0x55554F, dark: 0xC4C4BE))
+        /// A jj bookmark that's conflicted, in the red of a conflicted change's
+        /// cross (decision 142).
+        private static let conflicted = BadgeLook(fill: plainFill, edge: GitColors.red, text: GitColors.red)
         /// A mark isn't a ref, so it's lighter, and its edge is dashed.
         private static let mark = BadgeLook(fill: plainFill, edge: plainEdge, text: GitColors.color(light: 0x6E6E68, dark: 0xA8A8A2), weight: .regular)
 
@@ -471,10 +620,15 @@ final class CommitCellView: NSView {
         }
 
         static func of(_ badge: CommitRowContent.Badge) -> BadgeLook {
+            if badge.jjBookmark == .conflicted { return conflicted }
             let slot = badge.colors.slot.map { $0 % GitColors.remoteColorCount }
             switch badge.kind {
             case .currentBranch, .detachedHead: return look(.here(slot))
             case .branch: return look(.yours(slot))
+            // A workspace has no remote, so it's gray: filled for this one,
+            // outlined for the others.
+            case .currentWorkspace: return look(.here(nil))
+            case .workspace: return look(.yours(nil))
             case .remoteBranch, .tag: return others
             case .mark: return mark
             }
@@ -499,6 +653,8 @@ struct CommitRowLayout {
         var x: CGFloat
         var width: CGFloat
         var style: CommitCellView.Style
+        /// How many of the text's first letters are stressed, for a jj change ID.
+        var stress = 0
     }
 
     static let graphX = inset - LaneRenderer.spacing / 2
@@ -566,7 +722,7 @@ struct CommitRowLayout {
         for column in columns where !content.isWorkingTree {
             guard right - column.width - Self.gap >= subjectRoom else { break }
             right -= column.width
-            self.columns.append(Column(text: column.text, x: right, width: column.width, style: column.style))
+            self.columns.append(Column(text: column.text, x: right, width: column.width, style: column.style, stress: self.columns.isEmpty ? content.shortIDStress : 0))
             right -= Self.gap
         }
         // The shield always fits after the short ID: a short ID too long for

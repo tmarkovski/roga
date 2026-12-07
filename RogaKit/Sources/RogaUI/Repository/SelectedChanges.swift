@@ -54,6 +54,11 @@ final class SelectedChanges {
     /// Whether everything can go now, which it can't while something else is running
     /// or the worktree is stuck partway, since `git reset --hard` would end a merge.
     @ObservationIgnored var canDiscardEverything: () -> Bool = { true }
+    /// Whether the worktree is a jj workspace, where nothing here writes git's
+    /// index or its files: jj has no staging area, and keeps everything on disk
+    /// in the working copy's change (decision 141). The lists only show what
+    /// changed.
+    @ObservationIgnored var isJJWorkspace = false
     /// Asks the worktree's model to look at what changed, for when the row isn't selected.
     @ObservationIgnored var lookAgain: () -> Void = {}
     /// Asks the worktree's model to select the row for uncommitted changes.
@@ -490,6 +495,97 @@ final class SelectedChanges {
         }
     }
 
+    // MARK: jj
+
+    /// Changes the working copy through jj, in a jj workspace (decision 142).
+    @ObservationIgnored var jjEdits: JJEdits?
+    /// The description Split gives what it splits out: what's in the message
+    /// box, or the working copy's own description when the box is empty,
+    /// which is where jj's editor would start.
+    @ObservationIgnored var jjMessage: () -> String = { "" }
+    /// Empties the message box once Split has used what was in it, unless
+    /// it's been changed since.
+    @ObservationIgnored var jjMessageUsed: (String) -> Void = { _ in }
+    /// Whether the working copy is stale, so that jj refuses to run until it's
+    /// updated.
+    @ObservationIgnored var jjWorkspaceIsStale: () -> Bool = { false }
+
+    /// Whether a file of a group in a jj workspace can be squashed, split or
+    /// discarded by itself. A conflict waits for conflict stacks, and jj has
+    /// a submodule's commit but not its files.
+    static func jjCanEdit(_ file: DiffFile, in group: WorktreeChanges.Group) -> Bool {
+        group != .conflicted && group != .staged && !file.isSubmodule
+    }
+
+    /// Whether a jj edit can start now.
+    var canRunJJEdit: Bool {
+        isJJWorkspace && jjEdits?.canRun == true && !jjWorkspaceIsStale()
+    }
+
+    /// Moves a file into the working copy's parent.
+    func jjSquash(_ file: DiffFile, in group: WorktreeChanges.Group) {
+        guard canRunJJEdit, Self.jjCanEdit(file, in: group) else { return }
+        jjEdits?.run(.squash(.files([file.path])), .squash)
+    }
+
+    /// Moves a file into a change of its own, under what's left.
+    func jjSplit(_ file: DiffFile, in group: WorktreeChanges.Group) {
+        guard canRunJJEdit, Self.jjCanEdit(file, in: group) else { return }
+        let message = jjMessage()
+        jjEdits?.run(.split(.files([file.path]), message: message), .split) { [weak self] in self?.jjMessageUsed(message) }
+    }
+
+    /// Takes a file back to how it is in the working copy's parent.
+    func jjDiscard(_ file: DiffFile, in group: WorktreeChanges.Group) {
+        guard canRunJJEdit, Self.jjCanEdit(file, in: group) else { return }
+        jjEdits?.run(.discard(.files([file.path])), .discard)
+    }
+
+    /// What squashes a hunk of the working copy's diff into its parent, by the
+    /// index of its header among the patch's lines, or nil when the hunks
+    /// showing can't go on their own.
+    var hunkSquash: ((Int) -> Void)? {
+        guard showsJJHunks else { return nil }
+        return { [weak self] header in self?.jjHunk(at: header, placedOn: .old, words: .squash) { .squash(.hunk($0)) } }
+    }
+
+    /// What splits a hunk into a change of its own, or nil when the hunks
+    /// showing can't go on their own.
+    var hunkSplit: ((Int) -> Void)? {
+        guard showsJJHunks else { return nil }
+        return { [weak self] header in
+            guard let self else { return }
+            let message = jjMessage()
+            jjHunk(at: header, placedOn: .old, words: .split, then: { [weak self] in self?.jjMessageUsed(message) }) { .split(.hunk($0), message: message) }
+        }
+    }
+
+    /// Whether the diff showing is the working copy's hunks, in a jj
+    /// workspace, which can each go on their own. As with staging, the only
+    /// hunk of a file that's new or gone is the whole file (decision 74).
+    private var showsJJHunks: Bool {
+        guard isJJWorkspace, let shown = selectedFile.shown, case .worktree(_, .unstaged, _) = shown.source,
+              shown.file.status == .modified, !shown.file.isSubmodule, case .patch(let document) = shown.content, document.layout == .hunks
+        else { return false }
+        return true
+    }
+
+    /// Cuts a hunk out of the patch showing and runs a jj edit with it. Squash
+    /// and split place it on the parent's version, which is what git's index
+    /// has in a jj workspace, and discarding places it on the file on disk.
+    private func jjHunk(
+        at header: Int,
+        placedOn side: HunkPatch.Side,
+        words: JJEdits.Words,
+        then: @escaping () -> Void = {},
+        edit: (HunkPatch) -> JJEdit
+    ) {
+        guard canRunJJEdit, showsJJHunks, let taken = takeHunk(at: header, placedOn: side) else { return }
+        // Reading the files again lets the patch's hunks go again, whatever jj
+        // said, and shows what it did.
+        jjEdits?.run(edit(taken.hunk), words, then: then) { [weak self] in self?.refresh() }
+    }
+
     // MARK: Discarding
 
     /// Something thrown away that can still be brought back (decision 39).
@@ -525,11 +621,13 @@ final class SelectedChanges {
     /// Whether the file selected has something to discard.
     var canDiscardSelectedFile: Bool {
         guard let file = selectedFile.file, let group = selectedFile.group else { return false }
+        if isJJWorkspace { return canRunJJEdit && Self.jjCanEdit(file, in: group) }
         return group.discarding(file) != nil
     }
 
     func discardSelectedFile() {
         guard let file = selectedFile.file, let group = selectedFile.group else { return }
+        if isJJWorkspace { return jjDiscard(file, in: group) }
         discard(file, in: group)
     }
 
@@ -560,6 +658,8 @@ final class SelectedChanges {
     /// the row can be right-clicked while its files aren't loaded.
     func askToDiscardEverything() {
         guard canDiscardEverything() else { return }
+        // jj asks its own question, and the Operation Log brings it all back.
+        if isJJWorkspace { return jjEdits?.run(.discardEverything, .discardEverything) ?? () }
         preparingDiscard = Task {
             do {
                 let changes = try await session.status(in: worktree)
@@ -602,7 +702,7 @@ final class SelectedChanges {
 
     /// Whether the file selected can be ignored.
     var canIgnoreSelectedFile: Bool {
-        guard isSelected, let file = selectedFile.file, let group = selectedFile.group else { return false }
+        guard !isJJWorkspace, isSelected, let file = selectedFile.file, let group = selectedFile.group else { return false }
         return Self.canIgnore(file, in: group)
     }
 
@@ -644,6 +744,10 @@ final class SelectedChanges {
     /// What takes a hunk of the diff out of the file, by the index of its header among
     /// the patch's lines, or nil when the hunks showing can't be taken out on their own.
     var hunkDiscard: ((Int) -> Void)? {
+        if isJJWorkspace {
+            guard showsJJHunks else { return nil }
+            return { [weak self] header in self?.jjHunk(at: header, placedOn: .new, words: .discard) { .discard(.hunk($0)) } }
+        }
         guard showsHunks(under: .unstaged) else { return nil }
         return { [weak self] header in self?.discardHunk(at: header) }
     }
@@ -681,7 +785,7 @@ final class SelectedChanges {
     /// only hunk of a file that's new or gone is the whole file, and a whole file has
     /// no hunks (decision 74).
     private func showsHunks(under group: WorktreeChanges.Group) -> Bool {
-        guard let shown = selectedFile.shown, case .worktree(_, let shownGroup, _) = shown.source, shownGroup == group,
+        guard !isJJWorkspace, let shown = selectedFile.shown, case .worktree(_, let shownGroup, _) = shown.source, shownGroup == group,
               shown.file.status == .modified, case .patch(let document) = shown.content, document.layout == .hunks
         else { return false }
         return true
@@ -721,7 +825,8 @@ final class SelectedChanges {
     /// on a large repository, waiting for git and then for a new list after each
     /// press of Space would feel slow. A new list follows and corrects the counts.
     private func apply(_ change: IndexChange, from group: WorktreeChanges.Group) {
-        guard let loaded else { return }
+        // Everything that stages, unstages, discards or ignores comes here.
+        guard !isJJWorkspace, let loaded else { return }
         let before = rows(of: loaded).filter { $0.file != nil }
         let path = selectedFile.file?.path
         let isMovingSelection = selectedFile.group == group && path.map { path in change.files.contains { $0.path == path } } == true

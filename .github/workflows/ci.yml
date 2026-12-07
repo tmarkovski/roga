@@ -22,17 +22,22 @@ env:
 
 jobs:
   package:
-    name: RogaKit with git ${{ matrix.git }}
+    name: RogaKit with git ${{ matrix.git }} and jj ${{ matrix.jj }}
     runs-on: xcode-27
     strategy:
       fail-fast: false
       matrix:
         include:
-          # The oldest git Roga supports (decision 8), built from source.
+          # The oldest git Roga supports (decision 8), built from source, and
+          # the oldest jj it reads (decision 141), from jj's own release.
           - git: 2.45.0
             sha256: 0aac200bd06476e7df1ff026eb123c6827bc10fe69d2823b4bf2ebebe5953429
-          # The git that comes with the runner image, which is kept current.
+            jj: 0.48.0
+            jj-sha256: b07c08bb399066b4997322f368a2b55c0cac904e20027a2cd8ba0dbbcca65ede
+          # The git that comes with the runner image, which is kept current,
+          # and jj's newest release.
           - git: newest
+            jj: newest
     steps:
       - uses: actions/checkout@v7
 
@@ -53,6 +58,19 @@ jobs:
         run: echo "$HOME/git-${{ matrix.git }}/bin" >> "$GITHUB_PATH"
 
       - run: git version
+
+      # The tests that read a jj repository run only where jj 0.48 or later is
+      # installed (decision 141). Homebrew's formula on the runner is older,
+      # because runners don't update Homebrew, so this takes jj's own release.
+      - name: Install jj ${{ matrix.jj }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Scripts/install-jj.sh "${{ matrix.jj }}" "$HOME/jj-${{ matrix.jj }}" "${{ matrix.jj-sha256 }}"
+          echo "$HOME/jj-${{ matrix.jj }}" >> "$GITHUB_PATH"
+
+      - run: jj --version
+
       - run: swift build --package-path RogaKit --build-tests
 
       # A few tests at a time, as many as the runner has cores, for the reason
