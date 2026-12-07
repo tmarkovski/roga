@@ -128,6 +128,10 @@ final class CommitComposer {
     /// current branch, or before a branch's first commit the one `HEAD`
     /// names. It's nil for a detached `HEAD`.
     @ObservationIgnored var currentBranch: () -> String? = { nil }
+    /// Whether the worktree is a jj workspace, where a git commit would leave
+    /// the old working copy behind as a change with no description, so nothing
+    /// here commits (decision 141).
+    @ObservationIgnored var isJJWorkspace = false
     /// Selects a commit that was just made, when nothing's left to commit.
     @ObservationIgnored var select: (ObjectID) -> Void = { _ in }
     /// Selects the row for uncommitted changes, as soon as it's there.
@@ -226,7 +230,7 @@ final class CommitComposer {
 
     /// Whether there's a commit to amend, and nothing partway through in the way.
     var canAmend: Bool {
-        stoppedWork == nil && changes.loaded?.head != nil
+        !isJJWorkspace && stoppedWork == nil && changes.loaded?.head != nil
     }
 
     /// Whether Amend can be turned on or off now: there's a commit to amend, and
@@ -306,6 +310,7 @@ final class CommitComposer {
     /// What the button says and whether it can be pressed.
     var action: Action {
         if phase == .committing { return Action(title: "Committing…", isEnabled: false) }
+        if isJJWorkspace { return Action(title: buttonTitle, isEnabled: false) }
         // Nothing commits while git is busy, while an agent is still writing
         // the message, or while Amend hasn't put the commit's message in the
         // box, which until then has the draft for a new commit.
@@ -509,7 +514,7 @@ final class CommitComposer {
     /// which undoing refuses anyway. Undoing asks git in any case, which also
     /// refuses when the commit went to some other remote branch.
     var canUndoLastCommit: Bool {
-        guard lastCommit != nil, !branch.isBusy else { return false }
+        guard !isJJWorkspace, lastCommit != nil, !branch.isBusy else { return false }
         guard let status = branch.status, status.upstream != nil else { return true }
         return status.ahead > 0
     }

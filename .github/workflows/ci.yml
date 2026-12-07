@@ -53,6 +53,13 @@ jobs:
         run: echo "$HOME/git-${{ matrix.git }}/bin" >> "$GITHUB_PATH"
 
       - run: git version
+
+      # The tests that read a jj repository run only where jj is installed
+      # (decision 141). Homebrew has the newest release.
+      - name: Install jj
+        run: brew install jj
+      - run: jj --version
+
       - run: swift build --package-path RogaKit --build-tests
 
       # A few tests at a time, as many as the runner has cores, for the reason

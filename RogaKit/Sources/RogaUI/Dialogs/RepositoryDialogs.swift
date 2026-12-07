@@ -12,6 +12,7 @@ enum RepositoryDialog: Identifiable {
     case ignore(PendingIgnore, dismiss: () -> Void)
     case addRemote(dismiss: () -> Void)
     case gitFix(DialogContent)
+    case operationLog(dismiss: () -> Void)
 
     var id: String {
         switch self {
@@ -21,13 +22,14 @@ enum RepositoryDialog: Identifiable {
         case .reset: "reset"
         case .ignore: "ignore"
         case .addRemote: "addRemote"
+        case .operationLog: "operationLog"
         }
     }
 
     func dismiss() {
         switch self {
         case .message(let content), .gitFix(let content): content.dismiss()
-        case .pull(_, let dismiss), .branchChoice(_, let dismiss), .reset(_, let dismiss), .ignore(_, let dismiss), .addRemote(let dismiss): dismiss()
+        case .pull(_, let dismiss), .branchChoice(_, let dismiss), .reset(_, let dismiss), .ignore(_, let dismiss), .addRemote(let dismiss), .operationLog(let dismiss): dismiss()
         }
     }
 }
@@ -66,6 +68,8 @@ struct RepositoryDialogs: ViewModifier {
                     AddRemoteSheet(model: model)
                 case .gitFix(let content):
                     GitFixSheet(model: model.gitFix, agents: agents, shown: content)
+                case .operationLog:
+                    OperationLogSheet(model: model)
                 }
             }
             // For the agent popover under a Fix button's chevron.
@@ -185,7 +189,9 @@ extension RepositoryModel {
         if let pendingCherryPick { return .message(dialog(for: pendingCherryPick)) }
         if let pendingDiscard = selectedChanges.pendingDiscard { return .message(selectedChanges.dialog(for: pendingDiscard)) }
         if let pendingIgnore = selectedChanges.pendingIgnore { return .ignore(pendingIgnore) { [weak self] in self?.selectedChanges.pendingIgnore = nil } }
-        return branch.dialog(offering: fix)
+        if let dialog = branch.dialog(offering: fix) { return dialog }
+        if operationLog != nil { return .operationLog { [weak self] in self?.operationLog = nil } }
+        return nil
     }
 
     private func gitFixOffer(_ setup: GenerationSetup?) -> GitFixOffer {

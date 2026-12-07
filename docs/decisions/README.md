@@ -148,3 +148,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [138](0138-put-the-branch-row-on-one-line-with-the-buttons-gray-under-the-pointer.md) | Put the branch row on one line, with the buttons' gray under the pointer | Accepted |
 | [139](0139-draw-the-branch-rows-popovers-as-rogas-own-cards.md) | Draw the branch row's popovers as Roga's own cards | Accepted |
 | [140](0140-draw-a-conflicts-band-and-its-sides-as-the-canvas-does.md) | Draw a conflict's band and its sides as the canvas does | Accepted |
+| [141](0141-make-roga-jj-aware-with-git-still-the-only-engine.md) | Make Roga jj-aware, with git still the only engine | Accepted |

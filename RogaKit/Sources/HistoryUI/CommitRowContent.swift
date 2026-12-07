@@ -17,10 +17,17 @@ public struct CommitRowContent: Hashable {
             /// Not a ref, but what the panels say this commit is to what they
             /// show, such as a branch's merge base (decision 56).
             case mark
+            /// The jj workspace this worktree is, as `name@`, on the row for its
+            /// uncommitted changes, which are its working copy (decision 141).
+            case currentWorkspace
+            /// Another jj workspace, as `name@`, on its working copy's row, or on
+            /// its parent's when the working copy says and changes nothing.
+            case workspace
 
-            /// Whether this is where `HEAD` is.
+            /// Whether this is where `HEAD` is, or in a jj workspace, where the
+            /// working copy is.
             var isCurrent: Bool {
-                self == .currentBranch || self == .detachedHead
+                self == .currentBranch || self == .detachedHead || self == .currentWorkspace
             }
         }
 
@@ -111,7 +118,7 @@ public struct CommitRowContent: Hashable {
             let slot: Int? = switch kind {
             case .currentBranch, .branch: tracks.flatMap(order.slot(ofRemoteBranch:))
             case .remoteBranch: badge.refName.flatMap(order.slot(ofRemoteBranch:))
-            case .detachedHead, .tag, .mark: nil
+            case .detachedHead, .tag, .mark, .currentWorkspace, .workspace: nil
             }
             // With more than one cloud, the badge says what its clouds do, as
             // a branch's does.
@@ -157,7 +164,7 @@ public struct CommitRowContent: Hashable {
         public var canCheckOut: Bool {
             switch kind {
             case .branch, .remoteBranch: true
-            case .currentBranch, .detachedHead, .tag, .mark: false
+            case .currentBranch, .detachedHead, .tag, .mark, .currentWorkspace, .workspace: false
             }
         }
 
@@ -165,7 +172,7 @@ public struct CommitRowContent: Hashable {
         var isBranch: Bool {
             switch kind {
             case .currentBranch, .branch, .remoteBranch: true
-            case .detachedHead, .tag, .mark: false
+            case .detachedHead, .tag, .mark, .currentWorkspace, .workspace: false
             }
         }
 
@@ -200,6 +207,8 @@ public struct CommitRowContent: Hashable {
             case .currentBranch: parts.append("current branch")
             case .detachedHead: parts.append("on no branch")
             case .remoteBranch: parts.append("not tracked here")
+            case .currentWorkspace: parts.append("this jj workspace")
+            case .workspace: parts.append("jj workspace")
             case .branch, .tag, .mark: break
             }
             if !cloudRefs.isEmpty {
@@ -216,6 +225,10 @@ public struct CommitRowContent: Hashable {
     }
 
     public var shortID: String
+    /// How many of the short ID's first letters are drawn darker and heavier,
+    /// for a jj change ID whose first few letters are enough to name it
+    /// (decision 141).
+    public var shortIDStress: Int
     public var badges: [Badge]
     public var subject: String?
     /// What follows the subject in the commit's message, on one line.
@@ -244,9 +257,14 @@ public struct CommitRowContent: Hashable {
     /// something of the commit's elsewhere, such as a block of its lines in a
     /// blame, as pointing at a branch lights its tab (decision 119).
     public var isLit: Bool
+    /// Whether jj recorded the commit as a conflicted change, which a red cross
+    /// in place of its dot and the word Conflict after its subject say
+    /// (decision 141).
+    public var isConflicted: Bool
 
     public init(
         shortID: String,
+        shortIDStress: Int = 0,
         badges: [Badge] = [],
         subject: String? = nil,
         body: String? = nil,
@@ -258,9 +276,11 @@ public struct CommitRowContent: Hashable {
         isWarning: Bool = false,
         isPreviewed: Bool = false,
         isFaded: Bool = false,
-        isLit: Bool = false
+        isLit: Bool = false,
+        isConflicted: Bool = false
     ) {
         self.shortID = shortID
+        self.shortIDStress = shortIDStress
         self.badges = badges
         self.subject = subject
         self.body = body
@@ -273,6 +293,7 @@ public struct CommitRowContent: Hashable {
         self.isPreviewed = isPreviewed
         self.isFaded = isFaded
         self.isLit = isLit
+        self.isConflicted = isConflicted
     }
 
     /// Whether the worktree's `HEAD` is on this commit, which a ring around the
@@ -312,6 +333,7 @@ public struct CommitRowContent: Hashable {
     var spokenText: String {
         var parts: [String] = []
         if let subject { parts.append(subject) }
+        if isConflicted { parts.append("conflict") }
         parts += badges.map(\.spokenTitle)
         if let author { parts.append(author) }
         if let date { parts.append(date) }

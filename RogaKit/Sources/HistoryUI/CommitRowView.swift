@@ -192,7 +192,8 @@ final class CommitCellView: NSView {
             LaneRenderer.draw(
                 lanes, at: CommitRowLayout.graphX, height: bounds.height,
                 isHollow: content.isWorkingTree, isCurrent: content.isCurrent,
-                ringColor: GitColors.remote(content.currentSlot).mark, isFaded: content.isFaded
+                ringColor: GitColors.remote(content.currentSlot).mark, isFaded: content.isFaded,
+                isConflicted: content.isConflicted
             )
         }
         // The text and badges are faded as one layer, so that a badge's text
@@ -211,7 +212,11 @@ final class CommitCellView: NSView {
         }
         for column in layout.columns {
             if let text = column.text {
-                draw(text, at: column.x, width: column.width, style: column.style)
+                if column.stress > 0 {
+                    drawStressed(text, stress: column.stress, at: column.x, width: column.width)
+                } else {
+                    draw(text, at: column.x, width: column.width, style: column.style)
+                }
             }
         }
         // A signed commit has a shield after its short ID, in the author's and
@@ -228,17 +233,55 @@ final class CommitCellView: NSView {
                 : content.isWorkingTree ? Style.uncommittedSubject
                 : content.isCurrent ? Style.currentSubject
                 : Style.subject
-            draw(subject, at: layout.subjectX, width: layout.subjectMaxX - layout.subjectX, style: style)
-            if let body = content.body, !body.isEmpty { drawBody(body, after: subject, in: style, layout: layout) }
+            if content.isConflicted {
+                drawConflicted(subject, body: content.body, style: style, layout: layout)
+            } else {
+                draw(subject, at: layout.subjectX, width: layout.subjectMaxX - layout.subjectX, style: style)
+                if let body = content.body, !body.isEmpty { drawBody(body, after: subject, in: style, layout: layout) }
+            }
         }
+    }
+
+    /// What follows a conflicted jj change's subject, in the subject's room,
+    /// which a long subject gives up first.
+    static let conflictWord = "Conflict"
+
+    /// A conflicted change's subject, the word Conflict right after it, and
+    /// its body after that while there's room.
+    private func drawConflicted(_ subject: String, body: String?, style: Style, layout: CommitRowLayout) {
+        let word = CommitRowLayout.width(of: Self.conflictWord, in: Style.conflict)
+        let room = layout.subjectMaxX - layout.subjectX
+        let subjectWidth = subject.isEmpty ? 0 : min(CommitRowLayout.width(of: subject, in: style), max(0, room - word - CommitRowLayout.bodyGap))
+        if subjectWidth > 0 {
+            draw(subject, at: layout.subjectX, width: subjectWidth, style: style)
+        }
+        let x = layout.subjectX + subjectWidth + (subjectWidth > 0 ? CommitRowLayout.bodyGap : 0)
+        draw(Self.conflictWord, at: x, width: min(word, layout.subjectMaxX - x), style: Style.conflict)
+        if let body, !body.isEmpty {
+            drawBody(body, from: x + word + CommitRowLayout.bodyGap, maxX: layout.subjectMaxX)
+        }
+    }
+
+    /// A short ID whose first `stress` letters are darker and heavier, as jj
+    /// draws a change ID's shortest prefix.
+    private func drawStressed(_ text: String, stress: Int, at x: CGFloat, width: CGFloat) {
+        let split = text.index(text.startIndex, offsetBy: min(stress, text.count))
+        let string = NSMutableAttributedString(string: String(text[..<split]), attributes: Style.stressedShortID.attributes)
+        string.append(NSAttributedString(string: String(text[split...]), attributes: Style.shortID.attributes))
+        string.draw(with: textFrame(at: x, width: width, style: Style.shortID), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
     /// Draws the body in whatever room the subject leaves, if that's enough to
     /// be worth reading.
     private func drawBody(_ body: String, after subject: String, in subjectStyle: Style, layout: CommitRowLayout) {
         let subjectWidth = ceil((subject as NSString).size(withAttributes: subjectStyle.attributes).width)
-        let x = layout.subjectX + subjectWidth + CommitRowLayout.bodyGap
-        let width = layout.subjectMaxX - x
+        drawBody(body, from: layout.subjectX + subjectWidth + CommitRowLayout.bodyGap, maxX: layout.subjectMaxX)
+    }
+
+    /// Draws the body from `x`, if there's enough room before `maxX` to be worth
+    /// reading.
+    private func drawBody(_ body: String, from x: CGFloat, maxX: CGFloat) {
+        let width = maxX - x
         guard width >= CommitRowLayout.minimumBodyWidth else { return }
         // Laying out text takes time in proportion to its length, so this leaves
         // out what can't fit, going by how narrow a line's characters can average.
@@ -329,7 +372,7 @@ final class CommitCellView: NSView {
     fileprivate static func icon(for kind: CommitRowContent.Badge.Kind) -> NSImage? {
         switch kind {
         case .tag: symbol(.tag, size: 8.5, weight: .regular, for: kind)
-        case .currentBranch, .detachedHead, .branch, .remoteBranch, .mark: nil
+        case .currentBranch, .detachedHead, .branch, .remoteBranch, .mark, .currentWorkspace, .workspace: nil
         }
     }
 
@@ -400,6 +443,11 @@ final class CommitCellView: NSView {
         static let uncommittedSubject = Style(font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
         static let detail = Style(font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
         static let shortID = Style(font: .monospacedSystemFont(ofSize: 11.5, weight: .regular), color: .tertiaryLabelColor)
+        /// The letters of a jj change ID that are enough to name it, in full
+        /// color (decision 141).
+        static let stressedShortID = Style(font: .monospacedSystemFont(ofSize: 11.5, weight: .semibold), color: .labelColor)
+        /// The word after a conflicted jj change's subject.
+        static let conflict = Style(font: .systemFont(ofSize: 12, weight: .semibold), color: GitColors.red)
 
     }
 
@@ -475,6 +523,10 @@ final class CommitCellView: NSView {
             switch badge.kind {
             case .currentBranch, .detachedHead: return look(.here(slot))
             case .branch: return look(.yours(slot))
+            // A workspace has no remote, so it's gray: filled for this one,
+            // outlined for the others.
+            case .currentWorkspace: return look(.here(nil))
+            case .workspace: return look(.yours(nil))
             case .remoteBranch, .tag: return others
             case .mark: return mark
             }
@@ -499,6 +551,8 @@ struct CommitRowLayout {
         var x: CGFloat
         var width: CGFloat
         var style: CommitCellView.Style
+        /// How many of the text's first letters are stressed, for a jj change ID.
+        var stress = 0
     }
 
     static let graphX = inset - LaneRenderer.spacing / 2
@@ -566,7 +620,7 @@ struct CommitRowLayout {
         for column in columns where !content.isWorkingTree {
             guard right - column.width - Self.gap >= subjectRoom else { break }
             right -= column.width
-            self.columns.append(Column(text: column.text, x: right, width: column.width, style: column.style))
+            self.columns.append(Column(text: column.text, x: right, width: column.width, style: column.style, stress: self.columns.isEmpty ? content.shortIDStress : 0))
             right -= Self.gap
         }
         // The shield always fits after the short ID: a short ID too long for

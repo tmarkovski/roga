@@ -13,7 +13,12 @@ enum RefsLoader {
         // show-ref gives HEAD and what annotated tags lead to, without
         // reading any objects. show-ref exits with status 1 when there's
         // nothing to show, as in a repository without commits.
-        var list = GitCommand("for-each-ref", "--format=" + RefListParser.format, in: directory)
+        //
+        // jj keeps a ref under refs/jj/keep for every commit it ever made, so
+        // that git's garbage collection leaves them, and its own copies of
+        // remote bookmarks under refs/jj/remote-bookmarks. Roga shows neither,
+        // and there can be many thousands (decision 141).
+        var list = GitCommand("for-each-ref", "--format=" + RefListParser.format, "--exclude=refs/jj/", in: directory)
         list.priority = priority
         var tags = GitCommand(ShowRefParser.arguments, in: directory)
         tags.successStatuses = [0, 1]

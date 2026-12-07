@@ -26,6 +26,9 @@ struct BranchControl: View {
     let switchBranch: (() -> Void)?
     /// Takes the worktree's lock off.
     let unlock: () -> Void
+    /// What the row says in a jj workspace, in place of a branch, or nil
+    /// elsewhere (decision 141).
+    var jj: JJBranchLine?
     @State private var isHovering = false
     @State private var showsDetail = false
 
@@ -52,7 +55,12 @@ struct BranchControl: View {
                         .padding(.trailing, 5)
                     name
                         .layoutPriority(1)
-                    if worktree.branch != nil {
+                    if let words = jj?.words {
+                        Text(words)
+                            .foregroundStyle(.secondary)
+                            .truncationMode(.tail)
+                            .padding(.leading, Self.nameGap)
+                    } else if jj == nil, worktree.branch != nil {
                         upstream(line: line, pieces: pieces)
                             .foregroundStyle(.secondary)
                             .padding(.leading, Self.nameGap)
@@ -72,8 +80,8 @@ struct BranchControl: View {
             .fixedSize(horizontal: false, vertical: true)
             .opensOnPress($showsDetail)
             .help(help(now: context.date))
-            .accessibilityLabel("Branch \(worktree.title)")
-            .accessibilityValue(line)
+            .accessibilityLabel(jj.map(\.spokenName) ?? "Branch \(worktree.title)")
+            .accessibilityValue(jj.map { $0.words ?? "" } ?? line)
             .accessibilityHint("Shows the worktree's folder and how far the branch is from main")
             // Roga's own card rather than the system's popover, which zooms
             // in and out from its arrow (decision 139).
@@ -156,7 +164,19 @@ struct BranchControl: View {
     }
 
     @ViewBuilder private var name: some View {
-        if worktree.branch == nil, let head = worktree.head {
+        if let jj {
+            // In jj you're always on a change, so it goes where the branch
+            // was, as the canvas's option A has it.
+            if let change = jj.change {
+                ChangeIDText(change: change)
+                    .font(.system(size: 13, design: .monospaced))
+                    .fixedSize()
+                    .padding(.trailing, 6)
+            }
+            Text(jj.description.isEmpty ? "No description" : jj.description)
+                .foregroundStyle(jj.description.isEmpty ? .secondary : .primary)
+                .truncationMode(.tail)
+        } else if worktree.branch == nil, let head = worktree.head {
             Text(head.hex.prefix(8))
                 .font(.system(size: 13, design: .monospaced))
             Text("detached")

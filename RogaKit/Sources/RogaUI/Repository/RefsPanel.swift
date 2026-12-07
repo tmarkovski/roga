@@ -106,7 +106,11 @@ struct RefsPanel: View {
     }
 
     private func list(_ details: RefDetails, _ rows: BranchRows) -> some View {
-        ScrollViewReader { scroller in
+        // jj has no stashes, and git's don't work in a jj workspace (decision
+        // 141).
+        var details = details
+        if model.isJJWorkspace { details.stashes = [] }
+        return ScrollViewReader { scroller in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     let isFiltering = !refs.filter.isEmpty
@@ -199,6 +203,7 @@ struct RefsPanel: View {
                 if let name = refs.selectedRef { scroller.scrollTo(name) }
             }
         }
+        .environment(\.isJJWorkspace, model.isJJWorkspace)
     }
 
     /// The button on the Branches heading that deletes the merged branches no
@@ -868,6 +873,7 @@ private struct RefSection<Rows: View>: View {
 private struct RefSectionHeader: View {
     let section: RefsModel.Section
     let count: Int
+    @Environment(\.isJJWorkspace) private var isJJ
     let isCollapsed: Bool
     /// Whether it's the first section in the list, right under the panel's
     /// header, which ends in a line of its own.
@@ -892,7 +898,7 @@ private struct RefSectionHeader: View {
             // The title and count never give way, because they say what the
             // section is, and the command has a shorter form.
             HStack(spacing: 8) {
-                Text(section.title)
+                Text(section.title(isJJ: isJJ))
                     .fontWeight(.medium)
                     .fixedSize()
                 if count > 0 {
@@ -928,8 +934,8 @@ private struct RefSectionHeader: View {
             if count > 0 { toggle() }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(section.title)
-        .accessibilityValue(count > 0 ? "\(section.counted(count)), \(isCollapsed ? "Collapsed" : "Expanded")" : section.counted(count))
+        .accessibilityLabel(section.title(isJJ: isJJ))
+        .accessibilityValue(count > 0 ? "\(section.counted(count, isJJ: isJJ)), \(isCollapsed ? "Collapsed" : "Expanded")" : section.counted(count, isJJ: isJJ))
         .accessibilityHint(count > 0 ? "Shows or hides its rows" : "")
         .accessibilityAddTraits(count > 0 ? [.isHeader, .isButton] : .isHeader)
         .accessibilityAction(.default) {

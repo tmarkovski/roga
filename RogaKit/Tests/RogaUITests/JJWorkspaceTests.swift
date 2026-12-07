@@ -1,0 +1,152 @@
+import Foundation
+import GitCore
+import GitRunner
+import RepositoryEngine
+import TestSupport
+import Testing
+@testable import HistoryUI
+@testable import RogaUI
+
+/// A jj workspace in the window: what history, the branch row and the Changes
+/// panel say, and git's writes that are off there (decision 141).
+@Suite(.enabled(if: JJRepository.isAvailable), .timeLimit(.minutes(1)))
+struct JJWorkspaceTests {
+    /// A window's model of the workspace at `folder`, with history loaded and
+    /// every row's text read.
+    func model(in folder: String) async throws -> RepositoryModel {
+        let session = try await RepositorySession.open(containing: folder, git: try await TestGit.make())
+        let model = RepositoryModel(session: session, worktree: folder, fetchesByItself: { false }, drafts: .none)
+        await model.appear()
+        _ = await model.loadText(for: 0..<model.rowCount)
+        return model
+    }
+
+    /// Each row's content, by its commit, and the row for uncommitted changes
+    /// under nil.
+    func rows(_ model: RepositoryModel) -> [ObjectID?: CommitRowContent] {
+        var rows: [ObjectID?: CommitRowContent] = [:]
+        for row in 0..<model.rowCount {
+            rows[model.commit(atRow: row)] = model.rowContent(row)
+        }
+        return rows
+    }
+
+    func changeID(_ description: String, in repository: JJRepository) async throws -> String {
+        try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=" + (repository.commits[description] ?? ""), "--template=change_id")
+    }
+
+    @Test func historyShowsChangeIDsConflictsAndWorkspaces() async throws {
+        let repository = try await JJRepository.make()
+        let model = try await model(in: repository.main)
+        let rows = rows(model)
+        let row = { (description: String) in rows[ObjectID(hex: repository.commits[description]!)] }
+
+        // Change IDs where the hashes were, stressed for the changes jj log shows.
+        let agentWork = try #require(row("agent work"))
+        #expect(agentWork.shortID == String(try await changeID("agent work", in: repository).prefix(8)))
+        #expect(agentWork.shortIDStress > 0)
+        #expect(try #require(row("base")).shortID == String(try await changeID("base", in: repository).prefix(8)))
+
+        #expect(row("above right")?.isConflicted == true)
+        #expect(row("right")?.isConflicted == true)
+        #expect(row("left")?.isConflicted == false)
+        #expect(row("base")?.isConflicted == false)
+
+        // The other workspace's badge is on its working copy, outlined.
+        #expect(agentWork.badges.map(\.title) == ["agent@"])
+        #expect(agentWork.badges.first?.kind == .workspace)
+        // HEAD is always detached in jj, so it has no badge, and this
+        // workspace's badge says where you are instead.
+        let all = rows.values.flatMap(\.badges)
+        #expect(!all.contains { $0.kind == .detachedHead })
+        #expect(all.filter { $0.kind == .currentWorkspace }.map(\.title) == ["default@"])
+        let current = try #require(rows.first { $0.value.badges.contains { $0.kind == .currentWorkspace } })
+        if model.showsWorkingTreeRow {
+            #expect(current.key == nil)
+        } else {
+            // It folds into the working copy's parent, where git's HEAD is.
+            #expect(current.key == ObjectID(hex: repository.commits["above right"]!))
+        }
+        #expect(current.value.isCurrent)
+    }
+
+    @Test func theBranchRowNamesTheChangeAndItsBookmark() async throws {
+        let repository = try await JJRepository.make()
+        let model = try await model(in: repository.main)
+        let line = try #require(model.jjBranchLine)
+        #expect(line.change?.letters == String(try await changeID("on top", in: repository).prefix(8)))
+        #expect(line.change?.stressed ?? 0 > 0)
+        #expect(line.description == "on top")
+        // feature is on the working copy's parent.
+        #expect(line.words == "1 past feature")
+        #expect(model.workingCopyChange == line.change)
+
+        let agent = try await self.model(in: repository.agent)
+        // main is on the agent's working copy's parent too.
+        #expect(agent.jjBranchLine?.description == "agent work")
+        #expect(agent.jjBranchLine?.words == "1 past main")
+    }
+
+    @Test func gitsWritesAreOff() async throws {
+        let repository = try await JJRepository.make()
+        try repository.write("changed\n", to: "g.txt", in: repository.main)
+        let model = try await model(in: repository.main)
+        #expect(model.isJJWorkspace)
+        #expect(model.showsWorkingTreeRow)
+        model.selectRow(0)
+        await model.selectedChanges.loading?.value
+        let changes = model.selectedChanges
+        let file = try #require(changes.loaded?.unstaged.first { $0.path == "g.txt" })
+
+        #expect(!model.canStash)
+        #expect(!model.canChangeHistory)
+        #expect(!model.composer.action.isEnabled)
+        #expect(!model.composer.canAmend)
+        #expect(!model.composer.canUndoLastCommit)
+        #expect(!changes.canDiscardEverything())
+        #expect(!changes.canIgnoreSelectedFile)
+        #expect(changes.hunkStage == nil)
+        #expect(changes.hunkDiscard == nil)
+        #expect(model.menuEntries(forRow: 0, badge: nil, showWorktree: { _, _ in }).isEmpty)
+
+        // Staging does nothing, so git's index is as jj left it.
+        let index = try await TestGit.make().text(GitCommand("diff", "--cached", "--name-only", in: repository.main))
+        changes.toggle(file, in: .unstaged)
+        changes.toggleAll(in: .unstaged)
+        await changes.applyingIndexChanges?.value
+        #expect(try await TestGit.make().text(GitCommand("diff", "--cached", "--name-only", in: repository.main)) == index)
+        #expect(try String(contentsOfFile: repository.main + "/g.txt", encoding: .utf8) == "changed\n")
+    }
+
+    @Test func aWorktreeGitAloneMadeIsntAJJWorkspace() async throws {
+        let repository = try await JJRepository.make()
+        let plain = repository.root + "/plain"
+        _ = try await TestGit.make().run(GitCommand("worktree", "add", "--quiet", "--detach", plain, "main", in: repository.main))
+        let model = try await model(in: plain)
+        #expect(!model.isJJWorkspace)
+        #expect(model.jjBranchLine == nil)
+        // jj doesn't run there, so it looks as it would without jj.
+        let base = try #require(rows(model)[ObjectID(hex: repository.commits["base"]!)])
+        #expect(base.shortID == String(repository.commits["base"]!.prefix(8)))
+        #expect(base.shortIDStress == 0)
+        // Git's writes stay on there.
+        #expect(model.canChangeHistory)
+    }
+
+    @Test func theOperationLogReadsJJsOperations() async throws {
+        let repository = try await JJRepository.make()
+        let model = try await model(in: repository.main)
+        #expect(model.isJJRepository)
+        model.showOperationLog()
+        await model.readingOperationLog?.value
+        guard case .loaded(let operations) = model.operationLog else {
+            Issue.record("The log didn't load: \(String(describing: model.operationLog))")
+            return
+        }
+        #expect(operations.first?.workspace == "agent")
+        #expect(operations.contains { $0.description.contains("add workspace") })
+        #expect(model.dialog.map(\.id) == "operationLog")
+        model.dialog?.dismiss()
+        #expect(model.operationLog == nil)
+    }
+}

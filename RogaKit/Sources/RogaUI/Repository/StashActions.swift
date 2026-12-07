@@ -10,8 +10,9 @@ import RepositoryEngine
 extension RepositoryModel {
     /// Whether the worktree's changes can be stashed now: there are some, and
     /// nothing is running or stuck partway, since git can't stash a conflict.
+    /// `git stash -u` fails in a jj workspace (decision 141).
     var canStash: Bool {
-        hasWorkingTreeRow && !branch.isBusy && branch.unfinished == nil
+        !isJJWorkspace && hasWorkingTreeRow && !branch.isBusy && branch.unfinished == nil
     }
 
     /// Stashes everything that's uncommitted, staged and untracked files

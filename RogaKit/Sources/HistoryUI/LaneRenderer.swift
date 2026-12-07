@@ -53,7 +53,8 @@ enum LaneRenderer {
         isHollow: Bool = false,
         isCurrent: Bool = false,
         ringColor: NSColor = GitColors.remote(nil).mark,
-        isFaded: Bool = false
+        isFaded: Bool = false,
+        isConflicted: Bool = false
     ) {
         guard let context = NSGraphicsContext.current else { return }
         let columns = min(row.width, maxColumns)
@@ -132,7 +133,19 @@ enum LaneRenderer {
         }
 
         func drawDot() {
-            if isHollow {
+            if isConflicted {
+                // A cross as wide as the dot, in red, for a conflicted jj change.
+                let arm = dotRadius - 0.5
+                let cross = NSBezierPath()
+                cross.move(to: NSPoint(x: dot.x - arm, y: dot.y - arm))
+                cross.line(to: NSPoint(x: dot.x + arm, y: dot.y + arm))
+                cross.move(to: NSPoint(x: dot.x - arm, y: dot.y + arm))
+                cross.line(to: NSPoint(x: dot.x + arm, y: dot.y - arm))
+                cross.lineWidth = 2
+                cross.lineCapStyle = .round
+                GitColors.red.setStroke()
+                cross.stroke()
+            } else if isHollow {
                 stroke(circle.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), color: color(row.color))
             } else {
                 color(row.color).setFill()
@@ -153,7 +166,7 @@ enum LaneRenderer {
             context.cgContext.endTransparencyLayer()
             context.restoreGraphicsState()
         }
-        drawLines(row.lines.filter { !$0.isFaded }, clearOf: isCurrent ? ring : isFaded ? circle : nil)
+        drawLines(row.lines.filter { !$0.isFaded }, clearOf: isCurrent ? ring : isFaded || isConflicted ? circle : nil)
         if !isFaded { drawDot() }
         if isCurrent {
             stroke(ring, color: ringColor)

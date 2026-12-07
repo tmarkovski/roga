@@ -31,6 +31,13 @@ public struct CommitInfo: Sendable, Hashable {
     /// when it has no signature. Whether the signature is good takes a run of
     /// gpg or ssh-keygen, which only the selected commit gets (decision 104).
     public var signatureFormat: CommitIdentity.SigningFormat?
+    /// The change ID jj wrote into the commit's `change-id` header, or nil
+    /// when it has none, as a commit git made doesn't (decision 141).
+    public var recordedChangeID: ChangeID?
+    /// Whether jj recorded a conflict in the commit, which it does with a
+    /// `jj:trees` header naming the trees of every side. git sees an ordinary
+    /// commit, with the sides in `.jjconflict` folders in its tree.
+    public var isConflictedChange: Bool
 
     public init(
         id: ObjectID,
@@ -39,7 +46,9 @@ public struct CommitInfo: Sendable, Hashable {
         author: Signature,
         committer: Signature,
         message: String,
-        signatureFormat: CommitIdentity.SigningFormat? = nil
+        signatureFormat: CommitIdentity.SigningFormat? = nil,
+        recordedChangeID: ChangeID? = nil,
+        isConflictedChange: Bool = false
     ) {
         self.id = id
         self.tree = tree
@@ -48,6 +57,14 @@ public struct CommitInfo: Sendable, Hashable {
         self.committer = committer
         self.message = message
         self.signatureFormat = signatureFormat
+        self.recordedChangeID = recordedChangeID
+        self.isConflictedChange = isConflictedChange
+    }
+
+    /// The commit's change ID in a jj repository: the one jj recorded, or the
+    /// one jj makes from the commit's ID when git made it.
+    public var changeID: ChangeID? {
+        recordedChangeID ?? ChangeID.derived(from: id)
     }
 
     /// Whether the commit carries a signature, good or not.

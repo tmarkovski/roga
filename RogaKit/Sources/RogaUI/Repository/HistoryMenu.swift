@@ -298,6 +298,8 @@ extension RepositoryModel {
     ) -> [RefMenu.Entry] {
         let content = rowContent(row)
         if content.isWorkingTree {
+            // jj has no stashes, and git doesn't discard there (decision 141).
+            guard !isJJWorkspace else { return [] }
             return [
                 .command("Stash changes", isEnabled: canStash) { [weak self] in self?.stashChanges() },
                 .divider,

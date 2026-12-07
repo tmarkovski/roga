@@ -310,6 +310,12 @@ public struct RepositoryCommands: Commands {
                 repository?.leaveFileScope()
             }
             .disabled(repository?.fileScope == nil)
+            // Only a repository jj shares has one (decision 141).
+            if repository?.isJJRepository == true {
+                Button("Operation Log") {
+                    repository?.showOperationLog()
+                }
+            }
             Divider()
         }
         CommandMenu("Changes") {
@@ -405,6 +411,9 @@ private struct ChangesMenuItems: View {
 
     private var changes: SelectedChanges? { repository?.selectedChanges }
     private var composer: CommitComposer? { repository?.composer }
+    /// Whether the worktree is a jj workspace, where git doesn't stage, stash or
+    /// commit, so the items that would are off (decision 141).
+    private var isJJ: Bool { repository?.isJJWorkspace == true }
 
     /// The selected file's group, while uncommitted changes are showing.
     private var group: WorktreeChanges.Group? {
@@ -414,7 +423,7 @@ private struct ChangesMenuItems: View {
     /// Whether an agent can write the message now, which needs the changes'
     /// row to be showing, something to describe, and nothing else under way.
     private var canGenerate: Bool {
-        changes?.isSelected == true && composer?.generator.readiness == .ready
+        !isJJ && changes?.isSelected == true && composer?.generator.readiness == .ready
     }
 
     private var discardFileTitle: String {
@@ -423,7 +432,7 @@ private struct ChangesMenuItems: View {
     }
 
     var body: some View {
-        Button("Go to Uncommitted Changes") {
+        Button(isJJ ? "Go to Working Copy" : "Go to Uncommitted Changes") {
             repository?.goToChanges()
         }
         .keyboardShortcut(RepositoryCommands.goToChangesShortcut)
@@ -433,17 +442,17 @@ private struct ChangesMenuItems: View {
             changes?.toggleSelectedFile()
         }
         .keyboardShortcut(RepositoryCommands.stageShortcut)
-        .disabled(group == nil)
+        .disabled(isJJ || group == nil)
         Button("Stage All") {
             changes?.toggleAll(in: group == .untracked ? .untracked : .unstaged)
         }
         .keyboardShortcut(RepositoryCommands.stageAllShortcut)
-        .disabled(changes?.isSelected != true || (changes?.loaded?.unstaged.isEmpty != false && changes?.loaded?.untracked.isEmpty != false))
+        .disabled(isJJ || changes?.isSelected != true || (changes?.loaded?.unstaged.isEmpty != false && changes?.loaded?.untracked.isEmpty != false))
         Button("Unstage All") {
             changes?.toggleAll(in: .staged)
         }
         .keyboardShortcut(RepositoryCommands.unstageAllShortcut)
-        .disabled(changes?.isSelected != true || changes?.loaded?.staged.isEmpty != false)
+        .disabled(isJJ || changes?.isSelected != true || changes?.loaded?.staged.isEmpty != false)
         Divider()
         Button(discardFileTitle) {
             changes?.discardSelectedFile()
@@ -476,7 +485,7 @@ private struct ChangesMenuItems: View {
             composer?.askForFocus()
         }
         .keyboardShortcut(RepositoryCommands.writeMessageShortcut)
-        .disabled(changes?.isSelected != true)
+        .disabled(isJJ || changes?.isSelected != true)
         Button("Generate Message") {
             composer?.generator.generate(with: agents.generation())
         }

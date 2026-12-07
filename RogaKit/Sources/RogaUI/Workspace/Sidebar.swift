@@ -1530,9 +1530,11 @@ func reveal(_ path: String) {
 
 extension Worktree {
     /// What the sidebar calls the worktree: its branch, or the commit its
-    /// detached `HEAD` is at.
+    /// detached `HEAD` is at. A jj workspace has jj's name for it, since its
+    /// `HEAD` is always detached (decision 141).
     var title: String {
         if isBare { return "bare repository" }
+        if let jjWorkspace { return jjWorkspace }
         if let branch { return Ref.shortName(branch) }
         if let head { return "detached at " + head.hex.prefix(8) }
         return "HEAD"

@@ -156,6 +156,12 @@ final class RepositoryModel {
     @ObservationIgnored private var texts: [ObjectID: RowText] = [:]
     @ObservationIgnored private var graphGeneration = 0
     @ObservationIgnored private var badges: [CommitGraph.Position: [CommitRowContent.Badge]] = [:]
+    /// The badges jj's other workspaces put on commits, by commit, which a
+    /// commit has whatever row it's on (decision 141).
+    @ObservationIgnored private var workspaceBadges: [ObjectID: [CommitRowContent.Badge]] = [:]
+    /// The badge this jj workspace puts on the row for uncommitted changes,
+    /// which are its working copy, and the working copy's description.
+    @ObservationIgnored private var workingCopy: (badge: CommitRowContent.Badge, subject: String)?
     /// The commits that the count under the pointer would move, which history
     /// tints.
     @ObservationIgnored private var previewedCommits: Set<CommitGraph.Position> = []
@@ -188,6 +194,56 @@ final class RepositoryModel {
     /// Whether the worktree is a bare repository's entry, which has no files,
     /// so there's nothing to list.
     @ObservationIgnored private let isBare: Bool
+    /// Whether the worktree is a jj workspace (decision 141). git's commands
+    /// that move `HEAD`, write the index or commit there would each leave jj
+    /// something to clean up, so Roga offers none of them until it can run jj
+    /// for them. Fetching, pushing and reading go on as in any worktree.
+    @ObservationIgnored let isJJWorkspace: Bool
+
+    /// The change this jj workspace's working copy is, as of jj's last
+    /// operation, or nil outside a jj workspace and until history has read it.
+    var workingCopyChange: ShownChangeID? {
+        guard let jj = history?.jj, let own = jj.workspace(at: worktree), let change = own.change else { return nil }
+        return ShownChangeID(change, shortest: jj.shortestPrefixes[own.workingCopy])
+    }
+
+    /// jj's operation log, while it's open (decision 141).
+    var operationLog: OperationLog?
+    /// Reads the operation log once it's open, which tests wait for.
+    @ObservationIgnored var readingOperationLog: Task<Void, Never>?
+
+    /// What the branch row says in a jj workspace, or nil in any other
+    /// worktree (decision 141).
+    var jjBranchLine: JJBranchLine? {
+        guard isJJWorkspace else { return nil }
+        let own = history?.jj?.workspace(at: worktree)
+        return JJBranchLine(change: workingCopyChange, description: own?.subject ?? "", bookmark: bookmarkBehindWorkingCopy())
+    }
+
+    /// How far back along first parents history looks for a bookmark behind
+    /// the working copy.
+    private static let bookmarkSearchLimit = 200
+
+    /// The nearest bookmark on the working copy's first parents, from its
+    /// parent, which is where git's `HEAD` is. jj's bookmarks say where they
+    /// point here, and without jj, git's branches are its bookmarks.
+    private func bookmarkBehindWorkingCopy() -> JJBranchLine.Bookmark? {
+        guard let history, var position = history.head else { return nil }
+        var bookmarks: [ObjectID: [String]] = [:]
+        for bookmark in history.jj?.bookmarks ?? [] {
+            for target in bookmark.targets { bookmarks[target, default: []].append(bookmark.name) }
+        }
+        for distance in 1...Self.bookmarkSearchLimit {
+            let names = history.jj != nil
+                ? bookmarks[history.graph.id(at: position)] ?? []
+                : (history.refsByCommit[position] ?? []).filter { $0.kind == .branch }.map { Ref.shortName($0.name) }
+            if let name = names.min() { return JJBranchLine.Bookmark(name: name, distance: distance) }
+            guard let parent = try? history.graph.parent(of: position, at: 0) else { return nil }
+            position = parent
+        }
+        return nil
+    }
+
     /// Says whether the worktree has conflicts, whenever that's been checked.
     @ObservationIgnored private let reportConflicts: (Bool) -> Void
     /// Says that the worktree is on another branch, or the repository has a new
@@ -258,6 +314,11 @@ final class RepositoryModel {
         /// Whether the commit was missing from the repository. A fetch may bring
         /// it, so it's read again with the next history.
         var isMissing = false
+        /// The commit's jj change, which its row shows in place of its hash in
+        /// a repository jj shares (decision 141).
+        var change: ChangeID?
+        /// Whether jj recorded the commit as a conflicted change.
+        var isConflicted = false
     }
 
     /// The most commits whose text is kept. Text for others is read again
@@ -280,6 +341,8 @@ final class RepositoryModel {
         self.session = session
         self.worktree = worktree
         self.isBare = isBare
+        let isJJWorkspace = !isBare && RepositoryLocation.isJJWorkspace(worktree)
+        self.isJJWorkspace = isJJWorkspace
         self.keepsCommitGraphCurrent = keepsCommitGraphCurrent
         self.reportUncommittedFiles = reportUncommittedFiles
         self.reportConflicts = reportConflicts
@@ -290,6 +353,9 @@ final class RepositoryModel {
         branch = BranchModel(session: session, worktree: worktree, fetchesByItself: fetchesByItself, reportBranchChange: reportBranchChange)
         gitFix = GitFixModel(session: session, worktree: worktree)
         composer = CommitComposer(session: session, worktree: worktree, branch: branch, changes: selectedChanges, drafts: drafts, generators: generators)
+        selectedChanges.isJJWorkspace = isJJWorkspace
+        branch.isJJWorkspace = isJJWorkspace
+        composer.isJJWorkspace = isJJWorkspace
         selectedChanges.onLoad = { [weak self] changes in self?.show(uncommittedFiles: changes.fileCount, staged: changes.staged.count) }
         selectedChanges.onFailure = { [weak branch] title, error in branch?.failure = BranchModel.Failure(title: title, error: error, changedNothing: true) }
         selectedChanges.onDiscard = { [weak self] words, canUndo in
@@ -298,7 +364,7 @@ final class RepositoryModel {
             branch.announce(words, undo: canUndo ? undo : nil)
         }
         selectedChanges.canDiscardEverything = { [weak branch] in
-            guard let branch else { return false }
+            guard let branch, !isJJWorkspace else { return false }
             return !branch.isBusy && branch.unfinished == nil
         }
         selectedChanges.lookAgain = { [weak self] in self?.lookAgain() }
@@ -594,7 +660,7 @@ final class RepositoryModel {
     /// Checks out a branch by its full name, as its badge does. The refs panel's
     /// rows come here, since they have no badge.
     func checkOut(ref name: String, showWorktree: @escaping (String, ObjectID?) -> Void) {
-        guard checkout == nil, branch.action == nil else { return }
+        guard !isJJWorkspace, checkout == nil, branch.action == nil else { return }
         let commit = history?.refs.refs.first { $0.name == name }?.peeled
         if isRemoteCopyOfCurrentBranch(name) {
             if let commit { goTo(commit: commit) }
@@ -672,7 +738,7 @@ final class RepositoryModel {
     /// rebase has to finish that first, which git would say anyway, but only after
     /// a question about commits that aren't really at risk.
     func goTo(commit id: ObjectID) {
-        guard !branch.isBusy, branch.unfinished == nil, id != history?.refs.head else { return }
+        guard !isJJWorkspace, !branch.isBusy, branch.unfinished == nil, id != history?.refs.head else { return }
         checkout = Task {
             do {
                 let commitSwitch = try await session.prepareToSwitch(to: id, limit: DialogContent.listLimit, in: worktree)
@@ -724,9 +790,11 @@ final class RepositoryModel {
 
     /// Whether something that moves `HEAD` can start now. git won't start one while
     /// the worktree is partway through something, and nothing runs alongside what's
-    /// running.
+    /// running. In a jj workspace none of them can, because each moves git's
+    /// `HEAD` under jj (decision 141).
     var canChangeHistory: Bool {
-        !branch.isBusy && branch.unfinished == nil && checkout == nil && preparingRevert == nil && preparingAction == nil && branch.preparingIntegration == nil
+        !isJJWorkspace && !branch.isBusy && branch.unfinished == nil && checkout == nil && preparingRevert == nil && preparingAction == nil
+            && branch.preparingIntegration == nil
     }
 
     /// Whether a commit can be reverted now.
@@ -1110,13 +1178,14 @@ final class RepositoryModel {
                     firstSnapshot = false
                     graphGeneration += 1
                     texts = texts.filter { !$0.value.isMissing }
-                    badges = Self.badges(history)
+                    badges = Self.badges(history, showsHead: !isJJWorkspace)
                     remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
                     previewedCommits = []
                     reviewMain = Self.reviewMain(history.refs)
                     updateRefRelations(head: history.refs.head)
                 }
                 self.history = history
+                updateWorkspaceBadges(history.jj)
                 updateFileRows()
                 if hasWorkingTreeRow { workingTreeLine = WorkingTreeLine(layout: history.lanes, head: history.head) }
                 updateFading()
@@ -1537,6 +1606,21 @@ final class RepositoryModel {
                     isWarning: true
                 )
             }
+            if isJJWorkspace {
+                // jj's working copy is a change, which has a description once
+                // someone writes one (decision 141).
+                let files = uncommittedFiles == 1 ? "1 changed file" : "\(uncommittedFiles.formatted()) changed files"
+                let subject = workingCopy?.subject ?? ""
+                return CommitRowContent(
+                    shortID: "",
+                    badges: workingCopy.map { [$0.badge] } ?? [],
+                    subject: subject.isEmpty ? files : subject,
+                    body: subject.isEmpty ? nil : "· \(files)",
+                    lanes: fileScope == nil ? workingTreeLine?.row : fileWorkingTreeLanes,
+                    isWorkingTree: true,
+                    isLit: litCommit == .some(nil)
+                )
+            }
             var files = uncommittedFiles == 1 ? "1 uncommitted file" : "\(uncommittedFiles.formatted()) uncommitted files"
             if stagedFiles > 0 { files += ", \(stagedFiles.formatted()) staged" }
             let isWarning = unfinished?.hasConflicts == true
@@ -1556,9 +1640,27 @@ final class RepositoryModel {
         let id = history.graph.id(at: position)
         let text = texts[id]
         var badges = (badges[position] ?? []).map { $0.colored(by: remoteOrder) }
+        badges += workspaceBadges[id] ?? []
+        // A working copy that changes no files has no row for uncommitted
+        // changes, so this workspace's badge, and the ring that says you're
+        // here, fold into its parent's row, where git's HEAD is, as another
+        // workspace's do.
+        if !showsWorkingTreeRow, let workingCopy, position == history.head {
+            badges.insert(workingCopy.badge, at: 0)
+        }
         if position == markedPosition, let mark { badges.append(CommitRowContent.Badge(title: mark.title, kind: .mark)) }
+        // A change ID waits for the commit's text, which has it, since a commit
+        // jj made has one of its own rather than the one its hash gives.
+        var shortID = String(id.hex.prefix(8))
+        var stress = 0
+        if showsChangeIDs {
+            let change = text?.change.map { ShownChangeID($0, shortest: history.jj?.shortestPrefixes[id]) }
+            shortID = change?.letters ?? ""
+            stress = change?.stressed ?? 0
+        }
         return CommitRowContent(
-            shortID: String(id.hex.prefix(8)),
+            shortID: shortID,
+            shortIDStress: stress,
             badges: badges,
             subject: text?.subject,
             body: text?.body,
@@ -1572,7 +1674,8 @@ final class RepositoryModel {
                 : fadedLines.marking(history.lanes.row(row), at: row),
             isPreviewed: previewedCommits.contains(position),
             isFaded: fadedCommits.contains(position),
-            isLit: litCommit == .some(id)
+            isLit: litCommit == .some(id),
+            isConflicted: text?.isConflicted ?? false
         )
     }
 
@@ -1614,7 +1717,7 @@ final class RepositoryModel {
         }
         for (index, commit) in wanted.enumerated() {
             texts[commit.id] = commits[index].map { info in
-                RowText(subject: messages[index].subject, body: messages[index].body, author: info.author.name, date: Self.format(info.author.time, now: now), isSigned: info.isSigned)
+                RowText(subject: messages[index].subject, body: messages[index].body, author: info.author.name, date: Self.format(info.author.time, now: now), isSigned: info.isSigned, change: info.changeID, isConflicted: info.isConflictedChange)
             } ?? RowText(subject: "This commit is missing from the repository.", body: "", author: "", date: "", isMissing: true)
         }
         // The text belongs to the commits whatever history shows now, but these
@@ -1630,16 +1733,44 @@ final class RepositoryModel {
         commits.map { commit in commit.map { ($0.subject, $0.bodyLine) } ?? ("", "") }
     }
 
-    private static func badges(_ history: History) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
+    /// - Parameter showsHead: Whether a detached `HEAD` has a badge, which it
+    ///   doesn't in a jj workspace, where it's always detached, at the working
+    ///   copy's parent, and the working copy's row has the workspace's badge.
+    private static func badges(_ history: History, showsHead: Bool = true) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
         let remoteBranches = Set(history.refs.refs.lazy.filter { $0.kind == .remoteBranch }.map(\.name))
         let tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
         var badges = history.refsByCommit.mapValues {
             Self.badges(for: $0, currentBranch: history.refs.currentBranch, remoteBranches: remoteBranches, tracked: tracked)
         }
-        if history.refs.currentBranch == nil, let head = history.head {
+        if showsHead, history.refs.currentBranch == nil, let head = history.head {
             badges[head, default: []].insert(CommitRowContent.Badge(title: "HEAD", kind: .detachedHead), at: 0)
         }
         return badges
+    }
+
+    /// Puts each jj workspace's badge where history shows its working copy:
+    /// this one's on the row for uncommitted changes, and the others' on their
+    /// working copies' rows, or their parents' when they fold into them.
+    private func updateWorkspaceBadges(_ jj: JJState?) {
+        workspaceBadges = [:]
+        workingCopy = nil
+        guard let jj else { return }
+        let own = jj.workspace(at: worktree)
+        for workspace in jj.workspaces where workspace != own {
+            guard let commit = jj.shownCommit(of: workspace) else { continue }
+            workspaceBadges[commit, default: []].append(CommitRowContent.Badge(title: workspace.name + "@", kind: .workspace))
+        }
+        if let own, isJJWorkspace {
+            workingCopy = (CommitRowContent.Badge(title: own.name + "@", kind: .currentWorkspace), own.subject)
+        }
+    }
+
+    /// Whether history's rows show jj's change IDs in place of hashes, which
+    /// they do in a jj workspace (decision 141). A worktree git made on its
+    /// own in a repository jj shares isn't one, and jj doesn't run there, so
+    /// it looks as it would without jj.
+    private var showsChangeIDs: Bool {
+        isJJWorkspace
     }
 
     /// The badges for the refs on one commit. A branch and its upstream share a

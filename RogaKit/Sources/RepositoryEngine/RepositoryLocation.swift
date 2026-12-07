@@ -16,13 +16,50 @@ public struct RepositoryLocation: Sendable, Hashable {
     /// Whether the repository is a shallow clone, whose oldest commits leave
     /// out their parents.
     public var isShallow: Bool
+    /// The folder where jj keeps its own records of a colocated repository,
+    /// `.jj/repo` beside the git directory, or nil when jj doesn't share the
+    /// repository (decision 141).
+    public var jjRepository: String?
 
-    public init(worktree: String?, commonDirectory: String, objectsFolder: String, format: ObjectFormat, isShallow: Bool) {
+    public init(
+        worktree: String?,
+        commonDirectory: String,
+        objectsFolder: String,
+        format: ObjectFormat,
+        isShallow: Bool,
+        jjRepository: String? = nil
+    ) {
         self.worktree = worktree
         self.commonDirectory = commonDirectory
         self.objectsFolder = objectsFolder
         self.format = format
         self.isShallow = isShallow
+        self.jjRepository = jjRepository
+    }
+
+    /// Whether jj shares the repository with git, as `jj git init --colocate`
+    /// sets it up, which is jj's default now.
+    public var isJJ: Bool { jjRepository != nil }
+
+    /// jj's folder beside a git directory: `<folder>/.jj/repo` when the git
+    /// directory is `<folder>/.git`, and that's a folder. A workspace other
+    /// than the first has a `.jj/repo` file that leads to the first one's,
+    /// but the git directory every worktree shares is always the first one's.
+    public static func jjRepository(besideGitDirectory gitDirectory: String) -> String? {
+        let path = gitDirectory as NSString
+        guard path.lastPathComponent == ".git" else { return nil }
+        let repository = path.deletingLastPathComponent + "/.jj/repo"
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: repository, isDirectory: &isFolder), isFolder.boolValue else { return nil }
+        return repository
+    }
+
+    /// Whether the worktree at `folder` is a jj workspace, which has a `.jj`
+    /// folder at its top. git's commands that write there would leave jj with
+    /// things it has to clean up (decision 141), so Roga doesn't offer them.
+    public static func isJJWorkspace(_ folder: String) -> Bool {
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: folder + "/.jj", isDirectory: &isFolder) && isFolder.boolValue
     }
 
     /// The folder git commands run in.
@@ -80,12 +117,14 @@ public struct RepositoryLocation: Sendable, Hashable {
         if !isBare, top.status == 0 {
             worktree = top.text.hasSuffix("\n") ? String(top.text.dropLast()) : top.text
         }
+        let commonDirectory = String(lines[0])
         return RepositoryLocation(
             worktree: worktree,
-            commonDirectory: String(lines[0]),
+            commonDirectory: commonDirectory,
             objectsFolder: String(lines[1]),
             format: format,
-            isShallow: lines[4] == "true"
+            isShallow: lines[4] == "true",
+            jjRepository: isBare ? nil : jjRepository(besideGitDirectory: commonDirectory)
         )
     }
 

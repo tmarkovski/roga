@@ -76,7 +76,7 @@ struct RepositoryView: View {
                 } else {
                     PanelColumns(leadingWidth: $commitPanelWidth) {
                         if showsChanges {
-                            ChangesPanel(selection: model.selectedChanges, composer: model.composer, canStash: model.canStash, stash: model.stashChanges)
+                            ChangesPanel(selection: model.selectedChanges, composer: model.composer, canStash: model.canStash, stash: model.stashChanges, workingCopyChange: model.workingCopyChange)
                         } else {
                             CommitPanel(model: model)
                         }
@@ -84,7 +84,7 @@ struct RepositoryView: View {
                         DiffPanel(
                             selection: model.selectedFile,
                             changes: showsChanges ? model.selectedChanges : nil,
-                            submoduleCommands: SubmoduleCommands(stage: model.stageSubmodule, update: model.updateSubmodule),
+                            submoduleCommands: model.isJJWorkspace ? nil : SubmoduleCommands(stage: model.stageSubmodule, update: model.updateSubmodule),
                             size: $lowerPanelSize,
                             blame: { [weak model] in model?.toggleBlame() }
                         )

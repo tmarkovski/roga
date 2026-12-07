@@ -39,7 +39,8 @@ roga/
 │   │   │   ├── ObjectType.swift        commit, tree, blob and tag
 │   │   │   ├── Refs.swift              refs, and what HEAD points to
 │   │   │   ├── Worktree.swift          a worktree's folder, HEAD and branch
-│   │   │   ├── CommitInfo.swift        a commit's parents, author, committer and message
+│   │   │   ├── CommitInfo.swift        a commit's parents, author, committer and message, and its jj change, decision 141
+│   │   │   ├── ChangeID.swift          a jj change ID, and the one jj derives from a commit git made, decision 141
 │   │   │   ├── CommitIdentity.swift    who a repository's commits go out as and how they're signed, with where git found each setting, decision 103
 │   │   │   ├── SignatureCheck.swift    what git found when it checked a commit's signature, and reading log --format=%G?, decision 104, and the key that made it, decision 117
 │   │   │   ├── SigningKey.swift        a key on this Mac that can sign commits, which the Key field offers, decision 106
@@ -89,6 +90,8 @@ roga/
 │   │   │   ├── RepositorySession.swift one actor per repository, which its worktrees share
 │   │   │   ├── HistoryLoader.swift     commit-graph, newer commits, fallbacks
 │   │   │   ├── RefsLoader.swift
+│   │   │   ├── JJ.swift                finding jj and reading a colocated repository with it, decision 141
+│   │   │   ├── JJState.swift           what jj knows that git doesn't: workspaces, visible heads, bookmarks and operations
 │   │   │   ├── MainDistanceLoader.swift finding the main branch, counting against it and trying the merge with git merge-tree, decision 120
 │   │   │   ├── ChangesLoader.swift     a worktree's uncommitted files, and their patches
 │   │   │   ├── BranchCheckout.swift    putting a worktree on a branch or remote branch
@@ -470,6 +473,19 @@ Wherever `/usr/bin/git` comes up in the search, Roga runs it only if `xcode-sele
 
 Once git is found, `GitInstallation.survey` asks every git in those places for its version, all at once, and adds the Command Line Tools' own git when `/usr/bin/git` runs another ([decision 69](docs/decisions/0069-set-roga-up-in-the-whole-window-the-first-time-it-runs.md)). `GitProvider` keeps that list for setup and for Settings › Git, where each git is an item in a menu on git's row. Choosing one saves its path, which is the path of step 1 from then on. The provider goes over to it at once, but the repositories in the sidebar were opened with one git and keep it until Roga quits, so a git chosen in Settings takes over the next time Roga opens, and one chosen in setup is the one they open with. `AgentInstallation.survey` lists every copy of an agent in the same way, for the menu on its row.
 
+## Reading jj
+
+A repository that jj shares with git, which jj calls colocated, is read from git like any other ([decision 141](docs/decisions/0141-make-roga-jj-aware-with-git-still-the-only-engine.md)). `RepositoryLocation` notes `.jj/repo` beside the git directory, and a worktree with a `.jj` folder in it is a jj workspace. jj writes each commit's change ID and whether it's conflicted into the commit, so `CommitParser` reads both with the rest of a commit's text, and derives the change ID of a commit git made from its hash, as jj does.
+
+What only jj knows, `JJReader` asks jj: its workspaces, its visible heads, its bookmarks and their remotes, the shortest prefix of each change `jj log` shows, and the operation log. `HistoryLoader` asks for the first four beside the refs, and adds the visible heads to history's tips. `Programs` runs jj, with git's `PATH` and command log. `JJ.find` looks for jj once for each `PATH`, as `GitInstallation` looks for git, and takes jj 0.48 or later.
+
+- **Every jj command reads and nothing else.** It runs with `--ignore-working-copy`, so jj neither snapshots the working copy nor imports git's refs, either of which would add an operation to the user's log. `--at-op=@` imports refs, so it's never used.
+- **Its output is JSON or IDs,** from templates Roga gives it, such as `json(self)`, never what jj prints for people.
+- **jj's refs stay out.** jj keeps a ref under `refs/jj/` for every commit it makes, so `for-each-ref` excludes them.
+- **The watcher reads a new operation as a change to refs,** from a file appearing in `.jj/repo/op_heads`.
+
+Roga doesn't write through jj yet, so in a jj workspace the models turn off git's writes that would leave jj something to clean up, such as staging, committing and stashing.
+
 ## Testing
 
 - Unit tests use Swift Testing.
@@ -482,7 +498,8 @@ Once git is found, `GitInstallation.survey` asks every git in those places for i
 - The uncommitted changes tests run real git against small repositories that each test makes: every kind of change, a file both staged and unstaged, renames, untracked, binary and empty files, a conflict, a repository without commits, SHA-256, a file that was only touched, the setting that turns off untracked files, and settings that would change a patch or run a command. The model's tests check how the row and the selection move as files come and go.
 - The submodule tests run real git against a repository with a submodule, which `SubmoduleRepository` in `TestSupport` builds once for a test run and copies for each test, because building it takes about forty git commands. They put the checkout in each state: behind what's recorded, with new commits, with both, with files of its own changed, with a recorded commit it hasn't fetched, and not checked out, in a linked worktree. They cover commits that move the submodule forward and back and one that adds it, what staging everything leaves out, including a path that reads as a pattern, updating, and that reading a submodule leaves its index as it was. The RogaUI tests check what each row and the diff panel say in those states, what Space, Stage All and Stage All and Commit do, and what the branch's row says they left. For the refs panel's section, the engine's tests list a worktree's submodules in each of those states and in two worktrees with different commits recorded, and check that an address leaves out a user name and password, that only paths `.gitmodules` names and the index records are listed, that a worktree without `.gitmodules` runs no git at all, that a submodule the parent's status is set to ignore still lists how it stands, and that listing leaves every index as it was. The RogaUI tests check each row's second line and counts, that the list shows before anything reads a submodule, that one look reads the submodules once however many ask, that each worktree's model lists its own and reads again when it shows, and what the panels show of a selected submodule: after Update, after Stage with the lists of files not showing, after the checkout moves on disk, and once the path isn't a submodule.
 - The refs panel tests run real git against small repositories that each test makes: a branch compared with its upstream, the main branch and an upstream that's gone, which worktree has each branch, remotes with credentials in their URLs and remotes that are gone, every kind of tag, stashes, a repository without commits, a bare repository, and a partial clone that must download nothing.
-- CI runs everything against git 2.45 and the newest git.
+- The jj tests run real jj and git against a colocated repository that `JJRepository` in `TestSupport` builds for each test, with jj's configuration kept to the tests' own: two workspaces, a bookmark that's also on a remote and one only on the remote, a change with a description and no bookmark, and two conflicted changes. They check that history holds what `jj log` shows of `all()` but the workspace's own working copy, that each change ID and conflict matches what jj says, that `refs/jj/` stays out, that worktrees have jj's names, and that reading adds no operation to jj's log. They run only where jj is installed.
+- CI runs everything against git 2.45 and the newest git, with the newest jj from Homebrew.
 - `roga-bench history` measures the first screen of history and ordering and laying out the rest, first from `HEAD` with the reader alone, then through a session from every ref, as the app loads it, and reports how wide the graph's rows are. `--verify` compares both orders with `git log`. `--cold`, run right after `sudo purge`, loads history once and reports how many pages each step read from disk, and `--parts` takes the steps one at a time instead of the way the app overlaps them. A clone of Linux with only its commits is enough for it. `roga-bench commit-graph` times bringing a repository's commit-graph files up to date, and writes to the repository, so it takes a copy. A CI job that runs it on a cached clone, and fails when a performance target from the roadmap is missed, is still to be added.
 
 ## Building and releasing

@@ -132,7 +132,7 @@ public struct SubmoduleRepository: Sendable {
 
     /// A new folder, by its real path, because git reports real paths and the
     /// temporary folder is behind a symbolic link. It goes with `folders`.
-    private static func temporaryFolder(in folders: TemporaryFolders) throws -> String {
+    static func temporaryFolder(in folders: TemporaryFolders) throws -> String {
         let folder = FileManager.default.temporaryDirectory.appending(path: "roga-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         guard let resolved = realpath(folder.path(percentEncoded: false), nil) else {

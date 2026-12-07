@@ -1,0 +1,314 @@
+import CommitGraph
+import CoreServices
+import Foundation
+import GitCore
+import GitRunner
+import TestSupport
+import Testing
+@testable import RepositoryEngine
+
+/// Reading what jj prints, without jj (decision 141).
+struct JJParsingTests {
+    let command = ProgramCommand("/opt/homebrew/bin/jj", ["workspace", "list"])
+
+    @Test func readsJJsVersion() {
+        #expect(JJVersion(versionOutput: "jj 0.48.0\n") == JJVersion(major: 0, minor: 48, patch: 0))
+        #expect(JJVersion(versionOutput: "jj 0.49.0-6e3a9b1c2d4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b\n") == JJVersion(major: 0, minor: 49, patch: 0))
+        #expect(JJVersion(versionOutput: "git version 2.47.1") == nil)
+        #expect(JJVersion(major: 0, minor: 47, patch: 9) < JJ.minimumVersion)
+    }
+
+    @Test func readsWorkspaces() throws {
+        let text = #"""
+            {"name":"agent","root":"/w/agent","empty":false,"target":{"commit_id":"b260d20d130c21b41e41a1c83b0071250a88892e","parents":["a36c29952cf7719cc6bfb9bf523cc7e9be62992e"],"change_id":"skkzvmrvqoolowkmrozowlnuwsxqokww","description":"agent work\n\nWhy.\n","author":{"name":"Sam Lee","email":"sam@example.com","timestamp":"2026-12-06T20:01:10-05:00"},"committer":{"name":"Sam Lee","email":"sam@example.com","timestamp":"2026-12-06T20:01:10-05:00"}}}
+            {"name":"default","root":"/w/repo","empty":true,"target":{"commit_id":"7c181638878243a69993ab6e2ee4aef95f386507","parents":["40be5e3494a49d683d904043d6081524e736704a"],"change_id":"zrylmozttynwnxqknlprupkvyoxptokw","description":"","author":{"name":"Sam Lee","email":"sam@example.com","timestamp":"2026-12-06T20:01:10-05:00"},"committer":{"name":"Sam Lee","email":"sam@example.com","timestamp":"2026-12-06T20:01:10-05:00"}}}
+
+            """#
+        let workspaces = try JJStateParser.workspaces(text, command: command)
+        #expect(workspaces.map(\.name) == ["agent", "default"])
+        #expect(workspaces[0].root == "/w/agent")
+        #expect(workspaces[0].workingCopy == ObjectID(hex: "b260d20d130c21b41e41a1c83b0071250a88892e"))
+        #expect(workspaces[0].change?.text == "skkzvmrvqoolowkmrozowlnuwsxqokww")
+        #expect(workspaces[0].parents == [ObjectID(hex: "a36c29952cf7719cc6bfb9bf523cc7e9be62992e")!])
+        #expect(workspaces[0].subject == "agent work")
+        #expect(!workspaces[0].isEmpty)
+        #expect(workspaces[1].subject == "")
+        #expect(workspaces[1].isEmpty)
+    }
+
+    @Test func readsBookmarksWithTheirRemotes() throws {
+        let one = "a36c29952cf7719cc6bfb9bf523cc7e9be62992e"
+        let two = "40be5e3494a49d683d904043d6081524e736704a"
+        let text = """
+            {"name":"clash","target":["\(one)","\(two)"]}
+            {"name":"gone","target":[null],"tracking_target":null}
+            {"name":"gone","remote":"origin","target":["\(one)"],"tracking_target":[null]}
+            {"name":"main","target":["\(one)"]}
+            {"name":"main","remote":"git","target":["\(one)"],"tracking_target":["\(one)"]}
+            {"name":"main","remote":"origin","target":["\(one)"],"tracking_target":["\(one)"]}
+            {"name":"main","remote":"upstream","target":["\(two)"]}
+            {"name":"other","remote":"origin","target":["\(one)"]}
+
+            """
+        let bookmarks = try JJStateParser.bookmarks(text, command: command)
+        #expect(bookmarks.map(\.name) == ["clash", "gone", "main", "other"])
+        #expect(bookmarks[0].isConflicted)
+        #expect(bookmarks[1].targets.isEmpty)
+        #expect(bookmarks[1].isDeletedHere)
+        let main = bookmarks[2]
+        #expect(main.targets == [ObjectID(hex: one)!])
+        #expect(main.remotes == [
+            .init(name: "origin", targets: [ObjectID(hex: one)!], isTracked: true),
+            .init(name: "upstream", targets: [ObjectID(hex: two)!], isTracked: false),
+        ])
+        #expect(!main.isConflicted && !main.isDeletedHere)
+        #expect(bookmarks[3].targets.isEmpty && !bookmarks[3].isDeletedHere)
+    }
+
+    @Test func readsOperations() throws {
+        let text = #"""
+            {"id":"00b2","parents":["46e5"],"time":{"start":"2026-12-06T20:01:10.38-05:00","end":"2026-12-06T20:01:10.392-05:00"},"description":"new empty commit","hostname":"mac","username":"sam","is_snapshot":false,"workspace_name":"agent","attributes":{"args":"jj new"}}
+            {"id":"46e5","parents":[],"time":{"start":"2026-12-06T20:01:10-05:00","end":"2026-12-06T20:01:10.123456789-05:00"},"description":"snapshot working copy","hostname":"mac","username":"sam","is_snapshot":true,"workspace_name":null,"attributes":{}}
+
+            """#
+        let operations = try JJStateParser.operations(text, command: command)
+        #expect(operations.map(\.id) == ["00b2", "46e5"])
+        #expect(operations[0].command == "jj new")
+        #expect(operations[0].workspace == "agent")
+        #expect(!operations[0].isSnapshot)
+        #expect(operations[1].isSnapshot && operations[1].workspace == nil && operations[1].command == nil)
+        let start = try #require(ISO8601DateFormatter().date(from: "2026-12-06T20:01:10-05:00"))
+        #expect(abs(operations[0].started.timeIntervalSince(start) - 0.38) < 0.0001)
+        #expect(abs(operations[1].ended.timeIntervalSince(start) - 0.123456789) < 0.0001)
+    }
+
+    @Test func rejectsWhatIsntJSON() {
+        #expect(throws: JJError.self) { try JJStateParser.bookmarks("main: a36c2995\n", command: command) }
+    }
+
+    @Test func historyLeavesOutOnlyItsOwnWorkingCopy() {
+        let own = ObjectID(hex: "7c181638878243a69993ab6e2ee4aef95f386507")!
+        let other = ObjectID(hex: "b260d20d130c21b41e41a1c83b0071250a88892e")!
+        let side = ObjectID(hex: "40be5e3494a49d683d904043d6081524e736704a")!
+        let state = JJState(
+            workspaces: [
+                JJWorkspace(name: "default", root: "/w/repo", workingCopy: own, change: nil, parents: [], description: "on top\n", isEmpty: true),
+                JJWorkspace(name: "agent", root: "/w/agent", workingCopy: other, change: nil, parents: [], description: "", isEmpty: false),
+            ],
+            visibleHeads: [own, other, side]
+        )
+        #expect(state.extraTips(besidesWorkspaceAt: "/w/repo") == [other, side])
+        #expect(state.extraTips(besidesWorkspaceAt: "/w/agent") == [own, side])
+        #expect(state.extraTips(besidesWorkspaceAt: "/elsewhere") == [own, other, side])
+    }
+
+    @Test func anEmptyWorkingCopyFoldsIntoItsParent() {
+        let own = ObjectID(hex: "7c181638878243a69993ab6e2ee4aef95f386507")!
+        let fresh = ObjectID(hex: "b260d20d130c21b41e41a1c83b0071250a88892e")!
+        let described = ObjectID(hex: "a36c29952cf7719cc6bfb9bf523cc7e9be62992e")!
+        let parent = ObjectID(hex: "40be5e3494a49d683d904043d6081524e736704a")!
+        let underneath = ObjectID(hex: "6e3a9b1c2d4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b")!
+        let workspaces = [
+            JJWorkspace(name: "default", root: "/w/repo", workingCopy: own, change: nil, parents: [parent], description: "", isEmpty: true),
+            JJWorkspace(name: "fresh", root: "/w/fresh", workingCopy: fresh, change: nil, parents: [parent], description: "", isEmpty: true),
+            JJWorkspace(name: "planned", root: "/w/planned", workingCopy: described, change: nil, parents: [parent], description: "plan\n", isEmpty: true),
+            JJWorkspace(name: "below", root: "/w/below", workingCopy: underneath, change: nil, parents: [parent], description: "", isEmpty: true),
+        ]
+        // Something's on top of below's working copy, so it isn't a head.
+        let state = JJState(workspaces: workspaces, visibleHeads: [own, fresh, described])
+
+        #expect(state.extraTips(besidesWorkspaceAt: "/w/repo") == [parent, described])
+        #expect(state.shownCommit(of: workspaces[1]) == parent)
+        #expect(state.shownCommit(of: workspaces[2]) == described, "a description is worth a row")
+        #expect(state.shownCommit(of: workspaces[3]) == underneath, "a commit on top gives it a row anyway")
+        // From fresh's own folder, its working copy is the uncommitted row.
+        #expect(state.extraTips(besidesWorkspaceAt: "/w/fresh") == [parent, described])
+    }
+
+    @Test func leavesOutJJsRootCommitFromParents() throws {
+        let text = #"""
+            {"name":"default","root":"/w/repo","empty":true,"target":{"commit_id":"7c181638878243a69993ab6e2ee4aef95f386507","parents":["0000000000000000000000000000000000000000"],"change_id":"zrylmozttynwnxqknlprupkvyoxptokw","description":""}}
+
+            """#
+        let workspaces = try JJStateParser.workspaces(text, command: command)
+        #expect(workspaces.first?.parents == [])
+        #expect(JJState(workspaces: workspaces, visibleHeads: [workspaces[0].workingCopy]).shownCommit(of: workspaces[0]) == nil)
+    }
+}
+
+/// The watcher and jj's folder.
+struct JJWatchingTests {
+    let layout = WatchedLayout(commonDirectory: "/r/.git", watched: [
+        WatchedWorktree(path: "/r", folder: "/r", gitFolder: "/r/.git"),
+        WatchedWorktree(path: "/w/agent", folder: "/w/agent", gitFolder: "/r/.git/worktrees/agent"),
+    ])
+
+    func sorted(_ paths: String...) -> SortedPaths {
+        let flags = FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemIsFile)
+        return SortedPaths(paths.map { FolderEvent(path: $0, flags: flags) }, in: layout)
+    }
+
+    @Test func aNewOperationChangesRefs() {
+        let paths = sorted("/r/.jj/repo/op_heads/heads/66afeb5480e9b9bb")
+        #expect(paths.changes == RepositoryChanges(number: 0, refs: true))
+        #expect(paths.candidates.isEmpty)
+    }
+
+    @Test func jjsOtherFilesChangeNothing() {
+        let paths = sorted(
+            "/r/.jj/working_copy/tree_state",
+            "/r/.jj/repo/op_store/operations/00b2",
+            "/r/.jj/repo/index/segments/1f",
+            "/w/agent/.jj/working_copy/checkout"
+        )
+        #expect(paths.isEmpty)
+    }
+}
+
+/// Reading a real colocated repository with jj.
+@Suite(.enabled(if: JJRepository.isAvailable))
+struct JJReadingTests {
+    @Test func findsThatJJSharesTheRepository() async throws {
+        let repository = try await JJRepository.make()
+        let location = try await RepositoryLocation.find(containing: repository.agent, git: try await TestGit.make())
+        #expect(location.jjRepository == repository.main + "/.jj/repo")
+        #expect(location.isJJ)
+        #expect(RepositoryLocation.isJJWorkspace(repository.main))
+        #expect(RepositoryLocation.isJJWorkspace(repository.agent))
+        #expect(!RepositoryLocation.isJJWorkspace(repository.root))
+
+        let plain = try await RepositoryLocation.find(containing: try await Fixture.repository("basic"), git: try await TestGit.make())
+        #expect(!plain.isJJ)
+    }
+
+    @Test func readsWorkspacesHeadsAndBookmarks() async throws {
+        let repository = try await JJRepository.make()
+        let session = try await openSession(repository.main)
+        let state = try #require(try await session.jjState(in: repository.main))
+        let commit = { (description: String) in ObjectID(hex: repository.commits[description]!)! }
+
+        #expect(state.workspaces.map(\.name).sorted() == ["agent", "default"])
+        let own = try #require(state.workspace(at: repository.main))
+        #expect(own.name == "default")
+        #expect(own.workingCopy == commit("on top"))
+        #expect(own.parents == [commit("above right")])
+        #expect(own.subject == "on top")
+        #expect(own.isEmpty)
+        let agent = try #require(state.workspace(at: repository.agent))
+        #expect(agent.subject == "agent work")
+        #expect(!agent.isEmpty)
+
+        #expect(Set(state.visibleHeads) == [commit("on top"), commit("side idea"), commit("agent work")])
+
+        let main = try #require(state.bookmarks.first { $0.name == "main" })
+        #expect(main.targets == [commit("base")])
+        #expect(main.remotes.map(\.name) == ["origin"])
+        let feature = try #require(state.bookmarks.first { $0.name == "feature" })
+        #expect(feature.targets == [commit("above right")])
+        #expect(feature.remotes.isEmpty)
+        let other = try #require(state.bookmarks.first { $0.name == "other" })
+        #expect(other.targets.isEmpty)
+        #expect(other.remotes == [.init(name: "origin", targets: [commit("base")], isTracked: false)])
+
+        // Each prefix names one change among the ones `jj log` shows.
+        #expect(state.shortestPrefixes[commit("on top")] != nil)
+        #expect(state.shortestPrefixes[commit("base")] != nil)
+        let changes = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=builtin_log()", "--template=commit_id ++ \"\\t\" ++ change_id ++ \"\\n\"")
+        let changeIDs = Dictionary(uniqueKeysWithValues: changes.split(separator: "\n").map { line in
+            let parts = line.split(separator: "\t")
+            return (ObjectID(hex: parts[0])!, String(parts[1]))
+        })
+        #expect(Set(state.shortestPrefixes.keys) == Set(changeIDs.keys))
+        let prefixes = state.shortestPrefixes.map { id, length in changeIDs[id]!.prefix(length) }
+        #expect(Set(prefixes).count == prefixes.count)
+    }
+
+    @Test func historyShowsWhatJJShowsButItsOwnWorkingCopy() async throws {
+        let repository = try await JJRepository.make()
+        let session = try await openSession(repository.main)
+        let history = try #require(try await loadHistory(session).last)
+        let visible = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=all() ~ root()", "--template=commit_id ++ \"\\n\"")
+        let expected = Set(visible.split(separator: "\n").map { ObjectID(hex: $0)! })
+            .subtracting([ObjectID(hex: repository.commits["on top"]!)!])
+        #expect(Set(history.ids) == expected)
+        #expect(history.head.map { history.graph.id(at: $0) } == ObjectID(hex: repository.commits["above right"]!))
+        #expect(history.jj?.workspaces.count == 2)
+    }
+
+    @Test func eachWorkspaceLeavesOutItsOwnWorkingCopy() async throws {
+        let repository = try await JJRepository.make()
+        let session = try await openSession(repository.main)
+        var last: History?
+        for try await history in session.history(in: repository.agent, sort: .topological) { last = history }
+        let ids = Set(try #require(last).ids)
+        #expect(ids.contains(ObjectID(hex: repository.commits["on top"]!)!))
+        #expect(!ids.contains(ObjectID(hex: repository.commits["agent work"]!)!))
+    }
+
+    @Test func commitsSayTheirChangeIDsAndConflicts() async throws {
+        let repository = try await JJRepository.make()
+        let session = try await openSession(repository.main)
+        let descriptions = ["base", "left", "right", "above right"]
+        let commits = try await session.commits(descriptions.map { ObjectID(hex: repository.commits[$0]!)! })
+        for (description, commit) in zip(descriptions, commits) {
+            let commit = try #require(commit)
+            let expected = try await repository.jj(
+                "log", "--ignore-working-copy", "--no-graph", "--revisions=" + commit.id.hex, "--template=change_id"
+            )
+            #expect(commit.changeID?.text == expected, "\(description)")
+        }
+        #expect(commits.map { $0?.isConflictedChange } == [false, false, true, true])
+        #expect(commits[0]?.recordedChangeID == nil, "git made base, so jj derives its change ID")
+    }
+
+    @Test func worktreesHaveJJsNames() async throws {
+        let repository = try await JJRepository.make()
+        let session = try await openSession(repository.main)
+        // jj names a workspace on its own, and git names its worktree after its
+        // folder.
+        try await repository.jj("workspace", "add", "--name=helper", "--revision=main", repository.root + "/helper-folder", in: repository.main)
+        let worktrees = try await session.worktrees()
+        let names = Dictionary(uniqueKeysWithValues: worktrees.map { (ExecutableSearch.realPath($0.path), $0.jjWorkspace) })
+        #expect(names[ExecutableSearch.realPath(repository.main)] == "default")
+        #expect(names[ExecutableSearch.realPath(repository.agent)] == "agent")
+        #expect(names[ExecutableSearch.realPath(repository.root + "/helper-folder")] == "helper")
+        // jj hasn't run in the new workspace yet, so git sees its HEAD on one of
+        // jj's refs, which isn't a branch.
+        #expect(!worktrees.contains { $0.branch?.hasPrefix("refs/jj/") == true })
+    }
+
+    @Test func refsLeaveOutJJsOwn() async throws {
+        let repository = try await JJRepository.make()
+        let refs = try await openSession(repository.main).refs()
+        #expect(!refs.refs.isEmpty)
+        #expect(!refs.refs.contains { $0.name.hasPrefix("refs/jj/") })
+        let all = try await runGit("for-each-ref", "--format=%(refname)", "refs/jj/", in: repository.main)
+        #expect(!all.isEmpty, "jj keeps refs of its own, which the test needs to be leaving out")
+    }
+
+    @Test func readingAddsNoOperations() async throws {
+        let repository = try await JJRepository.make()
+        // A branch git makes is what jj imports, with an operation, when it
+        // runs without --ignore-working-copy.
+        try await runGit("branch", "made-by-git", "main", in: repository.main)
+        try repository.write("changed on disk\n", to: "h.txt", in: repository.agent)
+        let before = try repository.operationCount()
+
+        let session = try await openSession(repository.main)
+        _ = try await session.jjState(in: repository.main)
+        _ = try await session.jjState(in: repository.agent)
+        _ = try await loadHistory(session)
+        let operations = try #require(try await session.jjOperations(in: repository.main, limit: 5))
+        #expect(operations.count == 5)
+        #expect(operations.first?.workspace == "agent")
+
+        #expect(try repository.operationCount() == before)
+    }
+
+    @Test func aRepositoryJJDoesntShareHasNoJJState() async throws {
+        let session = try await openSession(try await Fixture.repository("basic"))
+        #expect(try await session.jjState(in: session.location.directory) == nil)
+        #expect(await session.jjLookup() == nil)
+        #expect(try #require(try await loadHistory(session).last).jj == nil)
+    }
+}

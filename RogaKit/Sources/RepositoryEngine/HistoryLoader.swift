@@ -24,6 +24,9 @@ public struct History: Sendable {
     public var refsByCommit: [Position: [Ref]]
     /// The commit `HEAD` points to.
     public var head: Position?
+    /// What jj knew when history was read, in a repository jj shares, or nil
+    /// in any other or when jj couldn't be read (decision 141).
+    public var jj: JJState?
 }
 
 /// Loads a repository's history: its refs, the commits in its commit-graph
@@ -33,7 +36,9 @@ public struct History: Sendable {
 ///
 /// History shows the commits reachable from `HEAD` and from every branch,
 /// remote branch and tag, which is what `git log HEAD --branches --remotes
-/// --tags` shows.
+/// --tags` shows. In a repository jj shares, it also starts from jj's visible
+/// heads, which can have no branch: other workspaces' working copies, and
+/// changes nobody has set a bookmark on (decision 141).
 struct HistoryLoader: Sendable {
     let git: Git
     let location: RepositoryLocation
@@ -42,6 +47,8 @@ struct HistoryLoader: Sendable {
     /// The session's `git cat-file`, for checking whether objects the
     /// commit-graph files don't have are commits.
     let catFile: CatFileSession
+    /// How to reach jj, in a repository jj shares.
+    var jj: JJAccess? = nil
     /// How many rows to lay out before the rest, so that the first screen
     /// can be drawn sooner. A tall window shows about 60.
     var firstRows = 100
@@ -68,6 +75,9 @@ struct HistoryLoader: Sendable {
     private func load(sort: HistoryOrder.Sort, yield: @Sendable (History) -> Void) async throws {
         async let listedRefs = RefsLoader.load(git: git, in: directory)
         async let turnedOff = CommitGraphUpdate.Reason.isTurnedOffInGit(git: git, in: directory)
+        // History without jj's heads is still right about everything git
+        // knows, so a jj that fails leaves them out rather than failing history.
+        async let jjState = Self.readJJ(jj, in: directory)
         // Map the commit-graph files while git lists the refs, so that reading
         // them from disk overlaps git's work. git ignores files it can't read,
         // and so does Roga. It then lists every commit, which is slower but
@@ -76,23 +86,31 @@ struct HistoryLoader: Sendable {
             ? nil
             : try? CommitGraph(objectsFolder: location.objectsFolder, format: location.format)
         let refs = try await listedRefs
+        let jj = await jjState
         guard try await !turnedOff, let files, CommitGraphUpdate.Reason.gitIgnoresFiles(in: location, refs: refs) == nil else {
-            return try await load(sort: sort, refs: refs, files: nil, yield: yield)
+            return try await load(sort: sort, refs: refs, jj: jj, files: nil, yield: yield)
         }
         do {
-            try await load(sort: sort, refs: refs, files: files, yield: yield)
+            try await load(sort: sort, refs: refs, jj: jj, files: files, yield: yield)
         } catch is CommitGraphError {
-            try await load(sort: sort, refs: refs, files: nil, yield: yield)
+            try await load(sort: sort, refs: refs, jj: jj, files: nil, yield: yield)
         }
+    }
+
+    @concurrent
+    private static func readJJ(_ jj: JJAccess?, in directory: String) async -> JJState? {
+        guard let reader = await jj?.reader(in: directory) else { return nil }
+        return try? await reader.state()
     }
 
     private func load(
         sort: HistoryOrder.Sort,
         refs: RefList,
+        jj: JJState?,
         files stored: CommitGraph?,
         yield: @Sendable (History) -> Void
     ) async throws {
-        let tips = Self.tips(refs)
+        let tips = Self.tips(refs) + (jj?.extraTips(besidesWorkspaceAt: directory) ?? [])
         let newer = try await newerCommits(tips: tips, graph: stored)
         let graph = try (stored ?? CommitGraph(format: location.format)).adding(newer)
 
@@ -111,7 +129,8 @@ struct HistoryLoader: Sendable {
             isComplete: order.isFinished,
             readCommitGraphFiles: stored != nil,
             refsByCommit: Self.refsByCommit(refs, in: graph),
-            head: refs.head.flatMap { graph.position(of: $0) }
+            head: refs.head.flatMap { graph.position(of: $0) },
+            jj: jj
         )
         yield(history)
         guard !history.isComplete else { return }

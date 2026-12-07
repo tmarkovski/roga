@@ -84,6 +84,9 @@ struct DiffPanel: View {
                 // and its buttons are the ones it would have under Unstaged.
                 let file = selection.shownSubmodule ?? file
                 SubmoduleButtons(file: file, group: .unstaged, stage: { commands.stage(file) }, update: { commands.update(file) })
+            } else if changes?.isJJWorkspace == true {
+                // Git doesn't stage or discard in a jj workspace (decision 141).
+                EmptyView()
             } else if let changes, let file = selection.file, let group = selection.group, file.isSubmodule {
                 // Once the panel has read the submodule, the buttons go by the
                 // same reading as the words under them.
@@ -239,7 +242,7 @@ struct DiffPanel: View {
 
     @ViewBuilder private var title: some View {
         if let shown = selection.shown {
-            FileTitle(file: shown.file, source: shown.source, conflicts: shown.conflicts)
+            FileTitle(file: shown.file, source: shown.source, conflicts: shown.conflicts, isJJWorkspace: changes?.isJJWorkspace == true)
         } else {
             Text("Diff")
                 .font(.system(size: 13, weight: .medium))
@@ -293,6 +296,8 @@ private struct FileTitle: View {
     let file: DiffFile
     let source: PatchSource
     var conflicts: ConflictSummary?
+    /// Whether the file is in a jj workspace, whose lists have jj's names.
+    var isJJWorkspace = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -320,7 +325,7 @@ private struct FileTitle: View {
 
     private var details: String {
         var details: [String] = []
-        if let group = source.group { details.append(group.title) }
+        if let group = source.group { details.append(isJJWorkspace ? group.jjTitle : group.title) }
         if file.isSubmodule { details.append("Submodule") }
         if let conflicts, conflicts.total > 0 {
             details.append(conflicts.left == 0 ? "none left" : "\(conflicts.left) of \(conflicts.total) left")

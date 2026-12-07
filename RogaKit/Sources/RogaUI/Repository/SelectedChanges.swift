@@ -54,6 +54,11 @@ final class SelectedChanges {
     /// Whether everything can go now, which it can't while something else is running
     /// or the worktree is stuck partway, since `git reset --hard` would end a merge.
     @ObservationIgnored var canDiscardEverything: () -> Bool = { true }
+    /// Whether the worktree is a jj workspace, where nothing here writes git's
+    /// index or its files: jj has no staging area, and keeps everything on disk
+    /// in the working copy's change (decision 141). The lists only show what
+    /// changed.
+    @ObservationIgnored var isJJWorkspace = false
     /// Asks the worktree's model to look at what changed, for when the row isn't selected.
     @ObservationIgnored var lookAgain: () -> Void = {}
     /// Asks the worktree's model to select the row for uncommitted changes.
@@ -524,7 +529,7 @@ final class SelectedChanges {
 
     /// Whether the file selected has something to discard.
     var canDiscardSelectedFile: Bool {
-        guard let file = selectedFile.file, let group = selectedFile.group else { return false }
+        guard !isJJWorkspace, let file = selectedFile.file, let group = selectedFile.group else { return false }
         return group.discarding(file) != nil
     }
 
@@ -602,7 +607,7 @@ final class SelectedChanges {
 
     /// Whether the file selected can be ignored.
     var canIgnoreSelectedFile: Bool {
-        guard isSelected, let file = selectedFile.file, let group = selectedFile.group else { return false }
+        guard !isJJWorkspace, isSelected, let file = selectedFile.file, let group = selectedFile.group else { return false }
         return Self.canIgnore(file, in: group)
     }
 
@@ -681,7 +686,7 @@ final class SelectedChanges {
     /// only hunk of a file that's new or gone is the whole file, and a whole file has
     /// no hunks (decision 74).
     private func showsHunks(under group: WorktreeChanges.Group) -> Bool {
-        guard let shown = selectedFile.shown, case .worktree(_, let shownGroup, _) = shown.source, shownGroup == group,
+        guard !isJJWorkspace, let shown = selectedFile.shown, case .worktree(_, let shownGroup, _) = shown.source, shownGroup == group,
               shown.file.status == .modified, case .patch(let document) = shown.content, document.layout == .hunks
         else { return false }
         return true
@@ -721,7 +726,8 @@ final class SelectedChanges {
     /// on a large repository, waiting for git and then for a new list after each
     /// press of Space would feel slow. A new list follows and corrects the counts.
     private func apply(_ change: IndexChange, from group: WorktreeChanges.Group) {
-        guard let loaded else { return }
+        // Everything that stages, unstages, discards or ignores comes here.
+        guard !isJJWorkspace, let loaded else { return }
         let before = rows(of: loaded).filter { $0.file != nil }
         let path = selectedFile.file?.path
         let isMovingSelection = selectedFile.group == group && path.map { path in change.files.contains { $0.path == path } } == true
