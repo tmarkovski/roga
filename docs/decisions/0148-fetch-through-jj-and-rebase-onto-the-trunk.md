@@ -1,6 +1,6 @@
 # 148. Fetch through jj, and rebase onto the trunk
 
-Accepted on 2026-12-07. It changes how [decision 141](0141-make-roga-jj-aware-with-git-still-the-only-engine.md) fetches in a repository jj shares, and gives a jj workspace the ↓ and the Fetch that decisions 141 and [143](0143-speak-jjs-language-in-a-jj-workspace.md) left it without.
+Accepted on 2026-12-07. It changes how [decision 141](0141-make-roga-jj-aware-with-git-still-the-only-engine.md) fetches in a repository jj shares, gives a jj workspace the ↓ and the Fetch that decisions 141 and [143](0143-speak-jjs-language-in-a-jj-workspace.md) left it without, and keeps [decision 146](0146-make-and-delete-jj-workspaces-in-a-jj-repository.md)'s new bookmark off a commit that's already on the trunk.
 
 ## Context
 
@@ -22,6 +22,8 @@ jj runs git to fetch, so it's told to run the git Roga runs (`git.executable-pat
 **↓ rebases the working copy onto the trunk.** jj's `trunk()` is the main bookmark on the main remote, such as `main@origin`, unless the user's config says otherwise. Each history load in a jj workspace asks jj for `trunk() | (@..trunk())`, which is the trunk and the changes it has that the working copy doesn't. While there are any, ↓ shows how many, in orange as git's does, before ↑. Its tooltip names the trunk and the command. A click runs `jj rebase --branch @ --destination main@origin`. That moves every change between the trunk and the working copy onto the trunk, with the bookmarks on them, as `jj rebase -b @` does in a terminal. The Workspace menu has the same thing as Rebase onto main@origin, with Pull's ⇧⌘L. Hovering over ↓ tints the changes that would come in, as it does for a pull.
 
 It runs as the other jj edits do (decision 142). One thing runs at a time, Roga asks first when the rebase would leave another workspace stale, the house plays a pull while jj works, and the row says Rebased onto main@origin afterward. It doesn't ask whether to rebase or merge, as git's pull does for a branch that has diverged. Rebasing is how jj brings work up to date, and a conflict doesn't stop it: jj records the conflict in the change, and Resolve takes it from there (decision 145). A stale workspace, or one partway through resolving a conflict, has no ↓, as it has no ↑.
+
+**↑ doesn't offer a new bookmark for an immutable parent.** Once a fetch moves `main` past the working copy's parent, no bookmark is left there, and decision 146's ↑ then offered to push that parent under a new bookmark, although it's already on the trunk. Each history load now reads which of a working copy's parents jj won't rewrite, with `immutable()` in the template that lists the workspaces, and ↑ leaves those out.
 
 **Track name@remote is in a bookmark's menu while jj doesn't track that remote's copy.** It's on the bookmark's row in the refs panel and its badge in history, and on a bookmark only a remote has. It runs `jj bookmark track main --remote origin`. When the bookmark here is behind its remote copy, jj moves it up to there. When the two have moved apart, jj leaves the bookmark conflicted, shown as `main??` (decision 142). Roga never tracks a bookmark by itself, because tracking changes what every later fetch does to it.
 

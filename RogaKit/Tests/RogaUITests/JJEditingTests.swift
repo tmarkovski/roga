@@ -194,6 +194,31 @@ struct JJEditingTests {
         #expect(model.jjNewBookmark == nil)
     }
 
+    /// A fetch that moves a tracked `main` past the working copy's parent
+    /// leaves no bookmark there, but the parent is on the trunk, which jj
+    /// won't rewrite, so `↑` doesn't offer to push it under a new bookmark
+    /// (decision 148).
+    @Test func aParentTheTrunkMovedPastGetsNoNewBookmark() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("bookmark", "track", "main", "--remote", "origin")
+        try await repository.jj("new", "main")
+        let model = try await model(in: repository.main)
+        await model.refRelationsUpdate?.value
+        let base = try #require(repository.commits["base"])
+        let baseID = try #require(ObjectID(hex: base))
+        #expect(model.history?.jj?.workspace(at: repository.main)?.immutableParents == [baseID])
+        // main is on the parent.
+        #expect(model.jjNewBookmark == nil)
+
+        try await repository.pushToOrigin("from elsewhere")
+        model.branch.fetch()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.jjPullChoice?.count == 1)
+        #expect(try await repository.log("main", "commit_id") != base)
+        #expect(model.jjNewBookmark == nil)
+    }
+
     /// Fetch works in a jj workspace, which is never on a branch, and `↓`
     /// then rebases the working copy onto what came in (decision 148).
     @Test func fetchingThenRebasingOntoTheTrunk() async throws {

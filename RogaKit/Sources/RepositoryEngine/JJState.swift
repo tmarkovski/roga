@@ -109,6 +109,9 @@ public struct JJWorkspace: Sendable, Hashable {
     /// The working copy's parents, leaving out jj's root commit, which git
     /// doesn't have.
     public var parents: [ObjectID]
+    /// Those of its parents that jj won't rewrite, such as a commit already
+    /// on the trunk (decision 148).
+    public var immutableParents: Set<ObjectID>
     /// The working copy's description, which is empty until someone writes one.
     public var description: String
     /// Whether the working copy changes nothing from its parent.
@@ -124,6 +127,7 @@ public struct JJWorkspace: Sendable, Hashable {
         workingCopy: ObjectID,
         change: ChangeID?,
         parents: [ObjectID],
+        immutableParents: Set<ObjectID> = [],
         description: String,
         isEmpty: Bool,
         head: ObjectID? = nil
@@ -133,6 +137,7 @@ public struct JJWorkspace: Sendable, Hashable {
         self.workingCopy = workingCopy
         self.change = change
         self.parents = parents
+        self.immutableParents = immutableParents
         self.description = description
         self.isEmpty = isEmpty
         self.head = head
@@ -299,15 +304,16 @@ public struct JJOperation: Sendable, Hashable, Identifiable {
 /// which is output meant for machines (ARCHITECTURE.md).
 enum JJStateParser {
     /// Each workspace as one JSON object: its name, folder, whether its
-    /// working copy is empty, and the working copy's commit as jj writes a
-    /// commit in JSON.
-    static let workspaceTemplate = #""{\"name\":" ++ json(name) ++ ",\"root\":" ++ json(self.root()) ++ ",\"empty\":" ++ json(target.empty()) ++ ",\"target\":" ++ json(target) ++ "}\n""#
+    /// working copy is empty, the working copy's commit as jj writes a
+    /// commit in JSON, and which of its parents are immutable.
+    static let workspaceTemplate = #""{\"name\":" ++ json(name) ++ ",\"root\":" ++ json(self.root()) ++ ",\"empty\":" ++ json(target.empty()) ++ ",\"target\":" ++ json(target) ++ ",\"immutableParents\":[" ++ target.parents().filter(|p| p.immutable()).map(|p| json(p.commit_id())).join(",") ++ "]}\n""#
 
     private struct WorkspaceLine: Decodable {
         var name: String
         var root: String
         var empty: Bool
         var target: CommitLine
+        var immutableParents: [String]?
     }
 
     private struct CommitLine: Decodable {
@@ -351,6 +357,7 @@ enum JJStateParser {
                 // jj's root commit, which every other commit descends from, is
                 // all zeros, and git has no such commit.
                 parents: line.target.parents.filter { !$0.allSatisfy { $0 == "0" } }.compactMap { ObjectID(hex: $0) },
+                immutableParents: Set((line.immutableParents ?? []).compactMap { ObjectID(hex: $0) }),
                 description: line.target.description,
                 isEmpty: line.empty
             )

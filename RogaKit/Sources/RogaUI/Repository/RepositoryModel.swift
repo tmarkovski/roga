@@ -308,9 +308,12 @@ final class RepositoryModel {
 
     /// Where `↑` can push the working copy's parent under a new bookmark,
     /// when no bookmark is there yet and nothing stops a push (decision 146).
+    /// An immutable parent, such as one on the trunk that a fetch moved past,
+    /// isn't new work to push, so it gets none (decision 148).
     var jjNewBookmark: JJNewBookmark? {
         guard isJJWorkspace, !workspaceIsStale, let history, let jj = history.jj, let own = jj.workspace(at: worktree),
-              let parent = own.parents.first, !jj.conflicts.contains(parent), resolving == nil,
+              let parent = own.parents.first, !own.immutableParents.contains(parent),
+              !jj.conflicts.contains(parent), resolving == nil,
               bookmarkBehindWorkingCopy()?.distance != 1
         else { return nil }
         let names = remoteNames

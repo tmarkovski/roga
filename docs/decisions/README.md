@@ -153,6 +153,6 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [143](0143-speak-jjs-language-in-a-jj-workspace.md) | Speak jj's language in a jj workspace | Partly superseded by [146](0146-make-and-delete-jj-workspaces-in-a-jj-repository.md), which makes New Worktree… and Delete Worktree… run jj in a jj repository, and by [148](0148-fetch-through-jj-and-rebase-onto-the-trunk.md), which turns Fetch on in a jj workspace |
 | [144](0144-ask-in-the-window-when-git-or-ssh-needs-a-credential.md) | Ask in the window when git or ssh needs a credential | Accepted |
 | [145](0145-resolve-a-jj-conflict-where-it-starts.md) | Resolve a jj conflict where it starts | Accepted |
-| [146](0146-make-and-delete-jj-workspaces-in-a-jj-repository.md) | Make and delete jj workspaces in a jj repository | Where New workspace… starts from a git worktree changed by [147](0147-start-a-workspace-from-a-git-worktree-on-its-branch.md) |
+| [146](0146-make-and-delete-jj-workspaces-in-a-jj-repository.md) | Make and delete jj workspaces in a jj repository | Where New workspace… starts from a git worktree changed by [147](0147-start-a-workspace-from-a-git-worktree-on-its-branch.md), and when ↑ offers a new bookmark by [148](0148-fetch-through-jj-and-rebase-onto-the-trunk.md) |
 | [147](0147-start-a-workspace-from-a-git-worktree-on-its-branch.md) | Start a workspace from a git worktree on its branch | Accepted |
 | [148](0148-fetch-through-jj-and-rebase-onto-the-trunk.md) | Fetch through jj, and rebase onto the trunk | Accepted |
