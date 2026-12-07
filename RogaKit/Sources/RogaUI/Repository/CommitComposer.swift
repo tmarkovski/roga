@@ -144,6 +144,12 @@ final class CommitComposer {
     /// Whether the jj workspace's working copy changes any files, without
     /// which Commit would only make an empty change.
     @ObservationIgnored var workingCopyChangesFiles: () -> Bool = { true }
+    /// The fix being made for a conflict, while the jj workspace's working
+    /// copy is one, which the box gives way to, and what its buttons do
+    /// (decision 145).
+    @ObservationIgnored var jjFix: () -> JJFix? = { nil }
+    @ObservationIgnored var squashFix: () -> Void = {}
+    @ObservationIgnored var cancelResolving: () -> Void = {}
     /// Selects a commit that was just made, when nothing's left to commit.
     @ObservationIgnored var select: (ObjectID) -> Void = { _ in }
     /// Selects the row for uncommitted changes, as soon as it's there.

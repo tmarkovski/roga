@@ -41,9 +41,25 @@ extension Icon {
     public static let pull = arrowDownToDot
     public static let push = arrowUpFromDot
 
+    // jj's names for the same things (decision 143): a bookmark where git has a
+    // branch, and a workspace, which jj names as `name@`, where git has a worktree.
+    // `bookmark` is the bookmark's own icon.
+    public static let workspace = atSign
+    /// The change a workspace's files are, which `jj log` marks `@`, where git
+    /// has the branch you're on.
+    public static let workingCopy = atSign
+
+    /// A branch, or in a jj workspace, a bookmark.
+    public static func branch(isJJ: Bool) -> Icon { isJJ ? bookmark : branch }
+
     // Where commits live.
     public static let repository = folderGit
     public static let worktree = folderGit2
+    /// A worktree, or in a repository jj shares, a jj workspace. jj has no main
+    /// workspace, so the repository's own folder is one too.
+    public static func worktree(isJJ: Bool, isMain: Bool = false) -> Icon {
+        isJJ ? workspace : isMain ? repository : worktree
+    }
     public static let remote = cloud
     public static let clone = bookCopy
     /// A repository inside another one, which the parent records one commit of

@@ -339,7 +339,7 @@ struct SettingsPagesTests {
             hookStatus: [.codex: .notInstalled],
             hookWork: [.codex: .failed(.install, "Error: marketplace `roga` is already added from a different source")]
         )
-        #expect(line(.codex, agents).spoken == "Not installed. Codex asks you to trust new hooks when they first run. Roga couldn't find the helper needed to install hooks. Error: marketplace `roga` is already added from a different source.")
+        #expect(line(.codex, agents).spoken == "Not installed. Codex asks you to trust new hooks when they first run. Couldn't find the helper needed to install hooks. Error: marketplace `roga` is already added from a different source.")
         // With a detail, the row reads its help as the value; without one,
         // the help shows as it is and isn't read twice.
         let detailed = SettingsRow(title: "Hooks", help: "Not installed.", namesControl: false) { Text("Not installed.") } control: { EmptyView() }
@@ -352,7 +352,7 @@ struct SettingsPagesTests {
         let agents = provider(helper: false, lookups: [.claude: .found(Self.claude), .codex: .found(Self.codex)], hookStatus: [.claude: .notInstalled, .codex: .installed])
         let claude = line(.claude, agents)
         #expect(claude.button == .init(action: .install, title: "Install…", isEnabled: false))
-        #expect(claude.note == "Roga couldn't find the helper needed to install hooks.")
+        #expect(claude.note == "Couldn't find the helper needed to install hooks.")
         // Removing needs no helper.
         #expect(line(.codex, agents).button?.isEnabled == true)
         #expect(line(.codex, agents).note == nil)

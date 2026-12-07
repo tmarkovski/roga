@@ -146,7 +146,7 @@ public enum SigningKeys {
     static func openPGP(git: Git, programs: Programs, in directory: String) async -> Listing {
         let named = await configValue("gpg.program", git: git, in: directory) ?? "gpg"
         guard let gpg = program(named, programs: programs) else {
-            return Listing(keys: [], emptyReason: "Roga can't find \(named), so it can't list your keys. Type a key ID or fingerprint.")
+            return Listing(keys: [], emptyReason: "Couldn't find \(named) to list your keys. Type a key ID or fingerprint.")
         }
         var command = ProgramCommand(gpg, OpenPGPKeyParser.arguments)
         // The first run can wait while gpg starts its agent.

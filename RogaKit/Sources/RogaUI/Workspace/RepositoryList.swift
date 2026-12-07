@@ -706,14 +706,14 @@ public final class RepositoryList {
     /// What making a key would run (decision 108).
     func newKeyPlan(_ format: CommitIdentity.SigningFormat, name: String, email: String, for repository: ListedRepository?) async -> NewSigningKey.Planned {
         if let session = repository?.session { return await session.newKeyPlan(format, name: name, email: email) }
-        guard let git else { return .unavailable("Roga can't find git.") }
+        guard let git else { return .unavailable("Couldn't find git.") }
         return await NewSigningKey.plan(format, name: name, email: email, git: git, programs: Programs(sharingWith: git), in: "/")
     }
 
     /// Makes the key the plan says (decision 108).
     func makeKey(_ plan: NewSigningKey.Plan, for repository: ListedRepository?) async throws -> NewSigningKey.Made {
         if let session = repository?.session { return try await session.makeKey(plan) }
-        guard let git else { throw NewSigningKey.Failure("Roga can't find git.") }
+        guard let git else { throw NewSigningKey.Failure("Couldn't find git.") }
         return try await NewSigningKey.make(plan, git: git, programs: Programs(sharingWith: git))
     }
 
@@ -728,7 +728,7 @@ public final class RepositoryList {
 
     /// Adds a made key to the host with gh (decision 108).
     func addKey(_ made: NewSigningKey.Made, to host: KeyHost, gh: String) async throws {
-        guard let git else { throw NewSigningKey.Failure("Roga can't find git.") }
+        guard let git else { throw NewSigningKey.Failure("Couldn't find git.") }
         try await GitHubCLI.add(made, to: host.host, title: GitHubCLI.title, gh: gh, programs: Programs(sharingWith: git))
     }
 
@@ -904,6 +904,11 @@ public final class RepositoryList {
                 continue
             }
             counts[worktree.path] = status.fileCount
+            if worktree.jjWorkspace != nil, let work = await Self.jjUnfinishedWork(in: worktree.path, status: status, session: session) {
+                if work?.hasConflicts == true { conflicted.insert(worktree.path) }
+                unfinished[worktree.path] = work
+                continue
+            }
             if !status.conflicted.isEmpty { conflicted.insert(worktree.path) }
             let stopped = await session.stoppedWorkFromFiles(in: worktree.path)
             unfinished[worktree.path] = UnfinishedWork(work: stopped, conflicts: status.conflicted.count)
@@ -915,6 +920,17 @@ public final class RepositoryList {
         // Along with the counts, so that the row comes up to full strength in
         // the same moment they come in.
         if !repository.hasCounted { repository.hasCounted = true }
+    }
+
+    /// The conflict a jj workspace's working copy is on, by how many changes
+    /// conflict under it, or nil when jj can't say, and git's conflicted
+    /// files stand in. jj records a conflict in the change and goes on, so
+    /// git's are only the working copy's parent's, and a working copy that
+    /// changes no file can't be on one (decision 145).
+    static func jjUnfinishedWork(in worktree: String, status: WorktreeChanges, session: RepositorySession) async -> UnfinishedWork?? {
+        guard status.fileCount > 0 else { return .some(nil) }
+        guard let count = try? await session.jjConflictedChanges(in: worktree) else { return nil }
+        return .some(UnfinishedWork(jjConflictedChanges: count))
     }
 
     /// Reads how far each worktree's branch is from its upstream, with one git

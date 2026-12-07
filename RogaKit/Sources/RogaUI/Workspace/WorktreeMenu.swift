@@ -130,7 +130,7 @@ enum WorktreeMenu {
         let worktree = facts.worktree
         return RefMenu.Choice(
             title: worktree.title,
-            icon: (worktree.isMain ? Icon.repository : Icon.worktree).nsImage,
+            icon: Icon.worktree(isJJ: worktree.jjWorkspace != nil, isMain: worktree.isMain).nsImage,
             details: details(for: facts, now: now),
             count: count(for: facts),
             isCurrent: isCurrent,

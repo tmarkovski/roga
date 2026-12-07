@@ -11,6 +11,10 @@ enum LaneRenderer {
     /// The most columns a row's graph shows.
     static let maxColumns = 10
     private static let dotRadius: CGFloat = 4
+    /// The ring of a change that carries a conflict (decision 145).
+    private static let carriedRadius: CGFloat = 5.4
+    /// How far from the middle of a conflict's mark lines stop.
+    private static let conflictClearance: CGFloat = 6.5
     /// Small enough to stay clear of the edge of a selected row's fill.
     static let ringRadius: CGFloat = 6
     private static let lineWidth: CGFloat = 1.5
@@ -54,8 +58,9 @@ enum LaneRenderer {
         isCurrent: Bool = false,
         ringColor: NSColor = GitColors.remote(nil).mark,
         isFaded: Bool = false,
-        isConflicted: Bool = false
+        conflict: ConflictMark? = nil
     ) {
+        let isConflicted = conflict != nil
         guard let context = NSGraphicsContext.current else { return }
         let columns = min(row.width, maxColumns)
 
@@ -132,19 +137,31 @@ enum LaneRenderer {
             context.restoreGraphicsState()
         }
 
+        func cross(arm: CGFloat, width: CGFloat) {
+            let cross = NSBezierPath()
+            cross.move(to: NSPoint(x: dot.x - arm, y: dot.y - arm))
+            cross.line(to: NSPoint(x: dot.x + arm, y: dot.y + arm))
+            cross.move(to: NSPoint(x: dot.x - arm, y: dot.y + arm))
+            cross.line(to: NSPoint(x: dot.x + arm, y: dot.y - arm))
+            cross.lineWidth = width
+            cross.lineCapStyle = .round
+            GitColors.red.setStroke()
+            cross.stroke()
+        }
+
         func drawDot() {
-            if isConflicted {
-                // A cross as wide as the dot, in red, for a conflicted jj change.
-                let arm = dotRadius - 0.5
-                let cross = NSBezierPath()
-                cross.move(to: NSPoint(x: dot.x - arm, y: dot.y - arm))
-                cross.line(to: NSPoint(x: dot.x + arm, y: dot.y + arm))
-                cross.move(to: NSPoint(x: dot.x - arm, y: dot.y + arm))
-                cross.line(to: NSPoint(x: dot.x + arm, y: dot.y - arm))
-                cross.lineWidth = 2
-                cross.lineCapStyle = .round
+            if conflict?.isRing == true {
+                // A change that carries a conflict from the one where it
+                // starts: a red ring with a small cross in it (decision 145).
+                let ring = NSBezierPath(ovalIn: NSRect(x: dot.x - carriedRadius, y: dot.y - carriedRadius, width: carriedRadius * 2, height: carriedRadius * 2))
+                ring.lineWidth = 1.6
                 GitColors.red.setStroke()
-                cross.stroke()
+                ring.stroke()
+                cross(arm: 2.2, width: 1.7)
+            } else if isConflicted {
+                // A red cross a little wider than the dot, for a conflicted jj
+                // change, or where a conflict starts (decision 145).
+                cross(arm: 3.6, width: 2.2)
             } else if isHollow {
                 stroke(circle.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), color: color(row.color))
             } else {
@@ -166,7 +183,9 @@ enum LaneRenderer {
             context.cgContext.endTransparencyLayer()
             context.restoreGraphicsState()
         }
-        drawLines(row.lines.filter { !$0.isFaded }, clearOf: isCurrent ? ring : isFaded || isConflicted ? circle : nil)
+        // A conflict's mark clears the lines around it, as a ring does.
+        let mark = NSRect(x: dot.x - conflictClearance, y: dot.y - conflictClearance, width: conflictClearance * 2, height: conflictClearance * 2)
+        drawLines(row.lines.filter { !$0.isFaded }, clearOf: isCurrent ? ring : isConflicted ? mark : isFaded ? circle : nil)
         if !isFaded { drawDot() }
         if isCurrent {
             stroke(ring, color: ringColor)

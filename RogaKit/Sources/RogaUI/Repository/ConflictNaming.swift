@@ -1,4 +1,5 @@
 import DiffUI
+import Foundation
 import GitCore
 import RepositoryEngine
 
@@ -101,6 +102,59 @@ struct ConflictNaming {
     /// The branch, remote branch or tag a label names, such as `origin/main`.
     private func ref(named label: String) -> Ref? {
         refs.first { $0.symbolicTarget == nil && ($0.shortName == label || $0.name == label) }
+    }
+
+    /// Names the sides from the labels jj writes after git's markers, when
+    /// both are jj's, or nil when they aren't (decision 145). A side goes by
+    /// the bookmark on its commit, as `main@origin`, or else by its change,
+    /// and the common ancestor by its change and description.
+    func jjSides(oursLabel: String, theirsLabel: String, baseLabel: String? = nil) -> ConflictSides? {
+        guard let ours = Self.jjLabel(oursLabel), let theirs = Self.jjLabel(theirsLabel) else { return nil }
+        let base = baseLabel.flatMap(Self.jjLabel).map { "\($0.change) · \($0.description.isEmpty ? "No description" : $0.description)" }
+        return ConflictSides(ours: jjSide(ours), theirs: jjSide(theirs), base: base)
+    }
+
+    private func jjSide(_ label: JJLabel) -> ConflictSides.Side {
+        let bookmark = jjBookmark(atCommitStartingWith: label.commit)
+        let description = label.description.isEmpty ? "No description" : label.description
+        let detail = bookmark == nil ? description : "\(label.change) · \(description)"
+        return named(bookmark ?? label.change, detail: label.role == "rebased revision" ? "Change being rebased · \(detail)" : detail)
+    }
+
+    /// The bookmark on a commit, here or else at a remote, the upstream's
+    /// first, as jj names it.
+    private func jjBookmark(atCommitStartingWith prefix: String) -> String? {
+        let candidates = refs.filter { ($0.kind == .branch || $0.kind == .remoteBranch) && $0.symbolicTarget == nil && $0.peeled.hex.hasPrefix(prefix) }
+        let best = candidates.first { $0.kind == .branch }
+            ?? candidates.first { $0.name == upstream }
+            ?? candidates.first
+        return best.map { Ref.jjName($0.name) }
+    }
+
+    /// What jj writes after one of git's markers: the change's ID and the
+    /// commit's, eight letters each, the first line of the description in
+    /// quotes, and what the side is to the conflict in brackets, as in
+    /// `ypkrswqy 65f14849 "Main changes c" (rebase destination)`.
+    struct JJLabel: Equatable {
+        var change: String
+        var commit: String
+        var description: String
+        var role: String?
+    }
+
+    static func jjLabel(_ label: String) -> JJLabel? {
+        let parts = label.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count >= 2, ChangeID(parts[0]) != nil, parts[1].count >= 4, parts[1].allSatisfy(\.isHexDigit) else { return nil }
+        var rest = parts.count > 2 ? String(parts[2]) : ""
+        var role: String?
+        if rest.hasSuffix(")"), let open = rest.range(of: " (", options: .backwards) {
+            role = String(rest[open.upperBound..<rest.index(before: rest.endIndex)])
+            rest = String(rest[..<open.lowerBound])
+        }
+        if rest.count >= 2, rest.hasPrefix("\""), rest.hasSuffix("\"") {
+            rest = String(rest.dropFirst().dropLast())
+        }
+        return JJLabel(change: String(parts[0]), commit: String(parts[1]), description: rest, role: role)
     }
 
     /// The hash and subject of a label like `a17f9d3 (Add a retry button)`.

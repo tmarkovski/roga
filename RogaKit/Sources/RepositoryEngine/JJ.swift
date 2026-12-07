@@ -170,8 +170,8 @@ struct JJReader: Sendable {
     /// The folder of the workspace jj runs in.
     let workspace: String
 
-    /// What jj knows that git doesn't, at its last operation. The three
-    /// commands run at once, and each takes a few tens of milliseconds.
+    /// What jj knows that git doesn't, at its last operation. The commands
+    /// run at once, and each takes a few tens of milliseconds.
     @concurrent
     func state() async throws -> JJState {
         async let workspaces = run(["workspace", "list", "-T", JJStateParser.workspaceTemplate])
@@ -180,6 +180,10 @@ struct JJReader: Sendable {
         // The changes `jj log` shows by default, which are the ones people work
         // on, with the part of each change ID that's enough to name it.
         async let prefixes = run(["log", "--no-graph", "-r", "builtin_log()", "-T", #"commit_id ++ "\t" ++ change_id.shortest().prefix() ++ "\n""#])
+        // The conflicted changes that can still be rewritten (decision 145).
+        // jj checks each of `mutable()`, which is what hasn't been pushed to
+        // the main bookmark, rather than all of history.
+        async let conflicts = run(["log", "--no-graph", "-r", "mutable() & conflicts()", "-T", JJStateParser.conflictTemplate])
         var listed = try JJStateParser.workspaces(try await workspaces.text, command: try await workspaces.command)
         // Read with the rest, so that whether each workspace is stale comes
         // from one look, rather than from a list of worktrees git read at
@@ -191,9 +195,60 @@ struct JJReader: Sendable {
             workspaces: listed,
             visibleHeads: JJStateParser.commitIDs(try await heads.text),
             bookmarks: try JJStateParser.bookmarks(try await bookmarks.text, command: try await bookmarks.command),
-            shortestPrefixes: JJStateParser.prefixLengths(try await prefixes.text)
+            shortestPrefixes: JJStateParser.prefixLengths(try await prefixes.text),
+            conflicts: JJConflictStacks(try JJStateParser.conflicts(try await conflicts.text, command: try await conflicts.command))
         )
     }
+
+    /// The files a change has conflicts in, by their paths from the top of
+    /// the workspace (decision 145).
+    @concurrent
+    func conflictedFiles(in commit: ObjectID) async throws -> [String] {
+        let result = try await run(["file", "list", "-r", commit.hex, "-T", #"if(conflict, json(path) ++ "\n")"#])
+        return try result.text.split(separator: "\n").map { line in
+            guard let path = try? JSONDecoder().decode(String.self, from: Data(line.utf8)) else {
+                throw JJError.unexpectedOutput(result.command, String(line))
+            }
+            return path
+        }
+    }
+
+    /// How many changes conflict under the working copy, leaving out the
+    /// working copy itself while it's an empty change with no description,
+    /// which only carries its parent's conflict, as of jj's last operation
+    /// (decision 145). It counts every conflicted change jj can still rewrite
+    /// that the working copy is on.
+    @concurrent
+    func conflictedChangesUnderWorkingCopy() async throws -> Int {
+        let revset = #"(::@ & mutable() & conflicts()) ~ (@ & empty() & description(exact:""))"#
+        let result = try await run(["log", "--no-graph", "-r", revset, "-T", #"commit_id ++ "\n""#])
+        return result.text.split(separator: "\n").count
+    }
+
+    /// A file of a change with its conflicts written out as git writes them,
+    /// between `<<<<<<<`, `|||||||`, `=======` and `>>>>>>>`, each followed
+    /// by jj's name for that side, as in `ypkrswqy 65f14849 "Main changes c"
+    /// (rebase destination)`. That's the style the diff panel reads.
+    @concurrent
+    func conflictedFile(_ path: String, in commit: ObjectID, limit: Int) async throws -> [UInt8] {
+        var command = ProgramCommand(
+            jj.executable,
+            Self.readOnlyArguments + ["--repository", workspace, "file", "show", "-r", commit.hex]
+                + Self.gitConflictMarkers + ["--", JJWriter.fileset(path)],
+            in: workspace
+        )
+        command.timeout = .seconds(20)
+        command.outputLimit = limit
+        let result = try await programs.run(command)
+        guard result.succeeded else {
+            throw JJError.failed(command, message: result.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return result.output
+    }
+
+    /// What has jj write conflicts as git does, which Roga reads, rather than
+    /// in its own style, which shows one side as a diff.
+    static let gitConflictMarkers = ["--config", "ui.conflict-marker-style=git"]
 
     /// Every workspace, without the rest of `state()`.
     @concurrent

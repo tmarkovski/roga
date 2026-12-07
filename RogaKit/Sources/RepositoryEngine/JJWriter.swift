@@ -41,6 +41,19 @@ public enum JJEdit: Sendable, Hashable {
     case commit(String)
     /// Starts a new, empty change on top of the working copy's.
     case new
+    /// Starts a new, empty change on top of these changes, by their change
+    /// IDs, and moves the working copy there.
+    case newOn([String])
+    /// Moves the working copy to a change, by its change ID, to work in it.
+    case edit(String)
+    /// Starts a new change on a conflicted one, by its change ID, with the
+    /// conflicts written into the files as git writes them, which the diff
+    /// panel reads, so that they can be resolved there and squashed into it
+    /// (decision 145).
+    case resolve(String)
+    /// Abandons a change, by its change ID. jj moves what's on top of it onto
+    /// its parent.
+    case abandon(String)
     /// Reverts one operation, whichever workspace ran it, as a new operation.
     case revert(operation: String)
     /// Updates the files of a workspace that another workspace's rewrite left
@@ -60,6 +73,10 @@ public enum JJEdit: Sendable, Hashable {
         case .describe(let message): ["describe", "--message", message]
         case .commit(let message): ["commit", "--message", message]
         case .new: ["new"]
+        case .newOn(let changes): ["new"] + changes
+        case .edit(let change): ["edit", change]
+        case .resolve(let change): ["new", change] + JJReader.gitConflictMarkers
+        case .abandon(let change): ["abandon", change]
         case .revert(let operation): ["operation", "revert", operation]
         case .updateStale: ["workspace", "update-stale"]
         }
@@ -84,7 +101,8 @@ public enum JJEdit: Sendable, Hashable {
         switch self {
         case .squash, .squashEverything: "@-"
         case .split, .discard, .discardEverything, .describe, .commit: "@"
-        case .new, .revert, .updateStale: nil
+        case .abandon(let change): change
+        case .new, .newOn, .edit, .resolve, .revert, .updateStale: nil
         }
     }
 

@@ -571,7 +571,7 @@ enum AgentSummaries {
         case .failed?, nil:
             if button?.action == .install, agents.helperPath == nil {
                 button?.isEnabled = false
-                note = "Roga couldn't find the helper needed to install hooks."
+                note = "Couldn't find the helper needed to install hooks."
             }
         }
         return HookLine(tone: tone, text: text, button: button, note: note, problems: (failure.map { [$0] } ?? []) + filesError)

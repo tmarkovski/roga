@@ -49,7 +49,8 @@ struct BranchControl: View {
                 HStack(spacing: 0) {
                     // As big as the branch's icon in the refs panel, and in
                     // its upstream's remote's color, as there (decision 134).
-                    Icon.branch.image
+                    // In a jj workspace it's the working copy, `@` in jj log.
+                    (jj == nil ? Icon.branch : Icon.workingCopy).image
                         .font(.system(size: RefIcon.size))
                         .foregroundStyle(slot == nil ? .secondary : Palette.remote(slot).mark)
                         .padding(.trailing, 5)
@@ -82,11 +83,11 @@ struct BranchControl: View {
             .help(help(now: context.date))
             .accessibilityLabel(jj.map(\.spokenName) ?? "Branch \(worktree.title)")
             .accessibilityValue(jj.map { $0.words ?? "" } ?? line)
-            .accessibilityHint("Shows the worktree's folder and how far the branch is from main")
+            .accessibilityHint(jj == nil ? "Shows the worktree's folder and how far the branch is from main" : "Shows the workspace's folder")
             // Roga's own card rather than the system's popover, which zooms
             // in and out from its arrow (decision 139).
             .cardPopover(isPresented: $showsDetail) {
-                CheckoutPopover(branch: branch, worktree: worktree, repositoryName: repositoryName, switchBranch: switchBranch, unlock: unlock) {
+                CheckoutPopover(branch: branch, worktree: worktree, repositoryName: repositoryName, jj: jj, switchBranch: switchBranch, unlock: unlock) {
                     showsDetail = false
                 }
             }
@@ -227,11 +228,15 @@ struct BranchControl: View {
 /// is, its folder and what can be done there, its lock, its upstream, and how
 /// far the branch is from the main branch on the remote, with Rebase and Merge
 /// while that has commits the branch doesn't. Switch Branch… and Rename
-/// Branch… are at its foot, or New Branch Here… for a detached `HEAD`.
+/// Branch… are at its foot, or New Branch Here… for a detached `HEAD`. In a
+/// jj workspace it's about the working copy's change, and has none of them,
+/// since jj has no branch to be on (decision 143).
 struct CheckoutPopover: View {
     let branch: BranchModel
     let worktree: Worktree
     let repositoryName: String
+    /// The working copy's change, in a jj workspace.
+    var jj: JJBranchLine?
     let switchBranch: (() -> Void)?
     let unlock: () -> Void
     let close: () -> Void
@@ -270,7 +275,7 @@ struct CheckoutPopover: View {
                     CardDivider()
                     section("Locked") {
                         Text(worktree.lockReason ?? "No reason given")
-                        detail("Unlock this worktree before deleting it.")
+                        detail(jj == nil ? "Unlock this worktree before deleting it." : "Unlock this workspace before deleting it.")
                         buttons {
                             Button("Unlock") {
                                 close()
@@ -307,43 +312,61 @@ struct CheckoutPopover: View {
                         }
                     }
                 }
-                CardDivider()
-                HStack(spacing: 2) {
-                    Button("Switch Branch…") {
-                        close()
-                        switchBranch?()
-                    }
-                    .disabled(switchBranch == nil)
-                    // Only once it has commits, since that's when there's a
-                    // status to say what becomes of its upstream.
-                    if worktree.branch != nil, branch.status != nil {
-                        Button("Rename Branch…") {
-                            after(close) { branch.startRename() }
-                        }
-                        .disabled(branch.isBusy)
-                    }
-                    if worktree.branch == nil {
-                        Button("New Branch Here…") {
-                            after(close) { branch.startNewBranch() }
-                        }
-                        .disabled(branch.isBusy)
-                    }
+                if jj == nil {
+                    CardDivider()
+                    footer
                 }
-                .buttonStyle(OutlinedButtonStyle(height: 28, isOutlined: false))
-                .padding(6)
             }
             .font(.system(size: 13))
             .frame(width: Self.width, alignment: .leading)
         }
     }
 
+    /// Switch Branch…, and Rename Branch… or New Branch Here…, which jj has no
+    /// use for, since a jj workspace is never on a branch.
+    private var footer: some View {
+        HStack(spacing: 2) {
+            Button("Switch Branch…") {
+                close()
+                switchBranch?()
+            }
+            .disabled(switchBranch == nil)
+            // Only once it has commits, since that's when there's a
+            // status to say what becomes of its upstream.
+            if worktree.branch != nil, branch.status != nil {
+                Button("Rename Branch…") {
+                    after(close) { branch.startRename() }
+                }
+                .disabled(branch.isBusy)
+            }
+            if worktree.branch == nil {
+                Button("New Branch Here…") {
+                    after(close) { branch.startNewBranch() }
+                }
+                .disabled(branch.isBusy)
+            }
+        }
+        .buttonStyle(OutlinedButtonStyle(height: 28, isOutlined: false))
+        .padding(6)
+    }
+
     private var header: some View {
         HStack(alignment: .center, spacing: 8) {
-            Icon.branch.image
+            (jj == nil ? Icon.branch : Icon.workingCopy).image
                 .font(.system(size: 15))
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
-                if worktree.branch == nil, let head = worktree.head {
+                if let jj {
+                    // The working copy's change, as `jj log` names it, rather
+                    // than git's detached `HEAD` on its parent.
+                    Group {
+                        if let change = jj.change { ChangeIDText(change: change) } else { Text("Working copy") }
+                    }
+                    .font(.system(size: 13, design: .monospaced))
+                    Text(worktree.jjWorkspace.map { "Working copy of \($0)@ in \(repositoryName)" } ?? "A workspace of \(repositoryName)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                } else if worktree.branch == nil, let head = worktree.head {
                     Text(head.hex.prefix(8))
                         .font(.system(size: 13, weight: .semibold, design: .monospaced))
                     Text("Detached HEAD")
@@ -360,7 +383,7 @@ struct CheckoutPopover: View {
             }
             Spacer(minLength: 8)
             if let copyable {
-                let label = worktree.branch == nil ? "Copy Commit ID" : "Copy Branch Name"
+                let label = jj != nil ? "Copy Change ID" : worktree.branch == nil ? "Copy Commit ID" : "Copy Branch Name"
                 Button {
                     copy(copyable, as: .name)
                 } label: {
@@ -378,6 +401,7 @@ struct CheckoutPopover: View {
 
     /// The branch's name, or the commit a detached `HEAD` is on.
     private var copyable: String? {
+        if let jj { return jj.change?.letters }
         if let name = worktree.branch { return Ref.shortName(name) }
         return worktree.head?.hex
     }
@@ -457,7 +481,11 @@ struct BranchButtons: View {
     var body: some View {
         HStack(spacing: 2) {
             FetchButton(branch: branch)
-            NewBranchButton(branch: branch, worktree: worktree, showWorktree: showWorktree)
+            // jj has no branch to make, and Roga makes no bookmark yet
+            // (decision 143).
+            if !branch.isJJWorkspace {
+                NewBranchButton(branch: branch, worktree: worktree, showWorktree: showWorktree)
+            }
         }
     }
 }
@@ -614,21 +642,27 @@ struct BranchMenuItems: View {
                 .disabled(status.remote == nil || branch.isBusy)
             Divider()
         }
-        item(isInMenuBar ? "New Branch…" : "New branch…", icon: .newBranch) { branch.startNewBranch() }
-            .keyboardShortcut(RepositoryCommands.newBranchShortcut)
-            .disabled(branch.isBusy)
+        // A jj workspace is never on a branch, and Roga makes no branch
+        // there through git (decision 143).
+        if !branch.isJJWorkspace {
+            item(isInMenuBar ? "New Branch…" : "New branch…", icon: .newBranch) { branch.startNewBranch() }
+                .keyboardShortcut(RepositoryCommands.newBranchShortcut)
+                .disabled(branch.isBusy)
+        }
         if isInMenuBar {
             item("New Worktree…", icon: .worktree) { newWorktree?() }
                 .keyboardShortcut(RepositoryCommands.newWorktreeShortcut)
                 .disabled(newWorktree == nil)
         }
-        item(isInMenuBar ? "Switch Branch…" : "Switch branch…", icon: nil) { switchBranch?() }
-            .disabled(switchBranch == nil)
-        // The menu bar's only, since the menus in the window that open from a
-        // count are about pulling and pushing (decision 120).
-        if isInMenuBar {
-            item("Rename Branch…", icon: nil) { branch.startRename() }
-                .disabled(branch.status == nil || branch.isBusy)
+        if !branch.isJJWorkspace {
+            item(isInMenuBar ? "Switch Branch…" : "Switch branch…", icon: nil) { switchBranch?() }
+                .disabled(switchBranch == nil)
+            // The menu bar's only, since the menus in the window that open from a
+            // count are about pulling and pushing (decision 120).
+            if isInMenuBar {
+                item("Rename Branch…", icon: nil) { branch.startRename() }
+                    .disabled(branch.status == nil || branch.isBusy)
+            }
         }
     }
 
@@ -906,7 +940,18 @@ struct BranchWords: View {
         HStack(spacing: 0) {
             // A worktree that's stuck comes before anything else it could do,
             // and the house that aborts or goes on with it works in its place.
-            if let unfinished = branch.unfinished, shown.house == nil {
+            if branch.isJJWorkspace {
+                // jj records a conflict in the change and goes on, so nothing
+                // is stuck partway, and git's conflicts are the parent's
+                // (decision 145).
+                if let conflict = branch.jjConflict(), shown.house == nil {
+                    HStack(spacing: 0) {
+                        BranchBarDivider()
+                        JJConflictControl(branch: branch, line: conflict)
+                    }
+                    .transition(roomOpening(keepsTrailingEnd: false))
+                }
+            } else if let unfinished = branch.unfinished, shown.house == nil {
                 HStack(spacing: 0) {
                     BranchBarDivider()
                     UnfinishedWorkControl(branch: branch, unfinished: unfinished)

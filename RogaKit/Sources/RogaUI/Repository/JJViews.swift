@@ -1,4 +1,5 @@
 import GitCore
+import IconUI
 import RepositoryEngine
 import SwiftUI
 
@@ -32,6 +33,35 @@ extension EnvironmentValues {
     @Entry var isJJWorkspace = false
 }
 
+/// git's words for what a repository has, or jj's in a jj workspace
+/// (decision 143): a change where git has a commit, a commit ID where it has
+/// a hash, a bookmark where it has a branch, and `name@remote` where it has
+/// `remote/name`.
+nonisolated struct RepositoryWords: Equatable, Sendable {
+    var isJJ: Bool
+
+    var commit: String { isJJ ? "change" : "commit" }
+    var commits: String { isJJ ? "changes" : "commits" }
+    /// As a title, as in `3 Changes`.
+    var commitsTitle: String { isJJ ? "Changes" : "Commits" }
+    /// How many, as in `1 change` or `12 commits`.
+    func counted(_ count: Int) -> String {
+        "\(count.formatted()) \(count == 1 ? commit : commits)"
+    }
+    var branch: String { isJJ ? "bookmark" : "branch" }
+    var branches: String { isJJ ? "bookmarks" : "branches" }
+    /// Copies the full hash, which jj calls the commit ID.
+    var copyHash: String { isJJ ? "Copy Commit ID" : "Copy Commit Hash" }
+    var swap: String { isJJ ? "Swap Changes" : "Swap Commits" }
+    /// What a commit's message is called, as a title.
+    var messageTitle: String { isJJ ? "Description" : "Commit Message" }
+
+    /// A ref by the name its kind goes by: `x@origin` in jj, `origin/x` in git.
+    func name(of ref: String) -> String {
+        isJJ ? Ref.jjName(ref) : Ref.shortName(ref)
+    }
+}
+
 /// A change ID with its stressed letters heavier and in full color, and the
 /// rest in gray, as history's rows draw it.
 struct ChangeIDText: View {
@@ -41,6 +71,127 @@ struct ChangeIDText: View {
         let parts = change.parts
         Text("\(Text(parts.stressed).fontWeight(.semibold).foregroundStyle(.primary))\(Text(parts.rest).foregroundStyle(.tertiary))")
             .accessibilityLabel("change \(change.letters)")
+    }
+}
+
+/// What the branch row says about the conflict a jj workspace's working copy
+/// is on, or the one it's resolving (decision 145).
+nonisolated enum JJConflictLine: Equatable, Sendable {
+    /// Conflict from the change where it starts, and how many changes it
+    /// takes in under the working copy, with Resolve… when it can start.
+    case conflict(start: ShownChangeID, changes: Int, canResolve: Bool)
+    /// Resolving the conflict that starts in a change, with Cancel.
+    case resolving(start: ShownChangeID)
+
+    var start: ShownChangeID {
+        switch self {
+        case .conflict(let start, _, _), .resolving(let start): start
+        }
+    }
+
+    /// How many changes, after the change it starts in.
+    var count: String? {
+        guard case .conflict(_, let changes, _) = self else { return nil }
+        return changes == 1 ? "1 change" : "\(changes.formatted()) changes"
+    }
+
+    /// What VoiceOver says of it.
+    var spoken: String {
+        switch self {
+        case .conflict(let start, let changes, _):
+            "Conflict from change \(start.letters), \(changes == 1 ? "1 change" : "\(changes) changes")"
+        case .resolving(let start):
+            "Resolving change \(start.letters)"
+        }
+    }
+}
+
+/// The conflict part of the branch row in a jj workspace: Conflict from the
+/// change where it starts and how many changes it takes in, in red, with
+/// Resolve…, or Resolving and the change, with Cancel (decision 145). The
+/// buttons are words, as Undo is.
+struct JJConflictControl: View {
+    let branch: BranchModel
+    let line: JJConflictLine
+
+    var body: some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 4) {
+                switch line {
+                case .conflict:
+                    Icon.warning.image
+                        .font(.system(size: 15))
+                    Text("Conflict from")
+                        .fontWeight(.semibold)
+                    ChangeIDText(change: line.start)
+                    if let count = line.count {
+                        Text("· \(count)")
+                            .monospacedDigit()
+                    }
+                case .resolving:
+                    Text("Resolving")
+                    ChangeIDText(change: line.start)
+                }
+            }
+            .foregroundStyle(line.isConflict ? AnyShapeStyle(Palette.red) : AnyShapeStyle(.secondary))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(line.spoken)
+            switch line {
+            case .conflict(_, _, let canResolve):
+                if canResolve {
+                    Button("Resolve…", action: branch.resolveJJConflict)
+                        .buttonStyle(.plain)
+                        .fontWeight(.medium)
+                        .foregroundStyle(Palette.action)
+                        .disabled(branch.isBusy)
+                        .help("Start a change on \(line.start.letters) to fix the conflict in")
+                        .padding(.leading, 4)
+                }
+            case .resolving:
+                Button("Cancel", action: branch.cancelJJResolving)
+                    .buttonStyle(.plain)
+                    .fontWeight(.medium)
+                    .foregroundStyle(Palette.action)
+                    .disabled(branch.isBusy)
+                    .help("Go back to where the working copy was and abandon the fix")
+                    .padding(.leading, 4)
+            }
+        }
+        .padding(.horizontal, BranchBar.partPadding)
+        .frame(minHeight: BranchBar.buttonSize)
+        .fixedSize()
+    }
+}
+
+/// The note under a conflicted jj change's details in the change panel,
+/// with Resolve… where the conflict starts (decision 145).
+struct JJConflictNoteView: View {
+    let note: JJConflictNote
+    let model: RepositoryModel
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Icon.warning.image
+                .foregroundStyle(Palette.red)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(note.text)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if note.canResolve {
+                    Button("Resolve…") { model.resolveConflict(startingIn: note.startCommit) }
+                        .disabled(model.branch.isBusy)
+                        .help("Start a change on \(note.start.letters) to fix the conflict in")
+                }
+            }
+        }
+        .font(.system(size: 12))
+    }
+}
+
+extension JJConflictLine {
+    var isConflict: Bool {
+        if case .conflict = self { true } else { false }
     }
 }
 

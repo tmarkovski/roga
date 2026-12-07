@@ -112,7 +112,7 @@ public struct Git: Sendable {
             let process = try ChildProcess.spawn(
                 executable: installation.executable,
                 arguments: command.fullArguments,
-                environment: environment.merging(command.environment) { $1 },
+                environment: environment.merging(GitPrompts.environment) { $1 }.merging(command.environment) { $1 },
                 directory: command.directory,
                 withInput: withInput,
                 priority: command.priority,

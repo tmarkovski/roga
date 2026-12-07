@@ -141,7 +141,7 @@ struct RevertTests {
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: URL(filePath: hook))
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook)
         let dialog = try await ask(work, toRevert: changeTheApp)
-        #expect(dialog.note?.plain.hasSuffix("Git skips pre-commit and commit-msg hooks when it creates a revert commit. To run them, choose Leave Uncommitted and commit from Roga.") == true)
+        #expect(dialog.note?.plain.hasSuffix("Git skips pre-commit and commit-msg hooks when it creates a revert commit. To run them, choose Leave Uncommitted, then commit.") == true)
     }
 
     @Test func canOnlyRevertWhenNothingsUnderway() async throws {

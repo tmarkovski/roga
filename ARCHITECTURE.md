@@ -30,7 +30,7 @@ roga/
 │   ├── Info.plist                  Sparkle's feed address, public key and automatic checks
 │   └── AppIcon.icon                the app icon, in Icon Composer's format
 ├── Helper/
-│   └── main.swift                  the roga helper that agents' hooks run, which calls HookHelper.main()
+│   └── main.swift                  the roga helper, which calls AskpassHelper.main() when git or ssh asks a question, and HookHelper.main() for agents' hooks
 ├── RogaKit/                        the local Swift package
 │   ├── Package.swift
 │   ├── Sources/
@@ -66,6 +66,7 @@ roga/
 │   │   │       └── PatchParser.swift       the hunks that diff-tree -p prints
 │   │   ├── GitRunner/
 │   │   │   ├── Git.swift               running a command, which every git command goes through
+│   │   │   ├── GitPrompts.swift        the variables that let git and ssh ask, set around a command someone asked for, decision 144
 │   │   │   ├── GitInstallation.swift   finding git and checking its version, and listing every git for setup and Settings
 │   │   │   ├── GitVersion.swift        reading git version and the 2.45 minimum
 │   │   │   ├── LoginShellPath.swift    the PATH from the user's login shell
@@ -91,7 +92,8 @@ roga/
 │   │   │   ├── HistoryLoader.swift     commit-graph, newer commits, fallbacks
 │   │   │   ├── RefsLoader.swift
 │   │   │   ├── JJ.swift                finding jj and reading a colocated repository with it, decision 141
-│   │   │   ├── JJState.swift           what jj knows that git doesn't: workspaces, visible heads, bookmarks and operations
+│   │   │   ├── JJState.swift           what jj knows that git doesn't: workspaces, visible heads, bookmarks, conflicted changes and operations
+│   │   │   ├── JJConflictStacks.swift  where each of jj's conflicts starts and which changes carry it, decision 145
 │   │   │   ├── JJWriter.swift          changing a jj workspace through jj, and the diff editor that takes one hunk, decision 142
 │   │   │   ├── RepositorySession+JJ.swift running jj's edits and pushes, and which workspaces an edit would leave stale
 │   │   │   ├── MainDistanceLoader.swift finding the main branch, counting against it and trying the merge with git merge-tree, decision 120
@@ -130,6 +132,10 @@ roga/
 │   │   │   ├── HookListener.swift      the app's end of the socket
 │   │   │   ├── AgentProcess.swift      the agent's process, found by walking up from the helper
 │   │   │   └── AgentSessions.swift     what the events say each session is doing
+│   │   ├── Askpass/                    Foundation only, decision 144
+│   │   │   ├── AskpassPrompt.swift     what kind of question git or ssh asked, read from its text
+│   │   │   ├── AskpassHelper.swift     what the roga helper does with a question
+│   │   │   └── AskpassListener.swift   the app's socket, and the tokens that say which command may ask
 │   │   ├── AgentEngine/                decision 41
 │   │   │   ├── AgentKind.swift         Claude Code and Codex
 │   │   │   ├── AgentInstallation.swift finding an agent and its version, and listing every copy of it
@@ -155,6 +161,7 @@ roga/
 │   │   │   ├── CommitRowView.swift     drawing rows and their selection
 │   │   │   ├── TextShimmerView.swift   the light through the uncommitted row's words while an agent works
 │   │   │   ├── LaneRenderer.swift      drawing the graph in a row
+│   │   │   ├── ConflictMark.swift      what a jj conflict's rows show after the subject, and the red line beside a stack, decision 145
 │   │   │   └── CommitRowAccessibility.swift
 │   │   ├── DiffUI/                     AppKit, TextKit 1
 │   │   │   ├── DiffTextController.swift the text view and what's beside it, and handing documents over
@@ -178,6 +185,7 @@ roga/
 │   │   │   ├── Commands/               menus and keyboard shortcuts
 │   │   │   ├── Settings/               the Settings window's pages, and following a changed setting from the main actor (decision 118)
 │   │   │   └── Setup/                  the first run's screens, and a program's row with its menu of copies (decision 69)
+│   │   ├── roga-askpass/               the helper's askpass half on its own, for the tests
 │   │   └── roga-bench/                 benchmarks that use the real modules
 │   └── Tests/
 │       ├── GitCoreTests/
@@ -185,6 +193,7 @@ roga/
 │       ├── CommitGraphTests/
 │       ├── RepositoryEngineTests/
 │       ├── AgentHooksTests/            the helper, the socket and what events mean
+│       ├── AskpassTests/               real git and ssh-keygen asking through the helper, and what each question is
 │       ├── AgentEngineTests/           finding agents, their hooks and the commit message, with fake agents
 │       ├── DiffUITests/                the text a patch shows, and handing documents between text views
 │       ├── RogaUITests/                the list of repositories, the models windows keep, and selecting commits and files
@@ -213,6 +222,7 @@ roga/
 | `CommitGraph` | Reading commit-graph files and split chains through memory mapping, ordering history, and laying out graph lanes | `GitCore` | Foundation |
 | `RepositoryEngine` | One session per repository: loading and caching history, refs, worktrees, status and diffs, watching the file system, keeping the commit-graph file current, and publishing snapshots | `GitCore`, `GitRunner`, `CommitGraph` | Foundation, CoreServices |
 | `AgentHooks` | The `roga` helper's work, the socket the app listens on, finding an agent's process, and what hook events say each session is doing | nothing | Foundation, Darwin, Dispatch, Synchronization |
+| `Askpass` | The `roga` helper's answers to git and ssh, the socket the app listens on for their questions, and what kind of question each is | nothing | Foundation |
 | `AgentEngine` | Finding Claude Code and Codex, installing Roga's hooks in them, asking Claude Code what's running, and running an agent to write a commit message | `GitCore`, `GitRunner` | Foundation |
 | `IconUI` | The app's icons, as custom symbols, and which icon stands for what | nothing | AppKit, SwiftUI |
 | `ThemeUI` | The color themes: what each colors in both appearances, which is in use, and colors that follow it as they're drawn | nothing | AppKit, Observation, Synchronization |
@@ -221,7 +231,7 @@ roga/
 | `DiffUI` | The diff view: the TextKit 1 text view, line numbers, line backgrounds, and building attributed text, and a blame's gutter beside the same text view | `GitCore`, `ThemeUI` | AppKit |
 | `RogaUI` | Windows, the sidebar, the refs panel, details, settings, menus and onboarding, and the main-actor models that connect sessions to views | all of the above | SwiftUI, AppKit, AVFoundation |
 | App target | The entry point, Sparkle, the Info.plist and assets | `RogaUI`, Sparkle | SwiftUI |
-| `RogaHelper` target | The `roga` helper, built into `Contents/Helpers` | `AgentHooks` | Foundation |
+| `RogaHelper` target | The `roga` helper, built into `Contents/Helpers` | `AgentHooks`, `Askpass` | Foundation |
 | `roga-bench` | Benchmarks for the performance targets in the roadmap | `GitCore`, `GitRunner`, `CommitGraph`, `RepositoryEngine`, `HistoryUI`, `DiffUI` | AppKit |
 
 These rules keep the layers apart:
@@ -453,7 +463,7 @@ On a Release build, a small file's patch showed about 25 ms after being selected
 - **Roga only parses output meant for machines:** `-z`, `--porcelain=v2`, `--format` with NUL separators, and `cat-file --batch-command`. It never parses text meant for people.
 - **Background reads pass `--no-optional-locks`,** so Roga never holds the index lock while the user or an agent is running git.
 - **Roga leaves the user's git configuration alone.** A command overrides only the settings that change the shape of its output. A patch, for example, is read with `--no-color` and `--no-ext-diff`, so that colors and external diff tools never reach the parser. The pager needs nothing, because git only starts one when its output is a terminal.
-- **The environment is the user's, with three changes.** Roga sets `PATH` to the one from the user's login shell, and `GIT_TERMINAL_PROMPT=0` so that git never waits for input nobody can see. A fetch that Roga runs by itself also turns off every other way of asking ([decision 20](docs/decisions/0020-fetch-when-yaga-becomes-active.md)). It also clears the variables that choose a repository, the ones that `git rev-parse --local-env-vars` lists, such as `GIT_DIR`. Otherwise a variable inherited from wherever Roga was started, such as a git hook, could point every command at the wrong repository.
+- **The environment is the user's, with three changes.** Roga sets `PATH` to the one from the user's login shell, and `GIT_TERMINAL_PROMPT=0` so that git never waits for input nobody can see. A fetch that Roga runs by itself also turns off every other way of asking ([decision 20](docs/decisions/0020-fetch-when-yaga-becomes-active.md)). A command someone asked for can ask through the `roga` helper instead, which shows the question in a sheet ([decision 144](docs/decisions/0144-ask-in-the-window-when-git-or-ssh-needs-a-credential.md)). It also clears the variables that choose a repository, the ones that `git rev-parse --local-env-vars` lists, such as `GIT_DIR`. Otherwise a variable inherited from wherever Roga was started, such as a git hook, could point every command at the wrong repository.
 - **Refs always come from git** (`for-each-ref` and `show-ref`), never from reading files under `.git`. Git 3.0, expected in spring 2027, makes the reftable format the default for new repositories, and reftable stores refs in a different way.
 - **Object IDs can be SHA-1 or SHA-256.** Git 3.0 makes SHA-256 the default for new repositories. A session learns the hash from `git rev-parse --show-object-format`. `ObjectID` holds up to 32 bytes, and the commit-graph reader handles both hash versions.
 - **History rows refer to commits by their position in the commit-graph file,** a 32-bit number, rather than by object ID. Object IDs are read from the mapped file when they're needed. For 1.5 million commits that's 6 MB of positions instead of 48 MB of SHA-256 IDs. Commits newer than the file get positions after the file's last one.
@@ -497,6 +507,10 @@ Every change Roga makes in a jj workspace runs jj ([decision 142](docs/decisions
 - **An edit that would leave another workspace stale asks first.** `RepositorySession.workspacesLeftStale(by:in:)` asks jj which working copies are descendants of the change the edit rewrites. A workspace is stale when git's `HEAD` isn't the working copy's parent that jj recorded. `JJReader.state()` reads each workspace's `HEAD` from its git folder as it reads jj, so the window can mark every workspace's tab, not only its own.
 - **History marks what jj's bookmarks are that git's branches can't be.** The model puts a red badge on each change a conflicted bookmark is on, in place of git's branch of its name, and strikes through a remote's branch whose bookmark was deleted here. jj's JSON gives a conflicted target as `[to, from, to]`, so `JJStateParser` keeps every other one.
 - **History loads again after any jj operation.** `JJState.operationHeads` keeps what `.jj/repo/op_heads/heads` listed when history read jj, and a look compares it with the folder, because some operations move no ref git has.
+
+jj records a conflict in the change and goes on, so a conflict is a stack of changes that carry it from the one where it starts ([decision 145](docs/decisions/0145-resolve-a-jj-conflict-where-it-starts.md)). `JJReader.state()` reads `mutable() & conflicts()` with each change's parents, and `JJConflictStacks` works out where each one's conflict starts, which history marks with a ring, Starts here and a red line beside the stack. `ChangesLoader` leaves jj's `.jjconflict-*` folders out of git's list of the working copy, and the sidebar counts a workspace's conflicted changes with one `jj log`. Resolving runs `jj new X --config ui.conflict-marker-style=git`, so the diff panel resolves the files as it does in git, then `jj squash` and a move back to where the working copy was, which `JJResolves` remembers in Roga's settings. A conflicted change's files and their text come from `jj file list` and `jj file show` with the same marker style, read-only.
+
+A jj workspace speaks jj ([decision 143](docs/decisions/0143-speak-jjs-language-in-a-jj-workspace.md)): bookmarks, workspaces, changes, change IDs and descriptions, with Lucide's bookmark and `@`. `RepositoryView` puts `isJJWorkspace` in the environment, `RepositoryWords` in `JJViews.swift` has the words that come up in several views, `Ref.jjName` writes a remote's bookmark as `name@remote`, and `RepositoryModel.shortName(of:)` names a commit by its change ID. The menu bar reads the focused repository's flag. git's commands that a jj workspace never runs are left out of its menus rather than dimmed.
 
 ## Testing
 

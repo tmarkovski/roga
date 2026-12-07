@@ -45,11 +45,13 @@ enum ChangesLoader {
             output.append(contentsOf: chunk)
             guard output.count <= limit else { throw RepositoryError.tooManyChanges(limit: limit) }
         }
+        let changes: WorktreeChanges
         do {
-            return try StatusParser.parse(output)
+            changes = try StatusParser.parse(output)
         } catch {
             throw RepositoryError.unexpectedOutput(command, error.description)
         }
+        return RepositoryLocation.isJJWorkspace(directory) ? changes.leavingOutJJConflictTrees() : changes
     }
 
     /// Lists the worktree's uncommitted files with their line counts, except

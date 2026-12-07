@@ -153,7 +153,7 @@ private enum Found {
             ProgramChoices.reason(SkippedAgent(kind: .codex, executable: "/x/codex", reason: reason), terminalRunsIt: terminal).1
         }
         #expect(why(.noVersion(status: nil, errorOutput: "")) == "The program couldn't be started.")
-        #expect(why(.noVersion(status: .exited(0), errorOutput: "")) == "Roga couldn't read the reported version.")
+        #expect(why(.noVersion(status: .exited(0), errorOutput: "")) == "Couldn't read the reported version.")
         #expect(why(.noVersion(status: .exited(3), errorOutput: "")) == "The program exited before reporting its version.")
         #expect(why(.timedOut) == "The version check timed out after 5 seconds.")
         #expect(why(.timedOut, terminal: true) == "Your terminal uses this installation. The version check timed out after 5 seconds.")
@@ -443,14 +443,14 @@ struct SetupModelTests {
         let tools = GitInstallation(executable: Found.toolsGit.executable, version: GitVersion(major: 2, minor: 50, patch: 1), searchPath: Found.searchPath)
         #expect(SetupWords.gitHeading(tools) == "Git 2.50.1 is ready")
         #expect(SetupWords.gitNote(Found.gits, home: Found.home) == [
-            "Found 3 Git installations. Roga selected the first compatible version in your PATH.",
-            "Your terminal uses Git 2.33 in /usr/local/bin. Roga requires a newer version.",
+            "Found 3 Git installations. Selected the first compatible version in your PATH.",
+            "Your terminal uses Git 2.33 in /usr/local/bin, which is too old.",
         ])
         let one = GitSurvey(searchPath: "/usr/bin", copies: [Found.applesGit], developerToolsFolder: Found.xcode, firstInPath: "/usr/bin/git")
-        #expect(SetupWords.gitNote(one, home: Found.home) == ["Roga found one Git installation."])
+        #expect(SetupWords.gitNote(one, home: Found.home) == ["Found one Git installation."])
         // One Roga finds outside PATH isn't the first in it.
         let outside = GitSurvey(searchPath: "/usr/local/bin", copies: [Found.oldGit, FoundGit(executable: "/opt/homebrew/bin/git", version: GitVersion(major: 2, minor: 52, patch: 0))], firstInPath: "/usr/local/bin/git")
-        #expect(SetupWords.gitNote(outside, home: Found.home).first == "Found 2 Git installations. Roga selected a compatible version outside your PATH.")
+        #expect(SetupWords.gitNote(outside, home: Found.home).first == "Found 2 Git installations. Selected a compatible version outside your PATH.")
         #expect(SetupWords.gitNote(GitSurvey(searchPath: "", copies: [Found.oldGit]), home: Found.home).isEmpty)
     }
 
@@ -460,7 +460,7 @@ struct SetupModelTests {
         #expect(missing.sub.contains("The Git installation on this Mac is incompatible."))
         #expect(missing.offersTools)
         #expect(missing.say != nil)
-        #expect(SetupWords.noGit(found: 0, developerToolsMissing: true).sub.contains("Roga couldn't find Git."))
+        #expect(SetupWords.noGit(found: 0, developerToolsMissing: true).sub.contains("Couldn't find Git."))
         let installed = SetupWords.noGit(found: 2, developerToolsMissing: false)
         #expect(!installed.offersTools)
         #expect(installed.say == nil)
