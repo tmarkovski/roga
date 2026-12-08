@@ -114,7 +114,7 @@ roga/
 │   │   │   ├── SigningKeys.swift       listing the SSH and OpenPGP keys git can sign with, with ssh-add and gpg, decision 106
 │   │   │   ├── AllowedSigners.swift    trusting your own SSH key for checking signatures, in gpg.ssh.allowedSignersFile, decision 107
 │   │   │   ├── SigningPrograms.swift   whether the program git signs with for each format is on this Mac, decision 108
-│   │   │   ├── NewSigningKey.swift     making an Ed25519 SSH or OpenPGP key without a passphrase, and trusting a new SSH key, decision 108
+│   │   │   ├── NewSigningKey.swift     making an Ed25519 or RSA SSH or OpenPGP key without a passphrase, and trusting a new SSH key, decision 108
 │   │   │   ├── KeyHosting.swift        where a new key's public half can go, and adding it with gh, decision 108
 │   │   │   ├── SignaturePublicKey.swift the public half of the key that made a commit's signature, for copying it and adding it to a host, decision 117
 │   │   │   ├── RepositoryWatcher.swift one FSEvents stream, numbered batches, decision 49

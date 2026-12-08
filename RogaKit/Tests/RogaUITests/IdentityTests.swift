@@ -613,6 +613,15 @@ struct IdentityTests {
             .init(label: "Email", value: "sam@rivera.dev"),
         ])
         #expect(NewKeyPopover.note(openPGP) == "Creates an Ed25519 key that doesn't expire, without a passphrase, so git and agents can sign without a prompt. Anyone who can use your GnuPG keyring can sign as you.")
+
+        // RSA, when that's chosen, says how many bits.
+        var rsa = sshPlan()
+        rsa.type = .rsa
+        #expect(NewKeyPopover.note(rsa) == "Creates a 4096-bit RSA key without a passphrase, so git and agents can sign without a prompt. Anyone who can read the file can sign as you. Adds the public key to ~/.ssh/allowed_signers so Git can verify your signatures.")
+        var rsaOpenPGP = openPGP
+        rsaOpenPGP.type = .rsa
+        #expect(NewKeyPopover.note(rsaOpenPGP) == "Creates a 4096-bit RSA key that doesn't expire, without a passphrase, so git and agents can sign without a prompt. Anyone who can use your GnuPG keyring can sign as you.")
+        #expect(NewSigningKey.KeyType.allCases.map(\.title) == ["Ed25519", "RSA"])
     }
 
     @Test func theMadeKeySaysWhereItCanGo() {

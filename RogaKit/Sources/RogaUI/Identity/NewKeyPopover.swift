@@ -23,8 +23,9 @@ struct KeyMaker {
 }
 
 /// New SSH Key… or New OpenPGP Key… from the Key field's menu (decision
-/// 108). First it says what Roga makes, with the name and email the key is
-/// for in a card of their own, and shows what it runs, as decision 29 asks.
+/// 108). First it offers Ed25519 or RSA, says what Roga makes, with the name
+/// and email the key is for in a card of their own, and shows what it runs,
+/// as decision 29 asks.
 /// Once the key is made, it says where the key's public half can go so that
 /// the commits it signs show as verified, as `KeyHostsContent` lays out.
 struct NewKeyPopover: View {
@@ -34,6 +35,7 @@ struct NewKeyPopover: View {
     let made: (NewSigningKey.Made) -> Void
     let close: () -> Void
 
+    @State private var type: NewSigningKey.KeyType
     @State private var planned: NewSigningKey.Planned?
     @State private var isMaking = false
     @State private var failure: String?
@@ -61,6 +63,11 @@ struct NewKeyPopover: View {
         self.maker = maker
         self.made = made
         self.close = close
+        if case .ready(let plan) = planned {
+            _type = State(initialValue: plan.type)
+        } else {
+            _type = State(initialValue: .ed25519)
+        }
         _planned = State(initialValue: planned)
         _result = State(initialValue: result)
         _hosting = State(initialValue: hosting)
@@ -84,6 +91,15 @@ struct NewKeyPopover: View {
     private var confirmContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             header("New \(format.title) key", sub: "For signing commits")
+            if offersTypes {
+                SettingsSegments(
+                    selection: $type,
+                    options: NewSigningKey.KeyType.allCases.map { ($0, $0.title) },
+                    fillsWidth: true
+                )
+                .accessibilityLabel("Key type")
+                .padding(EdgeInsets(top: 2, leading: Self.inset, bottom: 12, trailing: Self.inset))
+            }
             Group {
                 switch planned {
                 case nil:
@@ -105,21 +121,43 @@ struct NewKeyPopover: View {
             failureLine
             HStack(spacing: 8) {
                 DialogActionButton(button: .cancel(close))
-                DialogActionButton(button: DialogButton(title: "Create Key", kind: .primary, isEnabled: plan != nil && !isMaking, action: make))
+                DialogActionButton(button: DialogButton(title: "Create Key", kind: .primary, isEnabled: plan != nil && isPlanned && !isMaking, action: make))
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(EdgeInsets(top: 14, leading: Self.inset, bottom: 12, trailing: Self.inset))
             CommandBlock(lines: plan.map(Self.lines) ?? [.blank], isCompact: true)
         }
-        .task {
-            guard planned == nil else { return }
-            planned = await maker.list.newKeyPlan(format, name: maker.name, email: email, for: maker.repository)
+        // Again for each type chosen. The last plan stays until the next one
+        // comes, so that the popover doesn't empty and grow back.
+        .task(id: type) {
+            guard !isPlanned else { return }
+            let next = await maker.list.newKeyPlan(format, type: type, name: maker.name, email: email, for: maker.repository)
+            guard !Task.isCancelled else { return }
+            planned = next
         }
     }
 
     private var plan: NewSigningKey.Plan? {
         if case .ready(let plan) = planned { return plan }
         return nil
+    }
+
+    /// Whether the plan is for the type chosen. A reason Roga can't make a
+    /// key holds for both types, since the choice is hidden then.
+    private var isPlanned: Bool {
+        switch planned {
+        case nil: false
+        case .ready(let plan): plan.type == type
+        case .unavailable: true
+        }
+    }
+
+    /// Whether the confirm offers Ed25519 or RSA: once there's a plan, which
+    /// stays while the next type's is looked up, so that the choice comes in
+    /// with the card under it and never shows only to go again when Roga
+    /// can't make a key at all.
+    private var offersTypes: Bool {
+        plan != nil
     }
 
     /// A line of the card above the note, as in `Email` and
@@ -146,9 +184,9 @@ struct NewKeyPopover: View {
         switch plan.format {
         case .ssh:
             let trust = plan.trust.map { " Adds the public key to \($0.shownFile) so Git can verify your signatures." } ?? ""
-            return "Creates an Ed25519 key \(unguarded). Anyone who can read the file can sign as you.\(trust)"
+            return "Creates \(plan.type.described) \(unguarded). Anyone who can read the file can sign as you.\(trust)"
         case .openPGP, .x509:
-            return "Creates an Ed25519 key that doesn't expire, \(unguarded). Anyone who can use your GnuPG keyring can sign as you."
+            return "Creates \(plan.type.described) that doesn't expire, \(unguarded). Anyone who can use your GnuPG keyring can sign as you."
         }
     }
 
@@ -164,7 +202,7 @@ struct NewKeyPopover: View {
     }
 
     private func make() {
-        guard let plan, !isMaking else { return }
+        guard let plan, isPlanned, !isMaking else { return }
         isMaking = true
         failure = nil
         Task {

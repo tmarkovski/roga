@@ -68,6 +68,44 @@ struct NewSigningKeyTests {
         #expect(check.result == .good)
     }
 
+    @Test func makesAnRSAKeyWhenThatsChosen() async throws {
+        let (home, git) = try await makeHome()
+        let planned = await NewSigningKey.plan(.ssh, type: .rsa, name: "", email: "sam@rivera.dev", git: git, programs: programs(), in: home, home: home)
+        guard case .ready(let plan) = planned else {
+            Issue.record("Expected a plan, got \(planned)")
+            return
+        }
+        #expect(plan.type == .rsa)
+        #expect(plan.shownFile == "~/.ssh/id_rsa_signing")
+        #expect(plan.shownArguments == ["-q", "-t", "rsa", "-b", "4096", "-C", "sam@rivera.dev", "-N", "", "-f", "~/.ssh/id_rsa_signing"])
+
+        let made = try await NewSigningKey.make(plan, git: git, programs: programs())
+        #expect(made.key.value == "~/.ssh/id_rsa_signing.pub")
+        #expect(made.publicKey.hasPrefix("ssh-rsa AAAA"))
+        #expect(made.trustFailure == nil)
+
+        // git signs with it, and says the signature is good.
+        let repository = home + "/work"
+        try FileManager.default.createDirectory(atPath: repository, withIntermediateDirectories: true)
+        _ = try await git.run(GitCommand(["init", "--quiet"], in: repository))
+        let settings = ["-c", "user.name=Sam", "-c", "user.email=sam@rivera.dev", "-c", "gpg.format=ssh", "-c", "user.signingkey=\(made.key.value)", "-c", "commit.gpgsign=true"]
+        _ = try await git.run(GitCommand(settings + ["commit", "--quiet", "--allow-empty", "-m", "Signed"], in: repository))
+        let session = try await RepositorySession.open(containing: repository, git: git)
+        let hex = try await git.text(GitCommand(["rev-parse", "HEAD"], in: repository)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let check = try await session.checkSignature(of: try #require(ObjectID(hex: hex)))
+        #expect(check.result == .good)
+
+        // An Ed25519 key made next has its own name, and an RSA key the next
+        // free one.
+        let ed25519 = await NewSigningKey.plan(.ssh, name: "", email: "sam@rivera.dev", git: git, programs: programs(), in: home, home: home)
+        guard case .ready(let edPlan) = ed25519 else {
+            Issue.record("Expected a plan, got \(ed25519)")
+            return
+        }
+        #expect(edPlan.shownFile == "~/.ssh/id_ed25519_signing")
+        #expect(NewSigningKey.freeName(NewSigningKey.KeyType.rsa.sshName, in: home + "/.ssh") == "id_rsa_signing_2")
+    }
+
     @Test func neverReplacesAKeyThatsThere() async throws {
         let (home, git) = try await makeHome()
         let ssh = home + "/.ssh"
@@ -168,6 +206,16 @@ struct NewSigningKeyTests {
         #expect(Set(fingerprints).count == 2)
         let listing = await SigningKeys.list(.openPGP, git: git, programs: programs, in: home, home: home)
         #expect(Set(listing.keys.map(\.value)) == Set(fingerprints))
+
+        // gpg takes RSA as rsa4096, and lists the key it makes that way.
+        let rsaPlanned = await NewSigningKey.plan(.openPGP, type: .rsa, name: "Sam Rivera", email: "sam@rivera.dev", git: git, programs: programs, in: home, home: home)
+        guard case .ready(let rsaPlan) = rsaPlanned else {
+            Issue.record("Expected a plan, got \(rsaPlanned)")
+            return
+        }
+        #expect(rsaPlan.shownArguments == ["--batch", "--yes", "--passphrase", "", "--status-fd", "1", "--quick-generate-key", "Sam Rivera <sam@rivera.dev>", "rsa4096", "sign", "never"])
+        let rsa = try await NewSigningKey.make(rsaPlan, git: git, programs: programs)
+        #expect(rsa.key.details.first == "RSA 4096")
 
         // The Signature line's menu exports a key by the ID its signature
         // names, and finds it among this Mac's keys (decision 117).

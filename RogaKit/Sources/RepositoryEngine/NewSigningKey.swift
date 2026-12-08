@@ -3,15 +3,74 @@ import GitCore
 import GitRunner
 
 /// Making a key to sign commits with, from New SSH Key… and New OpenPGP
-/// Key… in the Key field's menu (decision 108). Either is Ed25519 without a
-/// passphrase, since git can't ask for one when Roga or an agent commits,
-/// and an OpenPGP key doesn't expire. A new SSH key also goes in the allowed
+/// Key… in the Key field's menu (decision 108). Either is Ed25519 or
+/// 4096-bit RSA, as the confirm chooses, without a passphrase, since git
+/// can't ask for one when Roga or an agent commits, and an OpenPGP key
+/// doesn't expire. A new SSH key also goes in the allowed
 /// signers file, as Trust This Key… would add it (decision 107), so that git
 /// says the commits it signs are good.
 public enum NewSigningKey {
+    /// The algorithm of the key to make. Ed25519 comes first and is chosen to
+    /// start with. RSA is for hosts and tools that don't take Ed25519 keys.
+    public enum KeyType: String, Sendable, Hashable, CaseIterable {
+        case ed25519
+        case rsa
+
+        /// How many bits an RSA key has: what GitHub's guide to making keys
+        /// asks for, rather than ssh-keygen's 3072.
+        public static let rsaBits = 4096
+
+        /// The name the confirm's choice shows.
+        public var title: String {
+            switch self {
+            case .ed25519: "Ed25519"
+            case .rsa: "RSA"
+            }
+        }
+
+        /// What the confirm's note calls a key of this type.
+        public var described: String {
+            switch self {
+            case .ed25519: "an Ed25519 key"
+            case .rsa: "a \(Self.rsaBits)-bit RSA key"
+            }
+        }
+
+        /// The type as `ssh-keygen -t` and `-b` take it.
+        var sshArguments: [String] {
+            switch self {
+            case .ed25519: ["-t", "ed25519"]
+            case .rsa: ["-t", "rsa", "-b", String(Self.rsaBits)]
+            }
+        }
+
+        /// The algorithm as `gpg --quick-generate-key` takes it.
+        var openPGPAlgorithm: String {
+            switch self {
+            case .ed25519: "ed25519"
+            case .rsa: "rsa\(Self.rsaBits)"
+            }
+        }
+
+        /// The algorithm as the Key field's list shows an OpenPGP key's, for
+        /// a new key gpg doesn't list.
+        var listedAlgorithm: String {
+            switch self {
+            case .ed25519: "ED25519"
+            case .rsa: "RSA \(Self.rsaBits)"
+            }
+        }
+
+        /// The name a new SSH key of this type gets in `~/.ssh` when nothing
+        /// there has it, so that it never replaces a key and isn't one `ssh`
+        /// tries when logging in.
+        public var sshName: String { "id_\(rawValue)_signing" }
+    }
+
     /// What making a key runs, shown before it runs.
     public struct Plan: Sendable, Hashable {
         public var format: CommitIdentity.SigningFormat
+        public var type: KeyType
         /// The email the key is for: an SSH key's comment, and in an OpenPGP
         /// key's user ID.
         public var email: String
@@ -35,6 +94,7 @@ public enum NewSigningKey {
 
         public init(
             format: CommitIdentity.SigningFormat,
+            type: KeyType = .ed25519,
             email: String,
             name: String = "",
             userID: String,
@@ -46,6 +106,7 @@ public enum NewSigningKey {
             trust: Trust? = nil
         ) {
             self.format = format
+            self.type = type
             self.email = email
             self.name = name
             self.userID = userID
@@ -128,18 +189,14 @@ public enum NewSigningKey {
         }
     }
 
-    /// The name an SSH key gets in `~/.ssh` when nothing there has it, so
-    /// that it never replaces a key and isn't the one `ssh` tries first for
-    /// logging in.
-    public static let sshName = "id_ed25519_signing"
-
-    /// What making a key of a format would run, for the identity's name and
-    /// email, with the programs git config in `directory` names.
+    /// What making a key of a format and type would run, for the identity's
+    /// name and email, with the programs git config in `directory` names.
     ///
     /// - Parameter home: The folder whose `.ssh` gets an SSH key.
     @concurrent
     public static func plan(
         _ format: CommitIdentity.SigningFormat,
+        type: KeyType = .ed25519,
         name: String,
         email: String,
         git: Git,
@@ -162,13 +219,14 @@ public enum NewSigningKey {
                 return .unavailable("Couldn't find ssh-keygen, which is needed to create SSH keys.")
             }
             let folder = (home as NSString).appendingPathComponent(".ssh")
-            let name = freeName(in: folder)
+            let name = freeName(type.sshName, in: folder)
             let file = (folder as NSString).appendingPathComponent(name)
             let shown = "~/.ssh/" + name
             let place = await AllowedSigners.destination(git: git, in: directory, home: home)
-            let start = ["-q", "-t", "ed25519", "-C", email, "-N", "", "-f"]
+            let start = ["-q"] + type.sshArguments + ["-C", email, "-N", "", "-f"]
             return .ready(Plan(
                 format: .ssh,
+                type: type,
                 email: email,
                 userID: email,
                 program: keygen,
@@ -185,8 +243,8 @@ public enum NewSigningKey {
             let userID = name.isEmpty ? email : "\(name) <\(email)>"
             // --yes makes it even when a key has the same user ID, and
             // --status-fd says which key it made.
-            let arguments = ["--batch", "--yes", "--passphrase", "", "--status-fd", "1", "--quick-generate-key", userID, "ed25519", "sign", "never"]
-            return .ready(Plan(format: .openPGP, email: email, name: name, userID: userID, program: gpg, arguments: arguments, shownArguments: arguments))
+            let arguments = ["--batch", "--yes", "--passphrase", "", "--status-fd", "1", "--quick-generate-key", userID, type.openPGPAlgorithm, "sign", "never"]
+            return .ready(Plan(format: .openPGP, type: type, email: email, name: name, userID: userID, program: gpg, arguments: arguments, shownArguments: arguments))
         }
     }
 
@@ -215,6 +273,7 @@ public enum NewSigningKey {
             throw Failure("\(shown) is already there.")
         }
         var command = ProgramCommand(plan.program, plan.arguments)
+        // An RSA key takes a second or two.
         command.timeout = .seconds(30)
         try check(try await programs.run(command), named: "ssh-keygen")
         let text = try String(contentsOfFile: file + ".pub", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -264,7 +323,7 @@ public enum NewSigningKey {
         let key = listed.first { $0.fingerprint == fingerprint }.map(SigningKeys.openPGPKey) ?? SigningKey(
             value: fingerprint,
             title: plan.userID,
-            details: ["ED25519", String(fingerprint.suffix(16))],
+            details: [plan.type.listedAlgorithm, String(fingerprint.suffix(16))],
             fingerprint: fingerprint,
             emails: [plan.email]
         )
@@ -276,16 +335,17 @@ public enum NewSigningKey {
         return Made(format: .openPGP, key: key, publicKey: exported.text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// The first of `id_ed25519_signing`, `id_ed25519_signing_2` and so on
-    /// that has no private or public key in the folder.
-    static func freeName(in folder: String) -> String {
+    /// The first of `id_ed25519_signing`, `id_ed25519_signing_2` and so on,
+    /// or of the names that start from `base`, that has no private or public
+    /// key in the folder.
+    static func freeName(_ base: String = KeyType.ed25519.sshName, in folder: String) -> String {
         let manager = FileManager.default
         for number in 1...999 {
-            let name = number == 1 ? sshName : "\(sshName)_\(number)"
+            let name = number == 1 ? base : "\(base)_\(number)"
             let path = (folder as NSString).appendingPathComponent(name)
             if !manager.fileExists(atPath: path), !manager.fileExists(atPath: path + ".pub") { return name }
         }
-        return "\(sshName)_\(UUID().uuidString.prefix(8).lowercased())"
+        return "\(base)_\(UUID().uuidString.prefix(8).lowercased())"
     }
 
     private static func check(_ result: ProgramResult, named: String) throws {
@@ -299,8 +359,8 @@ extension RepositorySession {
     /// What making a key would run, with the programs the repository's
     /// config names (decision 108).
     @concurrent
-    public nonisolated func newKeyPlan(_ format: CommitIdentity.SigningFormat, name: String, email: String) async -> NewSigningKey.Planned {
-        await NewSigningKey.plan(format, name: name, email: email, git: git, programs: Programs(sharingWith: git), in: location.commonDirectory)
+    public nonisolated func newKeyPlan(_ format: CommitIdentity.SigningFormat, type: NewSigningKey.KeyType = .ed25519, name: String, email: String) async -> NewSigningKey.Planned {
+        await NewSigningKey.plan(format, type: type, name: name, email: email, git: git, programs: Programs(sharingWith: git), in: location.commonDirectory)
     }
 
     /// Makes the key the plan says (decision 108).

@@ -704,10 +704,10 @@ public final class RepositoryList {
     }
 
     /// What making a key would run (decision 108).
-    func newKeyPlan(_ format: CommitIdentity.SigningFormat, name: String, email: String, for repository: ListedRepository?) async -> NewSigningKey.Planned {
-        if let session = repository?.session { return await session.newKeyPlan(format, name: name, email: email) }
+    func newKeyPlan(_ format: CommitIdentity.SigningFormat, type: NewSigningKey.KeyType, name: String, email: String, for repository: ListedRepository?) async -> NewSigningKey.Planned {
+        if let session = repository?.session { return await session.newKeyPlan(format, type: type, name: name, email: email) }
         guard let git else { return .unavailable("Couldn't find git.") }
-        return await NewSigningKey.plan(format, name: name, email: email, git: git, programs: Programs(sharingWith: git), in: "/")
+        return await NewSigningKey.plan(format, type: type, name: name, email: email, git: git, programs: Programs(sharingWith: git), in: "/")
     }
 
     /// Makes the key the plan says (decision 108).
