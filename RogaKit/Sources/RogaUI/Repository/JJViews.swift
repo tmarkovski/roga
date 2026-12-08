@@ -237,7 +237,7 @@ struct StaleWorkingCopy: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("This working copy is stale")
                 .font(.system(size: 12, weight: .semibold))
-            Text("Another workspace rewrote the change it's on, so jj won't run here until the files are updated. Edits made here stay on top.")
+            Text("Another workspace changed this working copy, so jj won't run here until its files are updated. Updating keeps edits made here.")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

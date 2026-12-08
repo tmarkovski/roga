@@ -912,16 +912,13 @@ public actor RepositorySession {
         }
         guard RepositoryLocation.isJJWorkspace(path) else { return nil }
         var name = worktree?.jjWorkspace
-        var isStale = false
         if let reader = await jjAccess?.reader(in: path), let workspaces = try? await reader.workspaces(),
-           var own = JJState(workspaces: workspaces).workspace(at: path) {
-            own.head = JJWorkspace.gitHead(inWorktree: path)
+           let own = JJState(workspaces: workspaces).workspace(at: path) {
             name = own.name
-            isStale = own.isStale
         }
         // Without a jj to ask, jj's name for a workspace it made is its
         // folder's, and running jj then says it's missing.
-        return WorktreeDeletion.RemovedWorkspace(name: name ?? (path as NSString).lastPathComponent, runsIn: path, isStale: isStale)
+        return WorktreeDeletion.RemovedWorkspace(name: name ?? (path as NSString).lastPathComponent, runsIn: path, updatesFirst: true)
     }
 
     /// Deletes a linked worktree, then its branch, then the branch on its remote.
@@ -962,7 +959,7 @@ public actor RepositorySession {
     ///   `WorktreeDeletion.Stopped` when git's entry couldn't go after that.
     private func delete(_ jjWorkspace: WorktreeDeletion.RemovedWorkspace, of deletion: WorktreeDeletion) async throws {
         let writer = try await jjWriter(in: jjWorkspace.runsIn)
-        if jjWorkspace.isStale { try await writer.run(.updateStale) }
+        if jjWorkspace.updatesFirst { try await writer.run(.updateStale) }
         try await writer.removeWorkspace(jjWorkspace.name)
         do {
             if try await worktrees().contains(where: { $0.path == deletion.worktree }) {

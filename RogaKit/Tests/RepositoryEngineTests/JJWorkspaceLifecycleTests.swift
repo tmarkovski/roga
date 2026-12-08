@@ -147,7 +147,7 @@ struct JJWorkspaceLifecycleTests {
         // jj's own folder isn't among the files that go with it.
         #expect(deletion.ignoredCount == 0)
         #expect(!choice.asksFirst)
-        #expect(deletion.steps == [.jj(["workspace", "remove", "review"])])
+        #expect(deletion.steps == [.jj(["workspace", "update-stale"]), .jj(["workspace", "remove", "review"])])
 
         try await session.delete(deletion)
 
@@ -169,6 +169,7 @@ struct JJWorkspaceLifecycleTests {
         #expect(deletion.isLocked)
         #expect(choice.asksFirst)
         #expect(deletion.steps == [
+            .jj(["workspace", "update-stale"]),
             .jj(["workspace", "remove", "review"]),
             .git(["worktree", "remove", "--force", "--force", listed.path]),
         ])
@@ -189,12 +190,48 @@ struct JJWorkspaceLifecycleTests {
 
         let choice = try await session.prepareToDelete(worktree: listed.path, limit: 10)
         let deletion = choice.deletion(for: choice.startingScope)
-        #expect(deletion.jjWorkspace?.isStale == true)
+        #expect(deletion.jjWorkspace?.updatesFirst == true)
         #expect(deletion.steps == [.jj(["workspace", "update-stale"]), .jj(["workspace", "remove", "agent"])])
 
         try await session.delete(deletion)
 
         #expect(!FileManager.default.fileExists(atPath: repository.agent))
         #expect(!(try await repository.log(#"files("h.txt")"#, "change_id")).isEmpty)
+    }
+
+    /// Abandoning the agent's working copy from the first workspace gives the
+    /// agent a new one on the same parent, so git's `HEAD` there stays as it
+    /// was and Roga can't tell it's stale. jj still updates it before
+    /// removing it, which keeps even a file it hadn't recorded (decision 152).
+    @Test func aWorkspaceLeftStaleOnTheSameParentIsUpdatedBeforeItsRemoved() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("abandon", "agent@")
+        try repository.write("not recorded yet\n", to: "late.txt", in: repository.agent)
+        let session = try await session(repository)
+        // What Roga goes by ahead of time: git's HEAD is still the parent.
+        #expect(JJWorkspace.gitHead(inWorktree: repository.agent) == ObjectID(hex: try await repository.log("agent@-", "commit_id")))
+        let listed = try #require(try await worktree(at: repository.agent, in: session))
+
+        let choice = try await session.prepareToDelete(worktree: listed.path, limit: 10)
+        let deletion = choice.deletion(for: choice.startingScope)
+        #expect(deletion.steps == [.jj(["workspace", "update-stale"]), .jj(["workspace", "remove", "agent"])])
+
+        try await session.delete(deletion)
+
+        #expect(!FileManager.default.fileExists(atPath: repository.agent))
+        #expect(!(try await repository.log(#"files("h.txt") & files("late.txt")"#, "change_id")).isEmpty)
+    }
+
+    @Test func jjsStaleRefusalIsToldApart() {
+        let command = ProgramCommand("jj", ["describe", "--message=x"])
+        // As jj 0.48 says it.
+        let stale = JJError.failed(command, message: """
+            Error: The working copy is stale (not updated since operation 7fa5ecc22da5).
+            Hint: Run `jj workspace update-stale` to update it.
+            See https://docs.jj-vcs.dev/latest/working-copy/#stale-working-copy for more information.
+            """)
+        #expect(stale.saysWorkingCopyIsStale)
+        #expect(!JJError.failed(command, message: "Error: Revision `nope` doesn't exist").saysWorkingCopyIsStale)
+        #expect(!JJError.unexpectedOutput(command, "The working copy is stale").saysWorkingCopyIsStale)
     }
 }

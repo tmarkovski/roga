@@ -530,6 +530,7 @@ struct JJWorkspaceDeletionModelTests {
         #expect(dialog.cards == [[.fact("2 changed files", "stay in the working copy's change")]])
         #expect(dialog.switches.isEmpty)
         #expect(dialog.terminal == [
+            .program(ProgramCommand("jj", ["workspace", "update-stale"])),
             .program(ProgramCommand("jj", ["workspace", "remove", "agent"])),
             .command(["worktree", "remove", "--force", "--force", agent.path]),
         ])

@@ -119,6 +119,15 @@ public enum JJError: Error, Sendable, Hashable, CustomStringConvertible {
             "\(command) printed something unexpected: \(output.prefix(200).debugDescription)."
         }
     }
+
+    /// Whether jj refused because the workspace it ran in is stale: another
+    /// workspace moved its working copy, but not its files, and jj won't run
+    /// there until they're updated. Roga can't always tell that ahead of
+    /// time, so it goes by jj's refusal too (decision 152).
+    public var saysWorkingCopyIsStale: Bool {
+        guard case .failed(_, let message) = self else { return false }
+        return message.contains("The working copy is stale")
+    }
 }
 
 /// How a session reaches jj: it looks for jj the first time it needs it, with

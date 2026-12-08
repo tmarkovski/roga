@@ -234,17 +234,56 @@ final class RepositoryModel {
     /// Reads the operation log once it's open, which tests wait for.
     @ObservationIgnored var readingOperationLog: Task<Void, Never>?
 
-    /// Whether another workspace rewrote the change this jj workspace's working
-    /// copy is on, which leaves it stale: jj has moved the working copy, but
-    /// not the files on disk, and refuses to run here until they're updated
-    /// (decision 142). jj keeps git's `HEAD` at the working copy's parent as
-    /// of the last time it updated the files, so it's stale when that's no
-    /// longer the parent.
+    /// Whether another workspace left this jj workspace stale: jj has moved
+    /// the working copy, but not the files on disk, and refuses to run here
+    /// until they're updated (decision 142).
+    ///
+    /// When another workspace rewrote the change the working copy is on,
+    /// Roga tells ahead of time: jj keeps git's `HEAD` at the working copy's
+    /// parent as of the last time it updated the files, so it's stale when
+    /// that's no longer the parent. When it put another working copy on the
+    /// same parent, as `jj abandon` and `jj op restore` can, `HEAD` stays as
+    /// it was, so Roga goes by jj's refusal instead (decision 152).
     var workspaceIsStale: Bool {
-        guard isJJWorkspace, let history, let own = history.jj?.workspace(at: worktree),
+        guard isJJWorkspace else { return false }
+        if staleRecord != nil { return true }
+        guard let history, let own = history.jj?.workspace(at: worktree),
               let parent = own.parents.first, let head = history.refs.head
         else { return false }
         return head != parent
+    }
+
+    /// What jj's record of this workspace's files said when jj refused to
+    /// run here because the working copy is stale, for as long as it still
+    /// says that (decision 152). jj rewrites the record whenever it updates
+    /// the files here, through Update or anywhere else.
+    private(set) var staleRecord: Data?
+
+    /// jj's record of which operation the files at `folder` were last
+    /// updated at, or nil when it can't be read.
+    nonisolated static func workingCopyRecord(in folder: String) -> Data? {
+        FileManager.default.contents(atPath: folder + "/.jj/working_copy/checkout")
+    }
+
+    /// Takes jj's word that this workspace is stale, which it says when it
+    /// refuses to run here.
+    func heardWorkingCopyIsStale() {
+        guard isJJWorkspace else { return }
+        staleRecord = Self.workingCopyRecord(in: worktree) ?? Data()
+    }
+
+    /// Stops going by jj's refusal once jj has updated the files here since,
+    /// which rewrites its record of them.
+    private func forgetStaleRecordIfUpdated() {
+        guard let staleRecord, (Self.workingCopyRecord(in: worktree) ?? Data()) != staleRecord else { return }
+        self.staleRecord = nil
+    }
+
+    /// Stops going by jj's refusal once Update has run here: jj doesn't
+    /// rewrite its record when the working copy turned out not to be stale
+    /// after all, as when the operation that left it stale was undone.
+    func workingCopyWasUpdated() {
+        staleRecord = nil
     }
 
     /// The description of this jj workspace's working copy, as of jj's last
@@ -469,6 +508,8 @@ final class RepositoryModel {
         composer.jjEdits = jjEdits
         composer.workingCopyDescription = { [weak self] in self?.workingCopyDescription ?? "" }
         composer.workspaceIsStale = { [weak self] in self?.workspaceIsStale ?? false }
+        composer.workingCopyWasUpdated = { [weak self] in self?.workingCopyWasUpdated() }
+        branch.heardWorkingCopyIsStale = { [weak self] in self?.heardWorkingCopyIsStale() }
         composer.workingCopyChangesFiles = { [weak self] in (self?.uncommittedFiles ?? 0) > 0 }
         composer.jjFix = { [weak self] in self?.jjFix }
         composer.squashFix = { [weak self] in self?.squashFix() }
@@ -730,6 +771,9 @@ final class RepositoryModel {
     /// - Parameter change: The change's number, which lets the window share a
     ///   `git status` with the sidebar.
     func filesChangedOnDisk(asNewAs change: Int) {
+        // Updating a stale working copy rewrites its files, without always
+        // recording an operation that history would be read again for.
+        forgetStaleRecordIfUpdated()
         diskChanges.files = max(diskChanges.files ?? change, change)
         lookAtDiskChanges()
     }
@@ -1353,6 +1397,7 @@ final class RepositoryModel {
                     updateRefRelations(head: history.refs.head)
                 }
                 self.history = history
+                forgetStaleRecordIfUpdated()
                 updateWorkspaceBadges(history.jj)
                 updateBookmarkMarks(history.jj)
                 updateConflictStacks(history)

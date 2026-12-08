@@ -587,6 +587,64 @@ struct JJEditingTests {
         #expect(agent.composer.action.isEnabled)
     }
 
+    /// Abandoning the agent's working copy from the first workspace gives the
+    /// agent a new one on the same parent, so git's `HEAD` there stays as it
+    /// was and Roga can't tell it's stale. Once jj refuses there, the window
+    /// goes by that until the files are updated (decision 152).
+    @Test func jjsRefusalSaysAWorkspaceIsStaleWhereRogaCouldntTell() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("abandon", "agent@")
+        try repository.write("not recorded yet\n", to: "late.txt", in: repository.agent)
+        let agent = try await model(in: repository.agent)
+        #expect(!agent.workspaceIsStale)
+
+        agent.jjEdits.run(.describe("agent work, again"), .describe)
+        await settled(agent)
+        let failure = try #require(agent.branch.failure)
+        #expect(failure.title == "Can't describe the change")
+        #expect(failure.summary == BranchModel.staleSummary)
+        #expect(failure.message.contains("The working copy is stale"))
+        #expect(agent.workspaceIsStale)
+        #expect(agent.composer.isStale)
+        #expect(agent.composer.canUpdateStale)
+        // jj would refuse anything else here.
+        #expect(!agent.composer.action.isEnabled)
+        #expect(!agent.selectedChanges.canRunJJEdit)
+        #expect(agent.jjPushChoices.isEmpty)
+        // Reading history again changes nothing, since jj hasn't updated the
+        // files.
+        await agent.load()
+        #expect(agent.workspaceIsStale)
+
+        agent.branch.failure = nil
+        agent.composer.updateStaleWorkingCopy()
+        await settled(agent)
+        #expect(agent.branch.failure == nil)
+        #expect(!agent.workspaceIsStale)
+        #expect(!agent.composer.isStale)
+        // Updating kept the file jj hadn't recorded, in the change the agent
+        // was working on, which comes back with it.
+        #expect(try await repository.log(#"files("late.txt")"#, "description") == "agent work\n")
+        #expect(!FileManager.default.fileExists(atPath: repository.agent + "/late.txt"))
+    }
+
+    /// Updating the files anywhere else, as in a terminal, rewrites jj's
+    /// record of them, which the window sees the next time it reads history
+    /// (decision 152).
+    @Test func updatingTheFilesElsewhereEndsWhatJJsRefusalSaid() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("abandon", "agent@")
+        let agent = try await model(in: repository.agent)
+        agent.jjEdits.run(.new, .new)
+        await settled(agent)
+        #expect(agent.workspaceIsStale)
+
+        try await repository.jj("workspace", "update-stale", in: repository.agent)
+        // As the window hears from the session once the files change.
+        agent.filesChangedOnDisk(asNewAs: 1)
+        #expect(!agent.workspaceIsStale)
+    }
+
     @Test func rogasOwnOptionsArentShownInTheLog() {
         let config = "/var/folders/x/T/roga-jj-1/config.toml"
         #expect(JJOperation.shownCommand("jj --no-pager --color=never --config-file \(config) squash --tool roga --keep-emptied") == "jj squash --keep-emptied")
