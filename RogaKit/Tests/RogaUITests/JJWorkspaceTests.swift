@@ -219,10 +219,15 @@ struct JJWorkspaceTests {
         // The working copy is on it, so it has no new change, but it can be
         // edited (decision 149), and the bookmark can be deleted through jj
         // (decision 151). Abandoning the change deletes feature too, so it
-        // asks first (decision 155).
+        // asks first (decision 155). Another bookmark can go on it, and main
+        // can move there (decision 158).
         #expect(titles(model.menuEntries(forRow: row, badge: nil, showWorktree: { _, _ in })) == [
             "# feature",
             "Edit this change",
+            "—",
+            "New bookmark here…",
+            "Move bookmark here",
+            "  main",
             "—",
             "Copy",
             "  Change ID",

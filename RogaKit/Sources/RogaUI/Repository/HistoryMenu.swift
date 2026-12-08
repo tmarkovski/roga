@@ -115,6 +115,12 @@ enum HistoryMenu {
         /// yet, one row for each, titled by that copy's name, as in
         /// `main@origin` (decision 148).
         var track: [Choice] = []
+        /// Opens the popover that makes a bookmark on the target's change in
+        /// a jj workspace (decision 158).
+        var newBookmark: (() -> Void)?
+        /// Moves a bookmark here to the target's change, one row for each,
+        /// titled by its name (decision 158).
+        var moveBookmark: [Choice] = []
         /// Starts a new change on the target in a jj workspace, when it can
         /// have one (decision 149).
         var newChange: (() -> Void)?
@@ -174,10 +180,10 @@ enum HistoryMenu {
         return entries
     }
 
-    /// The rows in a jj workspace: moving the working copy, tracking, copying,
-    /// reviewing and replaying. The heading names a change by its change ID,
-    /// which is what history's rows show there, and a remote's bookmark as
-    /// `name@remote`, as jj does.
+    /// The rows in a jj workspace: moving the working copy, tracking, making
+    /// and moving bookmarks, copying, reviewing and replaying. The heading
+    /// names a change by its change ID, which is what history's rows show
+    /// there, and a remote's bookmark as `name@remote`, as jj does.
     private static func jjEntries(for target: Target, in situation: Situation, actions: Actions) -> [RefMenu.Entry] {
         let name = target.ref.map(Ref.jjName)
         var working: [RefMenu.Entry] = []
@@ -194,6 +200,17 @@ enum HistoryMenu {
             // copy is on.
             let title: RefMenu.Title = if target.refIsBranch, let name { "Rebase onto \(branch: name)" } else { "Rebase onto this change" }
             working.append(.command(title, isEnabled: actions.canRunJJ, action: rebaseOnto))
+        }
+        // Tracking a remote's bookmark, then making or moving one here.
+        var bookmarks: [RefMenu.Entry] = actions.track.map { choice in
+            .command("Track \(branch: choice.title)", isEnabled: actions.canRunJJ, action: choice.action)
+        }
+        if let newBookmark = actions.newBookmark {
+            bookmarks.append(.command("New bookmark here…", isEnabled: actions.canRunJJ, action: newBookmark))
+        }
+        if !actions.moveBookmark.isEmpty {
+            let rows: [RefMenu.Entry] = actions.moveBookmark.map { choice in .command(.branch(choice.title), action: choice.action) }
+            bookmarks.append(.submenu("Move bookmark here", isEnabled: actions.canRunJJ, entries: rows))
         }
         var copy: [RefMenu.Entry] = []
         // A row's short ID is its change ID here, unless jj couldn't say, and
@@ -223,7 +240,7 @@ enum HistoryMenu {
         let sections: [[RefMenu.Entry]] = [
             // Where git's menu has Check out.
             working,
-            actions.track.map { choice in .command("Track \(branch: choice.title)", isEnabled: actions.canRunJJ, action: choice.action) },
+            bookmarks,
             more,
             actions.replay.map { [.command("Replay history", action: $0)] } ?? [],
             // At the end, as git's Delete is.
@@ -578,6 +595,14 @@ extension RepositoryModel {
             }
             if canAbandonChange(commit) {
                 actions.abandonChange = (!bookmarksAbandoned(with: commit).isEmpty, { [weak self] in self?.abandonChange(commit) })
+            }
+            if history?.jj != nil {
+                // From the row whose menu asked for it, as git's Branch here…
+                // is (decision 83).
+                actions.newBookmark = { [weak self] in self?.startBookmark(at: commit, from: MenuAnchor.current) }
+            }
+            actions.moveBookmark = bookmarksMovable(to: commit).map { bookmark in
+                HistoryMenu.Choice(title: bookmark) { [weak self] in self?.moveBookmark(bookmark, to: commit) }
             }
         }
         actions.checkOut = { [weak self] in

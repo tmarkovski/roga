@@ -513,6 +513,47 @@ struct HistoryMenuTests {
         #expect(titles(entries(target(ref: "refs/tags/v1"), jjSituation, actions: actions)).contains("New change here"))
     }
 
+    /// A change makes a bookmark on it or moves one there, after tracking a
+    /// remote's bookmark, each bookmark by its name in bold (decision 158).
+    @Test func aJJChangeMakesOrMovesABookmark() throws {
+        var ran: [String] = []
+        var actions = HistoryMenu.Actions()
+        actions.newChange = {}
+        actions.track = [HistoryMenu.Choice(title: "main@origin") { ran.append("track") }]
+        actions.newBookmark = { ran.append("new") }
+        actions.moveBookmark = ["feature", "main"].map { name in HistoryMenu.Choice(title: name) { ran.append("move " + name) } }
+        actions.canRunJJ = true
+        let all = entries(target(ref: "refs/remotes/origin/main"), jjSituation, actions: actions)
+        #expect(titles(all) == [
+            "# main@origin", "New change on main@origin", "-",
+            "Track main@origin", "New bookmark here…", "Move bookmark here ▸", "-",
+            "Copy ▸",
+        ])
+        let move = try #require(submenu("Move bookmark here", in: all))
+        #expect(titles(move) == ["feature", "main"])
+        for case let .command(title, _, isEnabled, _, action) in move {
+            #expect(title.parts == [.branch(title.plain)])
+            #expect(isEnabled)
+            action()
+        }
+        for case let .command(title, _, _, _, action) in all where title.plain != "New change on main@origin" { action() }
+        #expect(ran == ["move feature", "move main", "track", "new"])
+
+        // Nothing to move leaves only New bookmark here….
+        actions.track = []
+        actions.moveBookmark = []
+        #expect(titles(entries(target(), jjSituation, actions: actions)) == ["# 11111111", "New change here", "-", "New bookmark here…", "-", "Copy ▸"])
+
+        // Both wait for what's running.
+        actions.canRunJJ = false
+        actions.moveBookmark = [HistoryMenu.Choice(title: "feature") {}]
+        let waiting = entries(target(), jjSituation, actions: actions)
+        #expect(isEnabled("New bookmark here…", in: waiting) == false)
+        var moveIsEnabled: Bool?
+        for case let .submenu(name, _, enabled, _) in waiting where name.plain == "Move bookmark here" { moveIsEnabled = enabled }
+        #expect(moveIsEnabled == false)
+    }
+
     @Test func jjsRowsWaitForWhatsRunning() {
         var actions = HistoryMenu.Actions()
         actions.newChange = {}

@@ -57,6 +57,10 @@ final class BranchModel {
         case deletingBookmark
         /// Abandoning a jj change from history (decision 155).
         case abandoning
+        /// Making a jj bookmark on a change from history, or moving one there
+        /// (decision 158).
+        case creatingBookmark
+        case movingBookmark
 
         /// Whether this sends commits to a remote or brings them from one, as
         /// a push, a force push and deleting from a remote, which pushes too,
@@ -99,6 +103,8 @@ final class BranchModel {
             case .editingChange: "Switching…"
             case .deletingBookmark: "Deleting…"
             case .abandoning: "Abandoning…"
+            case .creatingBookmark: "Creating…"
+            case .movingBookmark: "Moving…"
             }
         }
     }
@@ -572,6 +578,12 @@ final class BranchModel {
     @ObservationIgnored var jjNewBookmark: () -> JJNewBookmark? = { nil }
     /// The new bookmark `↑`'s popover names, while it shows.
     var newBookmark: JJNewBookmark?
+    /// The change New bookmark here… makes a bookmark on, from a change's
+    /// menu in a jj workspace, while its popover shows. The popover hangs at
+    /// `newRefPlace` (decision 158).
+    var bookmarkHere: JJBookmarkHere?
+    /// Makes a bookmark on a change in a jj workspace, by its name.
+    @ObservationIgnored var jjCreateBookmark: (String, JJBookmarkHere) -> Void = { _, _ in }
     /// The conflict a jj workspace's working copy is on, or the one it's
     /// resolving, and what the branch row's buttons for it do (decision 145).
     @ObservationIgnored var jjConflict: () -> JJConflictLine? = { nil }
@@ -1132,6 +1144,34 @@ final class BranchModel {
         newBookmark = nil
         push(offer.push(named: name))
         return nil
+    }
+
+    /// Shows the popover for a new bookmark on a change, from its menu in a
+    /// jj workspace (decision 158).
+    ///
+    /// - Parameter place: Where the menu that asked for it opened, which the
+    ///   popover hangs from, or nil for the branch row's buttons.
+    func startBookmarkHere(_ start: JJBookmarkHere, from place: MenuAnchor.Place?) {
+        guard !isBusy else { return }
+        newRefPlace = place
+        bookmarkHere = start
+    }
+
+    /// Makes the bookmark that popover names.
+    ///
+    /// - Returns: Why it can't, which the popover shows.
+    func createBookmarkHere(named name: String) -> String? {
+        guard let start = bookmarkHere else { return nil }
+        if start.taken.contains(name) { return "A bookmark named \(name) already exists." }
+        closeBookmarkHere()
+        jjCreateBookmark(name, start)
+        return nil
+    }
+
+    /// Cancel in that popover.
+    func closeBookmarkHere() {
+        bookmarkHere = nil
+        newRefPlace = nil
     }
 
     func push(_ push: JJPush) {

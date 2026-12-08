@@ -2,12 +2,18 @@ import GitRunner
 import RepositoryEngine
 import SwiftUI
 
-/// Names a new bookmark on a jj workspace's working-copy parent and pushes it,
-/// from `↑` (decision 146). jj refuses a name that's taken rather than moving
-/// that bookmark, so the popover says so before anything runs.
+/// Names a new bookmark on a change in a jj workspace: on the working copy's
+/// parent, to push it, from `↑` (decision 146), or on a change from its menu
+/// in history (decision 158). jj refuses a name that's taken rather than
+/// moving that bookmark, so the popover says so before anything runs.
 struct NewBookmarkPopover: View {
-    let offer: JJNewBookmark
-    /// Makes the bookmark and pushes it.
+    /// The change it goes on, by its change ID.
+    let change: String
+    /// What its button says, as in "Create and Push".
+    let action: String
+    /// What it runs for a name, each command by its arguments after `jj`.
+    let commands: (String) -> [[String]]
+    /// Makes the bookmark, and pushes it if that's what it's for.
     ///
     /// - Returns: Why it can't, which the popover shows.
     let create: (String) -> String?
@@ -22,11 +28,11 @@ struct NewBookmarkPopover: View {
     var body: some View {
         NewRefForm(
             title: "New bookmark",
-            subtitle: "On \(offer.change)",
+            subtitle: "On \(change)",
             name: $name,
             placeholder: "Bookmark name",
-            action: "Create and Push",
-            commands: offer.push(named: trimmedName).shownArguments.map { .program(ProgramCommand("jj", $0)) },
+            action: action,
+            commands: commands(trimmedName).map { .program(ProgramCommand("jj", $0)) },
             emptyNote: "Type the bookmark's name",
             refusal: refusal,
             isCreating: false,

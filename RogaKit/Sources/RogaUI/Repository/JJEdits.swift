@@ -247,6 +247,30 @@ extension JJEdits.Words {
         )
     }
 
+    /// What making a bookmark on a change from history says, by its name and
+    /// the change's ID (decision 158).
+    static func createBookmark(_ bookmark: String, on change: String) -> Self {
+        Self(
+            action: .creatingBookmark,
+            failure: "Can't create \(bookmark)",
+            done: "Created \(bookmark) on \(change)",
+            confirm: "Create",
+            undo: Undo(help: "Delete \(bookmark)", done: "Deleted \(bookmark)", failure: "Can't delete \(bookmark)")
+        )
+    }
+
+    /// What moving a bookmark to a change from history says, by its name and
+    /// the change's ID (decision 158).
+    static func moveBookmark(_ bookmark: String, to change: String) -> Self {
+        Self(
+            action: .movingBookmark,
+            failure: "Can't move \(bookmark) to \(change)",
+            done: "Moved \(bookmark) to \(change)",
+            confirm: "Move",
+            undo: Undo(help: "Move \(bookmark) back", done: "Moved \(bookmark) back", failure: "Can't move \(bookmark) back")
+        )
+    }
+
     /// What tracking a remote's bookmark says, by its name, as in
     /// `main@origin` (decision 148).
     static func track(_ bookmark: String) -> Self {

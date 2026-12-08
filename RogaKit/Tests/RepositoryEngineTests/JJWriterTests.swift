@@ -71,6 +71,22 @@ struct JJTrunkTests {
         #expect(JJEdit.push(bookmark: "feature", remote: "origin").rewritten == nil)
     }
 
+    /// Making and moving a bookmark from a change's menu rewrite no change,
+    /// and name it as jj reads one name, which isn't a pattern: as it is,
+    /// unless it has something else in it, such as `@` (decision 158).
+    @Test func makingAndMovingABookmarkSayWhatTheyRun() {
+        let change = "0123456789abcdef0123456789abcdef01234567"
+        #expect(JJEdit.createBookmark("tm/fix-1.2", at: change).shownCommand == "jj bookmark create tm/fix-1.2 --revision \(change)")
+        #expect(JJEdit.moveBookmark("main", to: change).shownCommand == "jj bookmark set main --revision \(change)")
+        #expect(JJEdit.createBookmark("me@home", at: change).shownArguments == ["bookmark", "create", #""me@home""#, "--revision", change])
+        #expect(JJEdit.moveBookmark("-dash", to: change).shownArguments == ["bookmark", "set", #""-dash""#, "--revision", change])
+        #expect(JJEdit.createBookmark("main", at: change).rewritten == nil)
+        #expect(JJEdit.moveBookmark("main", to: change).rewritten == nil)
+        // As the new bookmark `↑` pushes is (decision 146).
+        let commit = ObjectID(hex: change)!
+        #expect(JJPush(bookmark: "me@home", remote: "origin", move: .init(commit: commit), createsBookmark: true).shownArguments[0] == ["bookmark", "create", #""me@home""#, "-r", "0123456789ab"])
+    }
+
     @Test func aFetchNamesItsRemoteAsJJReadsOne() {
         #expect(JJWriter.fetchArguments(from: "origin") == [["git", "fetch", "--remote", "origin"], ["git", "export"]])
         #expect(RepositorySession.jjFetchCommand(from: "origin") == "jj git fetch --remote origin")

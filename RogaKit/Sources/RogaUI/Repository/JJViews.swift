@@ -275,6 +275,29 @@ nonisolated struct JJNewBookmark: Equatable, Sendable {
     }
 }
 
+/// Where New bookmark here… makes a bookmark, from a change's menu in a jj
+/// workspace, on any change, the trunk's too. It pushes nothing, unlike
+/// `↑`'s new bookmark (decision 158).
+nonisolated struct JJBookmarkHere: Equatable, Sendable {
+    /// The change the bookmark goes on, by the commit that was clicked, which
+    /// is the one meant even when jj has more than one for the change.
+    var commit: ObjectID
+    /// Its change ID, as history shows it.
+    var change: String
+    /// The bookmarks there already are. jj refuses to make one again.
+    var taken: Set<String>
+
+    func edit(named name: String) -> JJEdit {
+        .createBookmark(name, at: commit.hex)
+    }
+
+    /// The command as someone would type it, by its arguments after `jj`,
+    /// with the commit shortened as `↑`'s popover has it.
+    func shownArguments(named name: String) -> [String] {
+        ["bookmark", "create", JJEdit.name(name), "-r", String(commit.hex.prefix(12))]
+    }
+}
+
 nonisolated struct JJPushChoice: Equatable, Sendable, Identifiable {
     /// What its menu item says, in sentence case.
     var title: String

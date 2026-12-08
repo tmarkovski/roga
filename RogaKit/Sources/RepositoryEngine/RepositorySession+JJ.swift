@@ -38,8 +38,8 @@ public struct JJPush: Sendable, Hashable {
         if let move {
             let revision = String(move.commit.hex.prefix(12))
             commands.append(createsBookmark
-                ? ["bookmark", "create", bookmark, "-r", revision]
-                : ["bookmark", "set", bookmark, "-r", revision] + (move.isBackwards ? ["--allow-backwards"] : []))
+                ? ["bookmark", "create", JJEdit.name(bookmark), "-r", revision]
+                : ["bookmark", "set", JJEdit.name(bookmark), "-r", revision] + (move.isBackwards ? ["--allow-backwards"] : []))
         }
         commands.append(["git", "push", "--remote", remote, "-b", bookmark])
         return commands

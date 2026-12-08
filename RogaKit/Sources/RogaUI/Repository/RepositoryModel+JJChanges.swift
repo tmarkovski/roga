@@ -1,5 +1,6 @@
 import CommitGraph
 import GitCore
+import MenuUI
 import RepositoryEngine
 
 /// Moving a jj workspace's working copy to a change from history: a new
@@ -128,6 +129,39 @@ extension RepositoryModel {
         let remotes = bookmark.remotes.filter { $0.isTracked && !$0.targets.isEmpty }.map(\.name)
         let edits: [JJEdit] = [.deleteBookmark(name)] + remotes.map { .push(bookmark: name, remote: $0) }
         jjEdits.run(edits, .deleteBookmark(name, remotes: remotes))
+    }
+
+    /// Shows the popover for a new bookmark on `commit`'s change, on any
+    /// change, the trunk's too, since a bookmark rewrites nothing. It hangs
+    /// from the row whose menu asked for it (decision 158).
+    func startBookmark(at commit: ObjectID, from place: MenuAnchor.Place?) {
+        guard isJJWorkspace, let jj = history?.jj else { return }
+        let start = JJBookmarkHere(commit: commit, change: shortName(of: commit), taken: Set(jj.bookmarks.map(\.name)))
+        branch.startBookmarkHere(start, from: place)
+    }
+
+    /// Makes a bookmark with `jj bookmark create`, once its popover has a
+    /// name. Undo deletes it again.
+    func createBookmark(_ name: String, at start: JJBookmarkHere) {
+        guard isJJWorkspace, !workspaceIsStale else { return }
+        jjEdits.run(start.edit(named: name), .createBookmark(name, on: start.change))
+    }
+
+    /// The bookmarks here that can move to `commit`, by name: each one that's
+    /// somewhere else, the trunk's too, since moving it is how work goes onto
+    /// the trunk before a push. One that was deleted here, which jj keeps
+    /// until the deletion is pushed, has nowhere to move from (decision 158).
+    func bookmarksMovable(to commit: ObjectID) -> [String] {
+        guard isJJWorkspace, let jj = history?.jj else { return [] }
+        return jj.bookmarks.filter { !$0.targets.isEmpty && $0.targets != [commit] }.map(\.name)
+    }
+
+    /// Moves a bookmark to `commit` with `jj bookmark set`, whichever way that
+    /// is, without asking, since Undo moves it back. A remote's copy stays
+    /// where it is until `↑` pushes the bookmark (decision 158).
+    func moveBookmark(_ name: String, to commit: ObjectID) {
+        guard bookmarksMovable(to: commit).contains(name), !workspaceIsStale else { return }
+        jjEdits.run(.moveBookmark(name, to: commit.hex), .moveBookmark(name, to: shortName(of: commit)))
     }
 
     /// How far back to look from a commit while a menu opens, as for `HEAD`

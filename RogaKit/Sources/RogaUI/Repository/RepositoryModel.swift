@@ -525,6 +525,7 @@ final class RepositoryModel {
         branch.jjPull = { [weak self] in self?.jjPullChoice }
         branch.rebaseOntoTrunk = { [weak self] in self?.rebaseOntoTrunk() }
         branch.jjNewBookmark = { [weak self] in self?.jjNewBookmark }
+        branch.jjCreateBookmark = { [weak self] name, start in self?.createBookmark(name, at: start) }
         branch.jjConflict = { [weak self] in self?.jjConflictLine }
         branch.resolveJJConflict = { [weak self] in self?.resolveConflictUnderWorkingCopy() }
         branch.cancelJJResolving = { [weak self] in self?.cancelResolving() }

@@ -348,7 +348,7 @@ struct JJEditingTests {
         let edited = try await repository.log("@", "change_id")
         func titles(_ commit: String) throws -> [String] {
             let entries = model.menuEntries(forRow: try row(of: repository.commits[commit], in: model), badge: nil) { _, _ in }
-            return enabledCommands(entries).map(\.title).filter { $0.hasPrefix("New") || $0.hasPrefix("Edit") }
+            return enabledCommands(entries).map(\.title).filter { $0.hasPrefix("New change") || $0.hasPrefix("Edit") }
         }
         // main is on the trunk.
         #expect(try titles("base") == ["New change on main"])
@@ -358,7 +358,7 @@ struct JJEditingTests {
         // A bookmark's row in the refs panel, as its badge.
         let parentID = try #require(repository.commits["parent"].flatMap { ObjectID(hex: $0) })
         let feature = model.menuEntries(forBranch: "refs/heads/feature", tip: parentID, delete: nil) { _, _ in }
-        #expect(enabledCommands(feature).map(\.title).filter { $0.hasPrefix("New") || $0.hasPrefix("Edit") } == ["Edit this change"])
+        #expect(enabledCommands(feature).map(\.title).filter { $0.hasPrefix("New change") || $0.hasPrefix("Edit") } == ["Edit this change"])
 
         let entries = model.menuEntries(forRow: try row(of: repository.commits["parent"], in: model), badge: nil) { _, _ in }
         try #require(enabledCommands(entries).first { $0.title == "Edit this change" }).action()
@@ -428,6 +428,70 @@ struct JJEditingTests {
         // The parent is beside the trunk, so jj would have to move the trunk.
         #expect(!model.canRebase(onto: parent))
         #expect(model.canRebase(onto: onTop))
+    }
+
+    /// A change's menu makes a bookmark on it, the trunk's change too, from a
+    /// popover that refuses a name that's taken, and moves a bookmark there
+    /// from somewhere else, backwards too. Undo takes back each, and neither
+    /// rewrites a change (decision 158).
+    @Test func aChangesMenuMakesOrMovesABookmark() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let base = try #require(repository.commits["base"])
+        let parent = try #require(repository.commits["parent"])
+        func menu(_ commit: String) throws -> [RefMenu.Entry] {
+            model.menuEntries(forRow: try row(of: commit, in: model), badge: nil) { _, _ in }
+        }
+        func moveRows(_ commit: String) throws -> [(title: String, action: () -> Void)] {
+            for case let .submenu(title, _, true, rows) in try menu(commit) where title.plain == "Move bookmark here" {
+                return enabledCommands(rows)
+            }
+            return []
+        }
+
+        // main is on the trunk's change, which jj won't rewrite.
+        try #require(enabledCommands(try menu(base)).first { $0.title == "New bookmark here…" }).action()
+        let start = try #require(model.branch.bookmarkHere)
+        #expect(start.commit.hex == base)
+        #expect(start.shownArguments(named: "release") == ["bookmark", "create", "release", "-r", String(base.prefix(12))])
+        #expect(model.branch.createBookmarkHere(named: "feature") == "A bookmark named feature already exists.")
+        #expect(model.branch.bookmarkHere != nil)
+        #expect(model.branch.createBookmarkHere(named: "release") == nil)
+        #expect(model.branch.bookmarkHere == nil)
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished?.hasPrefix("Created release on ") == true)
+        #expect(try await repository.log("release", "commit_id") == base)
+        #expect(try await repository.log("main", "commit_id") == base)
+
+        let undoCreating = try #require(model.branch.undoFinished)
+        #expect(undoCreating.help == "Delete release")
+        undoCreating.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Deleted release")
+        #expect(!(try await repository.jj("bookmark", "list")).contains("release"))
+
+        // Every bookmark that's somewhere else can move there, the trunk's too.
+        #expect(try moveRows(base).map(\.title) == ["feature"])
+        #expect(try moveRows(parent).map(\.title) == ["main"])
+        try #require(try moveRows(base).first).action()
+        await settled(model)
+        #expect(model.jjEdits.pending == nil)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished?.hasPrefix("Moved feature to ") == true)
+        #expect(try await repository.log("feature", "commit_id") == base)
+        // The parent's change stays where it was, and so does the agent's.
+        #expect(try await repository.log(parent, "description") == "parent\n")
+        #expect(try await repository.log("@-", "commit_id", in: repository.agent) == parent)
+
+        let undoMoving = try #require(model.branch.undoFinished)
+        #expect(undoMoving.help == "Move feature back")
+        undoMoving.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Moved feature back")
+        #expect(try await repository.log("feature", "commit_id") == parent)
     }
 
     /// A bookmark's menu deletes it, after asking, and pushes the deletion to

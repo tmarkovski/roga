@@ -481,11 +481,51 @@ struct BranchButtons: View {
     var body: some View {
         HStack(spacing: 2) {
             FetchButton(branch: branch)
-            // jj has no branch to make, and Roga makes no bookmark yet
-            // (decision 143).
+            // jj has no branch to make (decision 143). A bookmark is made
+            // from a change's menu, or from `↑` to push it (decisions 146
+            // and 158).
             if !branch.isJJWorkspace {
                 NewBranchButton(branch: branch, worktree: worktree, showWorktree: showWorktree)
             }
+        }
+        .background {
+            if branch.isJJWorkspace { BookmarkHereCard(branch: branch) }
+        }
+    }
+}
+
+/// Hangs the popover for a new bookmark from the row in history or the refs
+/// panel whose menu asked for it, in a jj workspace, where there's no New
+/// Branch button to show it, or from the branch row's buttons when the row
+/// can't be found (decision 158).
+private struct BookmarkHereCard: View {
+    let branch: BranchModel
+
+    var body: some View {
+        Color.clear
+            .cardPopover(isPresented: isShown(atRow: false), takesKeys: true) { popover }
+            .background {
+                AnchoredCard(isPresented: isShown(atRow: true), place: branch.newRefPlace, takesKeys: true) { popover }
+            }
+    }
+
+    private func isShown(atRow: Bool) -> Binding<Bool> {
+        Binding {
+            branch.bookmarkHere != nil && (branch.newRefPlace != nil) == atRow
+        } set: { isShown in
+            if !isShown { branch.closeBookmarkHere() }
+        }
+    }
+
+    @ViewBuilder private var popover: some View {
+        if let start = branch.bookmarkHere {
+            NewBookmarkPopover(
+                change: start.change,
+                action: "Create",
+                commands: { [start.shownArguments(named: $0)] },
+                create: branch.createBookmarkHere(named:),
+                close: branch.closeBookmarkHere
+            )
         }
     }
 }
@@ -1159,7 +1199,12 @@ struct BranchCounts: View {
             if !isShown { branch.newBookmark = nil }
         }, takesKeys: true) {
             if let offer = branch.newBookmark {
-                NewBookmarkPopover(offer: offer, create: branch.pushNewBookmark(named:)) { branch.newBookmark = nil }
+                NewBookmarkPopover(
+                    change: offer.change,
+                    action: "Create and Push",
+                    commands: { offer.push(named: $0).shownArguments },
+                    create: branch.pushNewBookmark(named:)
+                ) { branch.newBookmark = nil }
             }
         }
     }

@@ -76,6 +76,13 @@ public enum JJEdit: Sendable, Hashable {
     /// they are. jj marks the remotes' copies it tracks to be deleted by the
     /// bookmark's next push (decision 151).
     case deleteBookmark(String)
+    /// Makes a bookmark on a change, by its name and the change as jj reads
+    /// a revision. jj refuses a name that's taken (decision 158).
+    case createBookmark(String, at: String)
+    /// Points a bookmark here at a change, by its name and the change as jj
+    /// reads a revision, whichever way that is from where it was: jj moves
+    /// one backwards or sideways with only a warning (decision 158).
+    case moveBookmark(String, to: String)
     /// Pushes a bookmark to a remote, by their names, or its deletion once
     /// it's deleted here (decision 151). jj checks that the remote's copy is
     /// where it last saw it, and refuses a change with no description or
@@ -105,6 +112,8 @@ public enum JJEdit: Sendable, Hashable {
         case .rebase(let destination): ["rebase", "--branch", "@", "--destination", destination]
         case .track(let bookmark, let remote): ["bookmark", "track", Self.pattern(bookmark), "--remote", Self.pattern(remote)]
         case .deleteBookmark(let bookmark): ["bookmark", "delete", Self.pattern(bookmark)]
+        case .createBookmark(let bookmark, let change): ["bookmark", "create", Self.name(bookmark), "--revision", change]
+        case .moveBookmark(let bookmark, let change): ["bookmark", "set", Self.name(bookmark), "--revision", change]
         case .push(let bookmark, let remote): ["git", "push", "--remote", remote, "--bookmark", "exact:" + bookmark]
         }
     }
@@ -114,6 +123,13 @@ public enum JJEdit: Sendable, Hashable {
     /// which git's names mostly can't have.
     static func pattern(_ name: String) -> String {
         name.contains(where: { "*?[]{}\\:".contains($0) }) ? "exact:" + name : name
+    }
+
+    /// A bookmark's name where jj reads one name, as `bookmark create` and
+    /// `bookmark set` do, which is as it reads a revision: as it is, unless
+    /// it has something else in it, such as `@`, which is then quoted.
+    public static func name(_ name: String) -> String {
+        NewWorkspace.revision(naming: name)
     }
 
     var selection: JJSelection? {
@@ -139,7 +155,7 @@ public enum JJEdit: Sendable, Hashable {
         // What `--branch` moves: the oldest changes the destination doesn't
         // have, and everything on top of them.
         case .rebase(let destination): "roots(\(destination)..@)"
-        case .new, .newOn, .edit, .resolve, .revert, .updateStale, .track, .deleteBookmark, .push: nil
+        case .new, .newOn, .edit, .resolve, .revert, .updateStale, .track, .deleteBookmark, .createBookmark, .moveBookmark, .push: nil
         }
     }
 
@@ -231,13 +247,13 @@ struct JJWriter: Sendable {
     /// Points a bookmark at a commit, making it if there's none. jj refuses to
     /// move one backwards or sideways unless it's allowed.
     func setBookmark(_ name: String, to commit: ObjectID, allowingBackwards: Bool) async throws {
-        try await run(["bookmark", "set", name, "--revision", commit.description] + (allowingBackwards ? ["--allow-backwards"] : []))
+        try await run(["bookmark", "set", JJEdit.name(name), "--revision", commit.description] + (allowingBackwards ? ["--allow-backwards"] : []))
     }
 
     /// Makes a bookmark at a commit. Unlike `setBookmark`, jj refuses a name
     /// that's taken rather than moving that bookmark (decision 146).
     func createBookmark(_ name: String, at commit: ObjectID) async throws {
-        try await run(["bookmark", "create", name, "--revision", commit.description])
+        try await run(["bookmark", "create", JJEdit.name(name), "--revision", commit.description])
     }
 
     /// Makes a workspace next to the one it runs in. jj runs git to make the
