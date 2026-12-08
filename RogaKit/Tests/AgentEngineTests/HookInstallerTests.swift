@@ -120,6 +120,86 @@ struct HookInstallerTests {
         #expect(result.errorOutput.isEmpty)
     }
 
+    @Test func theLauncherHandsTheHelperTheGitAndJJRogaRuns() async throws {
+        let folder = try FakeAgent.folder()
+        let received = FakeAgent.path(folder) + "/received"
+        let helper = try FakeAgent.script(
+            "printf '%s|%s|%s' \"$ROGA_GIT\" \"$ROGA_JJ\" \"$*\" > '\(received)'; cat > /dev/null; echo /made/here",
+            named: "roga",
+            in: folder.appending(path: "Roga.app/Contents/Helpers")
+        )
+        let installer = HookInstaller(programs: FakeAgent.programs, supportFolder: try supportFolder())
+        try installer.writeFiles(helperPath: helper, git: "/opt/homebrew/bin/git", jj: "/Users/me/.cargo/bin/jj")
+
+        var command = ProgramCommand(FakeAgent.path(installer.launcher), ["worktree", "create"])
+        command.timeout = .seconds(10)
+        let result = try await FakeAgent.programs.run(command, input: Array(#"{"name":"x"}"#.utf8))
+        #expect(result.succeeded)
+        #expect(result.text == "/made/here\n")
+        #expect(try String(contentsOfFile: received, encoding: .utf8) == "/opt/homebrew/bin/git|/Users/me/.cargo/bin/jj|worktree create")
+    }
+
+    /// Claude Code has no worktree unless the hook makes one, so a worktree
+    /// hook says why it can't rather than exiting quietly (decision 160).
+    @Test func theLauncherFailsAWorktreeHookWhenTheHelperIsGone() async throws {
+        let installer = HookInstaller(programs: FakeAgent.programs, supportFolder: try supportFolder())
+        try installer.writeFiles(helperPath: "/nonexistent/Roga.app/Contents/Helpers/roga", git: "/usr/bin/git")
+        var command = ProgramCommand(FakeAgent.path(installer.launcher), ["worktree", "create"])
+        command.timeout = .seconds(10)
+        let result = try await FakeAgent.programs.run(command, input: Array(#"{"name":"x"}"#.utf8))
+        #expect(result.status == .exited(1))
+        #expect(result.output.isEmpty)
+        #expect(result.errorOutput == "Roga's helper isn't at /nonexistent/Roga.app/Contents/Helpers/roga. Open Roga, or turn jj workspaces off in this repository with: claude plugin uninstall roga-jj-workspaces@roga --scope local\n")
+    }
+
+    // MARK: - jj workspaces
+
+    @Test func turnsJJWorkspacesOnAndOffInEachRepository() async throws {
+        let (installer, claude, log) = try fake(.claude, #"pwd -P >> "$0.folders""#)
+        let one = try FakeAgent.path(FakeAgent.folder())
+        let two = try FakeAgent.path(FakeAgent.folder())
+
+        let on = installer.workspacesOnCommand(in: one, executable: claude)
+        #expect(on.arguments == ["plugin", "install", "roga-jj-workspaces@roga", "--scope", "local"])
+        #expect(on.directory == one)
+        #expect(on.timeout == .seconds(60))
+        let off = installer.workspacesOffCommand(in: two, executable: claude)
+        #expect(off.arguments == ["plugin", "uninstall", "roga-jj-workspaces@roga", "--scope", "local"])
+        #expect(off.directory == two)
+
+        try await installer.turnOnWorkspaces(in: [one, two], executable: claude)
+        try await installer.turnOffWorkspaces(in: [two], executable: claude)
+        #expect(FakeAgent.runs(in: log) == [on.arguments, on.arguments, off.arguments])
+        #expect(try String(contentsOfFile: claude + ".folders", encoding: .utf8) == "\(one)\n\(two)\n\(two)\n")
+    }
+
+    @Test func turningJJWorkspacesOffWhereTheyreOffCountsAsDone() async throws {
+        let (installer, claude, log) = try fake(.claude, """
+            echo '✘ Failed to uninstall plugin "roga-jj-workspaces@roga": Plugin "roga-jj-workspaces@roga" not found in installed plugins' >&2; exit 1
+            """)
+        let folder = try FakeAgent.path(FakeAgent.folder())
+        try await installer.turnOffWorkspaces(in: [folder], executable: claude)
+        #expect(FakeAgent.runs(in: log).count == 1)
+        await #expect(throws: HookInstallError.self) {
+            try await installer.turnOnWorkspaces(in: [folder], executable: claude)
+        }
+    }
+
+    @Test func readsWhereJJWorkspacesAreOn() async throws {
+        #expect(HookInstaller.workspacesAreOn(settings: Data(#"{"enabledPlugins":{"roga-jj-workspaces@roga":true}}"#.utf8)))
+        #expect(!HookInstaller.workspacesAreOn(settings: Data(#"{"enabledPlugins":{"roga-jj-workspaces@roga":false}}"#.utf8)))
+        #expect(!HookInstaller.workspacesAreOn(settings: Data(#"{"enabledPlugins":{"roga-hooks@roga":true}}"#.utf8)))
+        #expect(!HookInstaller.workspacesAreOn(settings: Data("not json".utf8)))
+        #expect(!HookInstaller.workspacesAreOn(settings: nil))
+
+        let on = try FakeAgent.folder()
+        let off = try FakeAgent.folder()
+        try FileManager.default.createDirectory(at: on.appending(path: ".claude"), withIntermediateDirectories: true)
+        try Data(#"{"permissions":{},"enabledPlugins":{"roga-jj-workspaces@roga":true}}"#.utf8)
+            .write(to: on.appending(path: ".claude/settings.local.json"))
+        #expect(await HookInstaller.workspacesAreOn(in: [FakeAgent.path(on), FakeAgent.path(off)]) == [FakeAgent.path(on)])
+    }
+
     // MARK: - Commands
 
     @Test func installsAndRemovesWithTheAgentsOwnPluginCommands() throws {

@@ -10,3 +10,11 @@ notes, button and field labels, Settings help or setup copy:
   didn't touch alone.
 - Update the tests that check the old text in the same commit.
 - In the PR description, list each changed string, old and new.
+
+## Version control
+
+This repository uses jj, colocated with git. Use jj to commit, describe
+changes and move bookmarks, and do each task in its own jj workspace
+(`jj workspace add`) rather than a git worktree. Leave the changes in other
+workspaces alone, since they're someone else's work in progress. git still
+works for reading history and for anything jj doesn't do.

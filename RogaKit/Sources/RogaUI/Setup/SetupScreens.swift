@@ -580,7 +580,7 @@ struct SetupHooks: View {
 
     private func commands(for kinds: [AgentKind]) -> [TerminalLine] {
         kinds.flatMap { kind in
-            (agents.installCommands(kind) ?? []).map { TerminalLine.program($0, showsPath: agents.showsPath($0.executable)) }
+            (agents.installCommands(kind) ?? []).flatMap { HooksDialog.lines(for: $0, agents: agents) }
         }
     }
 
