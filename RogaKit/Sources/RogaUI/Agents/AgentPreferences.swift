@@ -32,6 +32,10 @@ enum AgentPreferences {
     /// The instructions for the message's style. While it's absent, they're
     /// Roga's own, `CommitMessagePrompt.defaultStyle`.
     static let instructionsKey = "generateInstructions"
+    /// The main folders of the repositories where Roga turned on the plugin
+    /// that makes Claude Code's worktrees jj workspaces, as an array of
+    /// paths, so that it does that by itself only once in each (decision 160).
+    static let jjWorkspacesKey = "jjWorkspacesTurnedOn"
 
     /// The program someone chose for an agent, as a path. While it's absent,
     /// Roga finds the agent itself.

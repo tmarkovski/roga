@@ -19,15 +19,18 @@ struct HookPluginTests {
         return SHA256.hash(data: Data(file.contents)).map { String(format: "%02x", $0) }.joined()
     }
 
-    @Test func writesOneMarketplaceWithOnePluginForBothAgents() {
+    @Test func writesOneMarketplaceWithThePluginForBothAgentsAndTheWorkspacesPlugin() {
         #expect(HookPlugin.files(launcher: launcher).map(\.path) == [
             ".claude-plugin/marketplace.json",
             "roga-hooks/.claude-plugin/plugin.json",
             "roga-hooks/.codex-plugin/plugin.json",
             "roga-hooks/hooks/hooks.json",
             "roga-hooks/hooks/codex.json",
+            "roga-jj-workspaces/.claude-plugin/plugin.json",
+            "roga-jj-workspaces/hooks/hooks.json",
         ])
         #expect(HookPlugin.pluginID == "roga-hooks@roga")
+        #expect(HookPlugin.workspacesPluginID == "roga-jj-workspaces@roga")
     }
 
     @Test func writesTheManifests() throws {
@@ -43,6 +46,11 @@ struct HookPluginTests {
                   "description": "Tells Roga when an agent is working, waiting for you or finished, so Roga can show it beside the worktree.",
                   "name": "roga-hooks",
                   "source": "./roga-hooks"
+                },
+                {
+                  "description": "Claude Code's worktrees become jj workspaces. Roga turns this on in repositories that use jj.",
+                  "name": "roga-jj-workspaces",
+                  "source": "./roga-jj-workspaces"
                 }
               ]
             }
@@ -56,6 +64,17 @@ struct HookPluginTests {
               "description": "Tells Roga when an agent is working, waiting for you or finished, so Roga can show it beside the worktree.",
               "name": "roga-hooks",
               "version": "\(HookPlugin.version)"
+            }
+
+            """)
+        #expect(try file("roga-jj-workspaces/.claude-plugin/plugin.json") == """
+            {
+              "author": {
+                "name": "Roga"
+              },
+              "description": "Claude Code's worktrees become jj workspaces. Roga turns this on in repositories that use jj.",
+              "name": "roga-jj-workspaces",
+              "version": "\(HookPlugin.workspacesVersion)"
             }
 
             """)
@@ -100,6 +119,36 @@ struct HookPluginTests {
             #expect(handler["args"] as? [String] == ["hook", "--host", "claude", "--event", event])
             #expect(handler["timeout"] as? Int == 5)
             #expect(handler["async"] == nil)
+        }
+    }
+
+    /// Claude Code runs these in place of its own `git worktree add`, with
+    /// its own ten minutes to run, since jj checks out every file.
+    @Test func makesWorktreesWithTheLauncherInTheWorkspacesPlugin() throws {
+        let text = try file("roga-jj-workspaces/hooks/hooks.json")
+        #expect(text.contains("""
+                "WorktreeCreate": [
+                  {
+                    "hooks": [
+                      {
+                        "args": [
+                          "worktree",
+                          "create"
+                        ],
+                        "command": "/Users/me/Library/Application Support/sh.roga.app/bin/roga-hook",
+                        "type": "command"
+                      }
+                    ],
+                    "matcher": ""
+                  }
+                ],
+            """))
+        let hooks = try events(in: text)
+        #expect(hooks.keys.sorted() == ["WorktreeCreate", "WorktreeRemove"])
+        #expect(hooks["WorktreeRemove"]?["args"] as? [String] == ["worktree", "remove"])
+        for handler in hooks.values {
+            #expect(handler["command"] as? String == launcher)
+            #expect(handler["timeout"] == nil)
         }
     }
 
@@ -151,9 +200,19 @@ struct HookPluginTests {
     /// (written by Python's `json.dumps(indent=2, sort_keys=True)`). Codex
     /// trusts a plugin's hooks by a hash of its contents, so a change here asks
     /// everyone to trust Roga's hooks again: raise `HookPlugin.version` with it.
+    ///
+    /// The marketplace and the workspaces plugin were checked the same way
+    /// with Claude Code 2.1.334, which installed the workspaces plugin at
+    /// local scope and ran its WorktreeCreate hook (decision 160). Codex
+    /// 0.167.0 still listed and cached `roga-hooks` byte for byte from the
+    /// marketplace with both plugins, since its copy holds only the plugin's
+    /// own folder.
     @Test func writesTheSameBytesItWasCheckedWith() throws {
         #expect(HookPlugin.version == "1.0.0")
-        #expect(try digest(".claude-plugin/marketplace.json") == "cc8f2c06d8bc1201d49486a53f6ef8fa873d183469cc9666085517872ebd215d")
+        #expect(HookPlugin.workspacesVersion == "1.0.0")
+        #expect(try digest(".claude-plugin/marketplace.json") == "aad496a0b44b43854f2131a4ca030564e0b1354ebf314ba14314e09052e4b308")
+        #expect(try digest("roga-jj-workspaces/.claude-plugin/plugin.json") == "0240e65a8a4efa8bac5916cc60c0c216c5b9e5219f0b69f553aaeb7ebd589717")
+        #expect(try digest("roga-jj-workspaces/hooks/hooks.json") == "0916f5b972781084fffd434dcafd08cda6717e20ffca42e653778768e8b4a7e0")
         #expect(try digest("roga-hooks/.claude-plugin/plugin.json") == "44176ced593169520366bdf614e1a5ab7e80c9002892f6d6b7287f0e5e7c4715")
         #expect(try digest("roga-hooks/.codex-plugin/plugin.json") == "09171ec51adf15919d01e54c9f01ab5d537248e357c78fa41f075b25ddf07b18")
         #expect(try digest("roga-hooks/hooks/hooks.json") == "1af7a59e026065437e36babb90c9efaaa5f10e289272fd0c8b59ee84d73fa80a")
@@ -192,15 +251,33 @@ struct HookPluginTests {
             #!/bin/sh
             # Roga writes this file. Claude Code's and Codex's hooks run it, and it
             # passes each event to the helper inside Roga.app. When the helper isn't
-            # there, it reads the event and exits quietly, so the agent carries on.
+            # there, it reads the event and exits quietly, so the agent carries on,
+            # except that a worktree hook fails, since there's no worktree without it.
             helper=/Applications/Roga.app/Contents/Helpers/roga
             if [ -x "$helper" ]; then
                 exec "$helper" "$@"
             fi
             cat > /dev/null
+            if [ "$1" = worktree ]; then
+                echo "Roga's helper isn't at $helper. Open Roga, or turn jj workspaces off in this repository with: claude plugin uninstall roga-jj-workspaces@roga --scope local" >&2
+                exit 1
+            fi
             exit 0
 
             """)
+        let withTools = String(decoding: HookPlugin.launcherScript(
+            helperPath: "/Applications/Roga.app/Contents/Helpers/roga",
+            git: "/opt/homebrew/bin/git",
+            jj: "/Users/me/.cargo/bin/j j"
+        ), as: UTF8.self)
+        #expect(withTools.contains("""
+            if [ -x "$helper" ]; then
+                export ROGA_GIT=/opt/homebrew/bin/git
+                export ROGA_JJ='/Users/me/.cargo/bin/j j'
+                exec "$helper" "$@"
+            fi
+
+            """))
         let spaced = String(decoding: HookPlugin.launcherScript(helperPath: "/Users/me/Apps/Roga 2.app/Contents/Helpers/roga"), as: UTF8.self)
         #expect(spaced.contains("\nhelper='/Users/me/Apps/Roga 2.app/Contents/Helpers/roga'\n"))
     }

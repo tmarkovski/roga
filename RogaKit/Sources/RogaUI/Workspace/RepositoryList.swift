@@ -161,6 +161,12 @@ public final class RepositoryList {
         repositories.first { $0.path == path }
     }
 
+    /// The main folders of the open repositories that jj shares, where
+    /// Claude Code's worktrees become jj workspaces (decision 160).
+    var jjFolders: [String] {
+        repositories.compactMap { $0.session?.location.isJJ == true ? $0.folder : nil }
+    }
+
     /// The listed worktree that a folder is in: the worktree whose folder it
     /// is, or else the deepest one that holds it, because Claude Code puts its
     /// worktrees inside the main checkout. An agent says which folder it works

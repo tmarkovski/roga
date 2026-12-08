@@ -118,7 +118,12 @@ public struct HookInstaller: Sendable {
     /// this folder when a session starts. Each file is replaced in one step, so
     /// an agent never reads half of one, and the launcher is executable before
     /// it takes the old one's place.
-    public func writeFiles(helperPath: String) throws {
+    ///
+    /// - Parameters:
+    ///   - git: The git Roga runs, which the launcher hands to the helper for
+    ///     the worktree hooks (decision 160).
+    ///   - jj: The jj Roga runs, or nil without one.
+    public func writeFiles(helperPath: String, git: String? = nil, jj: String? = nil) throws {
         let manager = FileManager.default
         if !manager.fileExists(atPath: Self.plainPath(supportFolder)) {
             // Only this user's processes have any business in it, and the
@@ -128,7 +133,7 @@ public struct HookInstaller: Sendable {
         for file in HookPlugin.files(launcher: Self.plainPath(launcher)) {
             try Self.write(file.contents, to: pluginsFolder.appending(path: file.path), permissions: 0o644)
         }
-        try Self.write(HookPlugin.launcherScript(helperPath: helperPath), to: launcher, permissions: 0o755)
+        try Self.write(HookPlugin.launcherScript(helperPath: helperPath, git: git, jj: jj), to: launcher, permissions: 0o755)
     }
 
     static func write(_ bytes: [UInt8], to url: URL, permissions: mode_t) throws {
@@ -312,6 +317,66 @@ public struct HookInstaller: Sendable {
               result.succeeded
         else { return nil }
         return Self.claudeMarketplaceFolder(listing: result.output)
+    }
+
+    // MARK: - jj workspaces
+
+    /// The command that turns the workspaces plugin on in a repository jj
+    /// shares, run in its main folder (decision 160). Claude Code installs it
+    /// at local scope, which it records in that folder's
+    /// `.claude/settings.local.json`, and sessions in every worktree of the
+    /// repository read it from there.
+    public func workspacesOnCommand(in folder: String, executable: String) -> ProgramCommand {
+        var command = command(.claude, executable, ["plugin", "install", HookPlugin.workspacesPluginID, "--scope", "local"])
+        command.directory = folder
+        return command
+    }
+
+    /// The command that turns the workspaces plugin off again in a
+    /// repository, which takes it out of `.claude/settings.local.json`.
+    public func workspacesOffCommand(in folder: String, executable: String) -> ProgramCommand {
+        var command = command(.claude, executable, ["plugin", "uninstall", HookPlugin.workspacesPluginID, "--scope", "local"])
+        command.directory = folder
+        return command
+    }
+
+    /// Turns the workspaces plugin on in each repository, by its main folder,
+    /// in turn, and stops at the first that fails.
+    ///
+    /// - Throws: `HookInstallError`, or `CancellationError`.
+    @concurrent
+    public func turnOnWorkspaces(in folders: [String], executable: String) async throws {
+        for folder in folders {
+            try await run(workspacesOnCommand(in: folder, executable: executable), toleratingAbsence: false)
+        }
+    }
+
+    /// Turns the workspaces plugin off in each repository in turn. One where
+    /// it's already off counts as done.
+    ///
+    /// - Throws: `HookInstallError`, or `CancellationError`.
+    @concurrent
+    public func turnOffWorkspaces(in folders: [String], executable: String) async throws {
+        for folder in folders {
+            try await run(workspacesOffCommand(in: folder, executable: executable), toleratingAbsence: true)
+        }
+    }
+
+    /// The repositories, by their main folders, where the workspaces plugin
+    /// is on, as Claude Code recorded it in each one's
+    /// `.claude/settings.local.json`. Roga only reads that file.
+    @concurrent
+    public static func workspacesAreOn(in folders: [String]) async -> Set<String> {
+        Set(folders.filter { workspacesAreOn(settings: FileManager.default.contents(atPath: $0 + "/.claude/settings.local.json")) })
+    }
+
+    /// Whether a `.claude/settings.local.json` turns the workspaces plugin on.
+    static func workspacesAreOn(settings: Data?) -> Bool {
+        guard let settings,
+              let object = try? JSONSerialization.jsonObject(with: settings) as? [String: Any],
+              let plugins = object["enabledPlugins"] as? [String: Any]
+        else { return false }
+        return plugins[HookPlugin.workspacesPluginID] as? Bool == true
     }
 
     private func run(_ command: ProgramCommand, toleratingAbsence: Bool) async throws {
