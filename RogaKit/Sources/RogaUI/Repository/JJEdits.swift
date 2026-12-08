@@ -9,8 +9,9 @@ import SwiftUI
 /// Each edit runs as the branch row's work does, one at a time, saying what it
 /// did once it's done, and what jj said if it refused, which changes nothing.
 /// Before an edit that rewrites a change another workspace's working copy is
-/// on, it asks, because jj then refuses to run in that workspace until its
-/// files are updated, and an agent working there would be stopped.
+/// on, it asks, because jj moves that working copy too. It then records the
+/// files in that workspace, makes the edit, and updates the files there, so
+/// that jj doesn't refuse to run there afterwards (decision 163).
 @MainActor
 @Observable
 final class JJEdits {
@@ -53,8 +54,9 @@ final class JJEdits {
         /// The edits it runs, one after another.
         var edits: [JJEdit]
         var words: Words
-        /// The workspaces it would leave stale, by name.
-        var workspaces: [String]
+        /// The other workspaces whose working copies it moves, which are
+        /// updated after it (decision 163).
+        var workspaces: [JJWorkspaceFolder]
         var then: () async -> Void
         var finally: () -> Void
         var starting: () -> Void = {}
@@ -77,8 +79,8 @@ final class JJEdits {
     /// running something else.
     var canRun: Bool { !branch.isBusy }
 
-    /// Runs an edit, first asking when it would leave other workspaces stale,
-    /// or when its words have a question.
+    /// Runs an edit, first asking when it would move other workspaces'
+    /// working copies, or when its words have a question.
     ///
     /// - Parameters:
     ///   - then: What to do once it's done, as emptying the message box after
@@ -99,7 +101,7 @@ final class JJEdits {
     ///   away (decision 153).
     func run(_ edits: [JJEdit], _ words: Words, then: @escaping () async -> Void = {}, finally: @escaping () -> Void = {}, starting: @escaping () -> Void = {}) {
         guard canRun, !edits.isEmpty else { return finally() }
-        start(edits, words, asking: true, then: then, finally: finally, starting: starting)
+        start(edits, words, asking: true, workspaces: [], then: then, finally: finally, starting: starting)
     }
 
     /// Goes ahead with the edit that's waiting.
@@ -107,7 +109,7 @@ final class JJEdits {
         guard let pending else { return }
         self.pending = nil
         guard canRun else { return pending.finally() }
-        start(pending.edits, pending.words, asking: false, then: pending.then, finally: pending.finally, starting: pending.starting)
+        start(pending.edits, pending.words, asking: false, workspaces: pending.workspaces, then: pending.then, finally: pending.finally, starting: pending.starting)
     }
 
     func cancel() {
@@ -116,44 +118,62 @@ final class JJEdits {
         finally?()
     }
 
-    private func start(_ edits: [JJEdit], _ words: Words, asking: Bool, then: @escaping () async -> Void, finally: @escaping () -> Void, starting: @escaping () -> Void) {
+    /// - Parameter known: Workspaces to update after the edits whether or not
+    ///   jj says they move them, as Undo does for the workspaces the edit it
+    ///   takes back updated. They aren't asked about.
+    private func start(_ edits: [JJEdit], _ words: Words, asking: Bool, workspaces known: [JJWorkspaceFolder], then: @escaping () async -> Void, finally: @escaping () -> Void, starting: @escaping () -> Void) {
         branch.run(words.action, failure: words.failure, changesNothing: true) { [self, session, worktree] in
             var waits = false
             defer { if !waits { finally() } }
+            var workspaces = known
             if asking {
                 // Not knowing isn't a reason to stop: jj itself says nothing
                 // about it.
-                var stale: [String] = []
+                var moved: [JJWorkspaceFolder] = []
                 for edit in edits {
-                    for name in (try? await session.workspacesLeftStale(by: edit, in: worktree)) ?? [] where !stale.contains(name) {
-                        stale.append(name)
+                    for workspace in (try? await session.workspacesLeftStale(by: edit, in: worktree)) ?? []
+                    where !moved.contains(workspace) && !known.contains(workspace) {
+                        moved.append(workspace)
                     }
                 }
-                if !stale.isEmpty || words.question != nil {
-                    pending = Pending(edits: edits, words: words, workspaces: stale, then: then, finally: finally, starting: starting)
+                workspaces += moved
+                if !moved.isEmpty || words.question != nil {
+                    pending = Pending(edits: edits, words: words, workspaces: workspaces, then: then, finally: finally, starting: starting)
                     waits = true
                     return nil
                 }
             }
             starting()
+            // The files in the workspaces this moves are recorded before
+            // anything else, so that updating them after keeps any edits
+            // made there on disk, and so that Undo doesn't count it as one
+            // of this edit's operations (decision 163).
+            let recorded = await session.recordFiles(in: workspaces)
             // Each command's operation, for Undo, unless what any of them
             // recorded is unclear.
             var made: [String]? = words.undo == nil ? nil : []
             var before = session.jjOperationHeads().flatMap { $0.count == 1 ? $0.first : nil }
-            for edit in edits {
-                try await session.run(edit, in: worktree)
-                guard made != nil else { continue }
-                let newest = before == nil ? [] : (try? await session.jjOperations(in: worktree, limit: 3)) ?? []
-                switch before.map({ JJOperation.made(after: $0, newest: newest) }) ?? .unclear {
-                case .nothing: break
-                case .operation(let id): made?.append(id)
-                case .unclear: made = nil
+            do {
+                for edit in edits {
+                    try await session.run(edit, in: worktree)
+                    guard made != nil else { continue }
+                    let newest = before == nil ? [] : (try? await session.jjOperations(in: worktree, limit: 3)) ?? []
+                    switch before.map({ JJOperation.made(after: $0, newest: newest) }) ?? .unclear {
+                    case .nothing: break
+                    case .operation(let id): made?.append(id)
+                    case .unclear: made = nil
+                    }
+                    before = newest.first?.id
                 }
-                before = newest.first?.id
+            } catch {
+                // An edit before the one jj refused may have moved them.
+                await session.updateFiles(in: recorded)
+                throw error
             }
+            await session.updateFiles(in: recorded)
             await then()
             if let made, !made.isEmpty, let undo = words.undo {
-                branch.undoFinished = BranchModel.FinishedUndo(help: undo.help) { [weak self] in self?.undo(made, undo) }
+                branch.undoFinished = BranchModel.FinishedUndo(help: undo.help) { [weak self] in self?.undo(made, undo, updating: recorded) }
             }
             return words.done
         }
@@ -161,15 +181,18 @@ final class JJEdits {
 
     /// Takes back what an edit recorded by reverting each of its operations,
     /// newest first, as the Operation Log's Revert does. Operations since
-    /// then stay as they are (decision 154).
-    private func undo(_ operations: [String], _ undo: Words.Undo) {
+    /// then stay as they are (decision 154). Reverting moves the working
+    /// copies the edit moved back again, so the workspaces it updated are
+    /// recorded and updated as they were for the edit (decision 163).
+    private func undo(_ operations: [String], _ undo: Words.Undo, updating workspaces: [JJWorkspaceFolder]) {
         let words = Words(action: .undoing, failure: undo.failure, done: undo.done, confirm: "Undo")
-        run(operations.reversed().map { .revert(operation: $0) }, words)
+        guard canRun else { return }
+        start(operations.reversed().map { .revert(operation: $0) }, words, asking: true, workspaces: workspaces, then: {}, finally: {}, starting: {})
     }
 
     /// The question for an edit that's waiting.
     func dialog(for pending: Pending) -> DialogContent {
-        let names = pending.workspaces
+        let names = pending.workspaces.map(\.name)
         var sentences: [DialogText] = []
         if let question = pending.words.question {
             sentences.append(question.message)
@@ -177,18 +200,24 @@ final class JJEdits {
         if !names.isEmpty {
             let listed = Self.listed(names)
             let whose = names.count == 1 ? "\(listed)'s working copy is" : "The working copies of \(listed) are"
-            let there = names.count == 1 ? "in that workspace" : "in those workspaces"
             sentences.append("\(whose) on top of the change this rewrites, so jj will move \(names.count == 1 ? "it" : "them") onto the new one.")
-            sentences.append("Until \(code: "jj workspace update-stale") runs \(there), jj refuses to run there, and an agent working there would stop. Files on disk stay as they are.")
+            sentences.append("Edits made there are recorded first, and then \(names.count == 1 ? "its" : "their") files are updated to match.")
         }
         let title = pending.words.question?.title
-            ?? (names.count == 1 ? "Leave \(names[0]) stale?" : "Leave \(names.count) workspaces stale?")
+            ?? (names.count == 1 ? "Update \(names[0])'s working copy?" : "Update \(names.count) working copies?")
         let cancel = { [weak self] in self?.cancel(); return () }
+        // What runs in the other workspaces, before and after the edit,
+        // shown as someone would type it here.
+        func elsewhere(_ arguments: [String]) -> [TerminalLine] {
+            pending.workspaces.map { .program(ProgramCommand("jj", ["-R", Self.shownFolder($0.root)] + arguments)) }
+        }
         return DialogContent(
             id: "jjEdit",
             title: title,
             message: .sentences(sentences),
-            terminal: pending.edits.map { .program(ProgramCommand("jj", $0.shownArguments)) },
+            terminal: elsewhere(["util", "snapshot"])
+                + pending.edits.map { .program(ProgramCommand("jj", $0.shownArguments)) }
+                + elsewhere(["workspace", "update-stale"]),
             buttons: [
                 .cancel(cancel),
                 DialogButton(
@@ -199,6 +228,14 @@ final class JJEdits {
             ],
             dismiss: cancel
         )
+    }
+
+    /// A workspace's folder in a command someone could type: from the home
+    /// folder, as in `~/src/app-agent`, unless that needs quoting, which
+    /// would stop the shell from reading `~`.
+    nonisolated static func shownFolder(_ folder: String) -> String {
+        let abbreviated = (folder as NSString).abbreviatingWithTildeInPath
+        return ShellQuoting.quoted(abbreviated) == abbreviated ? abbreviated : folder
     }
 
     /// Names in a sentence, as in `origin and backup`.

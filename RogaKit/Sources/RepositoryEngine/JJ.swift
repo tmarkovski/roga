@@ -356,20 +356,20 @@ struct JJReader: Sendable {
     /// workspace whose working copy moves that way is stale until it's updated:
     /// jj refuses to run there until then (decision 142).
     @concurrent
-    func workspacesMoved(byRewriting revision: String) async throws -> [String] {
+    func workspacesMoved(byRewriting revision: String) async throws -> [JJWorkspaceFolder] {
         let result = try await run([
             "log", "--no-graph", "-r", "descendants(\(revision)) & working_copies()",
-            "-T", #"working_copies.map(|w| json(w.name())).join("\n") ++ "\n""#,
+            "-T", #"working_copies.map(|w| "{\"name\":" ++ json(w.name()) ++ ",\"root\":" ++ json(w.root()) ++ "}").join("\n") ++ "\n""#,
         ])
         let own = try await workspaceName()
-        var names: [String] = []
+        var workspaces: [JJWorkspaceFolder] = []
         for line in result.text.split(separator: "\n") {
-            guard let name = try? JSONDecoder().decode(String.self, from: Data(line.utf8)) else {
+            guard let workspace = try? JSONDecoder().decode(JJWorkspaceFolder.self, from: Data(line.utf8)) else {
                 throw JJError.unexpectedOutput(result.command, String(line))
             }
-            if name != own, !names.contains(name) { names.append(name) }
+            if workspace.name != own, !workspaces.contains(where: { $0.name == workspace.name }) { workspaces.append(workspace) }
         }
-        return names.sorted()
+        return workspaces.sorted { $0.name < $1.name }
     }
 
     /// Who jj makes changes as here, and how it signs them: its own

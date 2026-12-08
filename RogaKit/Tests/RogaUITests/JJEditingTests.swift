@@ -56,9 +56,20 @@ struct JJEditingTests {
         await model.branch.running?.value
         // The agent's working copy is on the parent, which this rewrites.
         let pending = try #require(model.jjEdits.pending)
-        #expect(pending.workspaces == ["agent"])
+        #expect(pending.workspaces.map(\.name) == ["agent"])
         #expect(model.dialog?.id == "jjEdit")
         #expect(try await repository.jj("file", "list", "--ignore-working-copy", "--revision=@-").contains("new.txt") == false)
+        // It says what happens to the agent's files, and shows what runs
+        // there before and after the squash (decision 163).
+        let dialog = model.jjEdits.dialog(for: pending)
+        #expect(dialog.title == "Update agent's working copy?")
+        #expect(dialog.message?.plain == "agent's working copy is on top of the change this rewrites, so jj will move it onto the new one. Edits made there are recorded first, and then its files are updated to match.")
+        let agent = JJEdits.shownFolder(pending.workspaces[0].root)
+        #expect(dialog.terminal == [
+            .program(ProgramCommand("jj", ["-R", agent, "util", "snapshot"])),
+            .program(ProgramCommand("jj", JJEdit.squash(.files(["new.txt"])).shownArguments)),
+            .program(ProgramCommand("jj", ["-R", agent, "workspace", "update-stale"])),
+        ])
 
         model.jjEdits.confirm()
         await settled(model)
@@ -68,6 +79,16 @@ struct JJEditingTests {
         #expect(try await repository.log("@-", "description") == "parent\n")
         // f.txt's edits stay in the working copy.
         #expect(try await repository.jj("file", "show", "--ignore-working-copy", "--revision=@", "f.txt") == JJRepository.editedLines)
+        // The agent's files were updated too, so jj runs there.
+        try await repository.jj("status", in: repository.agent)
+        #expect(try String(contentsOfFile: repository.agent + "/new.txt", encoding: .utf8) == "brand new\n")
+    }
+
+    @Test func aFolderInACommandIsShownFromHomeUnlessItNeedsQuoting() {
+        let home = NSHomeDirectory()
+        #expect(JJEdits.shownFolder(home + "/src/app-agent") == "~/src/app-agent")
+        #expect(JJEdits.shownFolder(home + "/My Repos/app") == home + "/My Repos/app")
+        #expect(JJEdits.shownFolder("/opt/work/app") == "/opt/work/app")
     }
 
     @Test func cancellingTheQuestionChangesNothing() async throws {
@@ -247,7 +268,7 @@ struct JJEditingTests {
         await model.branch.running?.value
         // The agent's working copy is on the parent, which this moves.
         let pending = try #require(model.jjEdits.pending)
-        #expect(pending.workspaces == ["agent"])
+        #expect(pending.workspaces.map(\.name) == ["agent"])
         #expect(pending.words.action == .rebasingOntoTrunk)
         model.jjEdits.confirm()
         await settled(model)
@@ -434,7 +455,7 @@ struct JJEditingTests {
         await model.branch.running?.value
         // The agent's working copy is on the parent, which this moves.
         let pending = try #require(model.jjEdits.pending)
-        #expect(pending.workspaces == ["agent"])
+        #expect(pending.workspaces.map(\.name) == ["agent"])
         #expect(pending.edits == [.rebase(onto: other)])
         model.jjEdits.confirm()
         await settled(model)
@@ -680,7 +701,7 @@ struct JJEditingTests {
         let pending = try #require(model.jjEdits.pending)
         #expect(pending.edits == [.abandon(parent)])
         #expect(pending.words.question?.title.hasPrefix("Abandon ") == true)
-        #expect(pending.workspaces == ["agent"])
+        #expect(pending.workspaces.map(\.name) == ["agent"])
         #expect(model.jjEdits.dialog(for: pending).buttons.last?.kind == .destructive)
         model.jjEdits.confirm()
         await settled(model)
@@ -776,36 +797,35 @@ struct JJEditingTests {
         #expect(try await repository.log("@", "description") == "")
     }
 
+    /// A squash in a terminal leaves the agent's workspace stale, which the
+    /// agent's branch row says, with Update (decision 163).
     @Test func aStaleWorkspaceSaysSoAndUpdates() async throws {
         let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("squash")
         let main = try await model(in: repository.main)
-        main.jjEdits.run(.squashEverything, .squash)
-        await main.branch.running?.value
-        #expect(main.jjEdits.pending?.workspaces == ["agent"])
-        main.jjEdits.confirm()
-        await settled(main)
-        #expect(main.branch.failure == nil)
         // This window sees it too, for the agent's tab, from the agent's git
         // HEAD, read through the relative gitdir jj's worktree has.
         let agentHead = try await TestGit.make().text(GitCommand("rev-parse", "HEAD", in: repository.agent))
         #expect(JJWorkspace.gitHead(inWorktree: repository.agent) == ObjectID(hex: agentHead))
         #expect(main.history?.jj?.workspace(at: repository.agent)?.isStale == true)
         #expect(main.history?.jj?.workspace(at: repository.main)?.isStale == false)
+        #expect(!main.branch.jjIsStale())
 
         let agent = try await model(in: repository.agent)
         #expect(agent.workspaceIsStale)
-        #expect(agent.composer.isStale)
-        #expect(agent.composer.canUpdateStale)
+        #expect(agent.branch.jjIsStale())
+        #expect(agent.canUpdateStale)
         // jj would refuse anything else here.
         #expect(!agent.composer.action.isEnabled)
         #expect(!agent.selectedChanges.canRunJJEdit)
         #expect(agent.jjPushChoices.isEmpty)
 
-        agent.composer.updateStaleWorkingCopy()
+        agent.branch.updateStaleWorkingCopy()
         await settled(agent)
         #expect(agent.branch.failure == nil)
+        #expect(agent.branch.finished == "Updated the working copy")
         #expect(!agent.workspaceIsStale)
-        #expect(!agent.composer.isStale)
+        #expect(!agent.branch.jjIsStale())
         // jj records an operation as it moves the agent's git HEAD, so this
         // window reads history again when it hears that refs moved on disk.
         main.refsChangedOnDisk(asNewAs: 1)
@@ -814,6 +834,38 @@ struct JJEditingTests {
         #expect(main.history?.jj?.workspace(at: repository.agent)?.isStale == false)
         // "agent work" is described, so it can be committed now.
         #expect(agent.composer.action.isEnabled)
+    }
+
+    /// A squash under the agent's working copy records the agent's files
+    /// first and updates them after, so the agent's workspace doesn't go
+    /// stale and a file jj hadn't recorded there stays on disk. Undo does the
+    /// same as it moves the agent's working copy back (decision 163).
+    @Test func aSquashUnderAnAgentKeepsItsWorkspaceUpToDate() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let main = try await model(in: repository.main)
+        try repository.write("not recorded yet\n", to: "late.txt", in: repository.agent)
+        main.jjEdits.run(.squashEverything, .squash)
+        await main.branch.running?.value
+        #expect(main.jjEdits.pending?.workspaces.map(\.name) == ["agent"])
+        main.jjEdits.confirm()
+        await settled(main)
+        #expect(main.branch.failure == nil)
+        #expect(main.history?.jj?.workspace(at: repository.agent)?.isStale == false)
+        try await repository.jj("status", in: repository.agent)
+        #expect(try String(contentsOfFile: repository.agent + "/late.txt", encoding: .utf8) == "not recorded yet\n")
+        #expect(try String(contentsOfFile: repository.agent + "/new.txt", encoding: .utf8) == "brand new\n")
+        #expect(try await repository.jj("log", "--no-graph", "--revisions=divergent()", "--template=change_id") == "")
+
+        let undo = try #require(main.branch.undoFinished)
+        undo.perform()
+        await settled(main)
+        #expect(main.branch.failure == nil)
+        #expect(main.branch.finished == "Undid the squash")
+        #expect(main.history?.jj?.workspace(at: repository.agent)?.isStale == false)
+        try await repository.jj("status", in: repository.agent)
+        #expect(!FileManager.default.fileExists(atPath: repository.agent + "/new.txt"))
+        #expect(try String(contentsOfFile: repository.agent + "/late.txt", encoding: .utf8) == "not recorded yet\n")
+        #expect(try await repository.jj("log", "--no-graph", "--revisions=divergent()", "--template=change_id") == "")
     }
 
     /// Abandoning the agent's working copy from the first workspace gives the
@@ -834,8 +886,8 @@ struct JJEditingTests {
         #expect(failure.summary == BranchModel.staleSummary)
         #expect(failure.message.contains("The working copy is stale"))
         #expect(agent.workspaceIsStale)
-        #expect(agent.composer.isStale)
-        #expect(agent.composer.canUpdateStale)
+        #expect(agent.branch.jjIsStale())
+        #expect(agent.canUpdateStale)
         // jj would refuse anything else here.
         #expect(!agent.composer.action.isEnabled)
         #expect(!agent.selectedChanges.canRunJJEdit)
@@ -846,11 +898,11 @@ struct JJEditingTests {
         #expect(agent.workspaceIsStale)
 
         agent.branch.failure = nil
-        agent.composer.updateStaleWorkingCopy()
+        agent.updateStaleWorkingCopy()
         await settled(agent)
         #expect(agent.branch.failure == nil)
         #expect(!agent.workspaceIsStale)
-        #expect(!agent.composer.isStale)
+        #expect(!agent.branch.jjIsStale())
         // Updating kept the file jj hadn't recorded, in the change the agent
         // was working on, which comes back with it.
         #expect(try await repository.log(#"files("late.txt")"#, "description") == "agent work\n")

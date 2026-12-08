@@ -244,6 +244,13 @@ struct JJWriter: Sendable {
         }
     }
 
+    /// Records the files on disk in the working copy's change, as jj does
+    /// first for most commands, and does nothing else. jj adds no operation
+    /// when no file changed, and refuses in a stale workspace.
+    func snapshot() async throws {
+        try await run(["util", "snapshot"])
+    }
+
     /// Points a bookmark at a commit, making it if there's none. jj refuses to
     /// move one backwards or sideways unless it's allowed.
     func setBookmark(_ name: String, to commit: ObjectID, allowingBackwards: Bool) async throws {
