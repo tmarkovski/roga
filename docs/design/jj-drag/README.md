@@ -38,11 +38,24 @@ An edge drop never asks. Reordering is the thing you'll do most, and the edge al
 
 ## The middle of a row
 
-A drop on the middle of a row could mean five different things: move the selection onto it, squash it in, make the selection another parent of that change, start a new merge with both, or copy it there. The prototype has three ways to choose, and the switch at the top of the page flips between them.
+A drop on the middle of a row could mean five different things: move the selection onto it, squash it in, make the selection another parent of that change, start a new merge with both, or copy it there. So letting go there opens a menu:
 
-- **Asks.** Letting go opens a menu of what fits on that row, with Move onto first and ready for Return. Choices that can't work are dimmed, with the reason in their tooltip. Holding ⌥, ⇧ or ⌘ as you let go skips the menu.
-- **Moves, keys for the rest.** Letting go moves the selection onto the row. ⌥ duplicates, as it copies in Finder, ⇧ squashes and ⌘ merges. The keys show next to the pointer while you're over a row.
-- **Targets on the row.** While you hover a row, a small target for each choice shows at its right end. Letting go on one does that, and letting go anywhere else on the row moves.
+| Menu item | Shortcut |
+| --- | --- |
+| Move onto | Return, once the menu opens |
+| Squash into | Hold ⇧ as you let go, which skips the menu |
+| Merge into | Hold ⌘ as you let go |
+| New merge change with | |
+| Duplicate onto | Hold ⌥ as you let go |
+
+A choice that can't work on that row is dimmed, with the reason in its tooltip. Holding its key shows the reason by the pointer, and letting go then does nothing. While you're over a row, the label by the pointer lists what letting go offers and the keys under it. Holding a key changes the label to what that key will do.
+
+Two other ways of choosing were tried and dropped, and commit `e4b0270` has the prototype with all three:
+
+- Moving on a plain drop, with ⌥, ⇧ and ⌘ for the rest. It's quicker, but squash and merge would hide behind keys people won't find, and only ⌥, which copies in Finder, means anything on the Mac already.
+- A small target for each choice at the row's right end while you hover it. They're easy to find, but small to hit while dragging, and they cover the end of the row you're aiming at.
+
+The menu costs one click, on a drop you'll make less often than a reorder, and moving, squashing and merging do very different things to your work.
 
 The right-click menu has the choices that make sense without a drop target: New merge change for a selection from two lines, Squash together, Squash into parent, Duplicate, Select what's on top and Abandon.
 
@@ -72,7 +85,6 @@ The Operation Log can also take back one operation from the middle of the histor
 ## Suggested
 
 - **Edges insert without asking.**
-- **Asks, for the middle of a row,** with the keys to skip the menu. Moving, squashing and merging do very different things to your work, and the menu costs one click on a drop you'll make less often than a reorder. Moving without asking is quicker, but then squash and merge hide behind keys that people won't find, and only ⌥ means anything on the Mac already. The targets are easy to find, but they're small to hit while dragging, and they cover the end of the row you're aiming at.
 - **Always draw the result.** Words are enough for a simple reorder. The drops that surprise people, like picks from two lines turning a change into a merge, are easier to catch in the drawing than in a sentence.
 - **Delete in the Operation Log only where it's clean,** and Undo to Here everywhere else.
 
@@ -82,4 +94,5 @@ The Operation Log can also take back one operation from the middle of the histor
 - When both changes in a squash have descriptions, the prototype keeps the target's, which is `-u`, and drops the others. Roga could offer to combine them instead, but that needs somewhere to edit the result.
 - The prototype's list fits without scrolling. The app's history doesn't, so a drag needs to scroll the list near its top and bottom edges, and the preview has to stay readable while it does.
 - There's no way to reorder from the keyboard. Something like ⌥⌘↑ and ⌥⌘↓ to move the selection one row could cover the edges, and the right-click menu already covers most of the rest.
+- An NSMenu item's key equivalent needs a key, not just a modifier, so the menu can't show ⇧, ⌘ and ⌥ the way the prototype does without drawing them itself.
 - Whether a drop that rewrites an agent's working copy should ask first. The prototype says so in the panel and goes ahead, as decision 154's Undo does.

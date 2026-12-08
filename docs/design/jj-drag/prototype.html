@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dragging jj changes</title>
-<meta name="claude:search" content="A clickable prototype of a Mac Git client's history list in a jj workspace. Select changes, drag them between rows to reorder or onto a row to move, squash, merge or duplicate them, and compare three ways of choosing what a drop does. Every edit lands in an operation log where it can be undone or deleted. It looks like a native Mac app window with a commit graph.">
+<meta name="claude:search" content="A clickable prototype of a Mac Git client's history list in a jj workspace. Select changes, drag them between rows to reorder or onto a row to choose from a menu whether to move, squash, merge or duplicate them. Every edit lands in an operation log where it can be undone or deleted. It looks like a native Mac app window with a commit graph.">
 <style>
 /*
 VOICE   plain and factual, the way Roga's own interface talks
@@ -45,7 +45,7 @@ h1{font-size:26px;line-height:1.15;font-weight:650;margin:0 0 6px;letter-spacing
 .controls{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:flex-start;margin:0 0 16px}
 .ctl{display:flex;flex-direction:column;gap:6px}
 .ctl>b{font-size:12.5px;font-weight:600}
-.seg{display:inline-flex;background:var(--seg);border-radius:9px;padding:2px;gap:2px;flex-wrap:wrap}
+.seg{display:inline-flex;align-self:flex-start;background:var(--seg);border-radius:9px;padding:2px;gap:2px;flex-wrap:wrap}
 .seg button{font:inherit;font-size:13px;border:0;background:transparent;color:var(--pgtx);padding:5px 12px;border-radius:7px;cursor:pointer;min-height:30px}
 .seg button[aria-pressed=true]{background:var(--segon);box-shadow:0 1px 2px rgba(0,0,0,.14);font-weight:500}
 .seg button:focus-visible,.btn:focus-visible,.try button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
@@ -100,10 +100,6 @@ h1{font-size:26px;line-height:1.15;font-weight:650;margin:0 0 6px;letter-spacing
 .ins{position:absolute;height:2px;background:var(--acc);right:12px;z-index:4;pointer-events:none;display:none;border-radius:1px}
 .ins::before{content:"";position:absolute;left:-6px;top:-4px;width:6px;height:6px;border:2px solid var(--acc);border-radius:50%;background:var(--bg)}
 .ins.bad{background:repeating-linear-gradient(90deg,var(--red) 0 5px,transparent 5px 9px)}.ins.bad::before{border-color:var(--red)}
-.chips{position:absolute;right:16px;top:3px;display:flex;gap:4px;z-index:5}
-.chip{height:22px;padding:0 9px;border-radius:11px;font-size:11.5px;font-weight:500;display:inline-flex;align-items:center;gap:4px;background:var(--bg);color:var(--tx);box-shadow:0 0 0 1px var(--edge),0 1px 3px rgba(0,0,0,.12);white-space:nowrap}
-.chip.hot{background:var(--acc);color:#fff;box-shadow:0 0 0 1px var(--acc),0 2px 6px rgba(0,0,0,.2)}
-.chip.off{opacity:.4}
 .side{display:flex;flex-direction:column;background:var(--bg);min-height:100%}
 .sh{height:44px;display:flex;align-items:center;padding:0 14px;font-weight:600;border-bottom:1px solid var(--line);background:var(--title);gap:8px}
 .sh span{font-weight:400;color:var(--tx2);font-size:12px;margin-left:auto}
@@ -174,17 +170,9 @@ kbd{font:12px ui-monospace,"SF Mono",Menlo,monospace;background:color-mix(in srg
 <body>
 <div class="wrap">
 <h1>Dragging changes around in a jj workspace</h1>
-<p class="lede">A sketch for Roga. Select one change or several, then drag them to the edge of a row to put them right there in the line, or onto the middle of a row to move, squash, merge or duplicate them. The three choices below change what a drop on a row does, so you can compare them. Every edit is one jj operation: <kbd>⌘Z</kbd> takes it back, and the Operation Log can delete it. The changes, people and repository are made up, and a model of jj stands in for jj itself.</p>
+<p class="lede">A sketch for Roga. Select one change or several, then drag them to the edge of a row to put them right there in the line, or onto the middle of a row to move, squash, merge or duplicate them. A drop on the middle of a row opens a menu of what fits there, with Move onto ready for Return, and holding <kbd>⇧</kbd>, <kbd>⌘</kbd> or <kbd>⌥</kbd> as you let go skips the menu. Every edit is one jj operation: <kbd>⌘Z</kbd> takes it back, and the Operation Log can delete it. The changes, people and repository are made up, and a model of jj stands in for jj itself.</p>
 
 <div class="controls">
-  <div class="ctl"><b>Dropping on a row</b>
-    <div class="seg" id="segMode" role="group" aria-label="Dropping on a row">
-      <button data-v="ask" aria-pressed="true">Asks</button>
-      <button data-v="keys" aria-pressed="false">Moves, keys for the rest</button>
-      <button data-v="chips" aria-pressed="false">Targets on the row</button>
-    </div>
-    <small id="modeNote"></small>
-  </div>
   <div class="ctl"><b>While dragging</b>
     <div class="seg" id="segPv" role="group" aria-label="While dragging">
       <button data-v="words" aria-pressed="false">Say what it does</button>
@@ -570,11 +558,11 @@ function nodeSvg(st, id, c, small) {
 /* ---------------- app state ---------------- */
 let ops = [], redo = [], info = [], state = base(), view = state;
 let sel = new Set(), anchor = null, msg = null, flash = new Set();
-let mode = 'ask', preview = 'graph';
+let preview = 'graph';
 let drag = null, press = null, pending = null, menuState = null;
 let scale = 1, L = null;
 const hist = $('#hist'), win = $('#win'), side = $('#side'), floatEl = $('#float'), ghost = $('#ghost'), menu = $('#menu'), ins = $('#ins');
-try { mode = localStorage.getItem('jjdrag.mode') || mode; preview = localStorage.getItem('jjdrag.preview') || preview; } catch (e) {}
+try { preview = localStorage.getItem('jjdrag.preview') || preview; } catch (e) {}
 
 function replay() {
   let st = base(); info = [];
@@ -732,13 +720,12 @@ function rowActions(T) {
     { key: 'dup', label: 'Duplicate onto', op: { kind: 'dup', S, T } },
   ].map(a => ({ ...a, res: trial(a.op) }));
 }
+const dropKeys = { squash: '⇧', mergeInto: '⌘', dup: '⌥' };
 function keyAction(m) { return m.alt ? 'dup' : m.shift ? 'squash' : m.meta ? 'mergeInto' : 'move'; }
 
 function hitTest(e) {
   const r = hist.getBoundingClientRect();
   const y = (e.clientY - r.top) / scale, x = (e.clientX - r.left) / scale;
-  const chip = document.elementFromPoint(e.clientX, e.clientY)?.closest('.chip');
-  if (chip) return { zone: 'on', row: chip.closest('.row').dataset.id, chip: chip.dataset.k };
   const rows = L.rows;
   if (x < 0 || x > hist.clientWidth || y < -10 || y > rows.length * ROW + 6) return null;
   if (drag.kind === 'bookmark') { const i = Math.floor(y / ROW); return rows[i] ? { zone: 'on', row: rows[i] } : null; }
@@ -772,12 +759,12 @@ function decide(t, m) {
   }
   if (drag.S.includes(t.row)) return null;
   const acts = rowActions(t.row);
-  if (mode === 'ask' && !(m.alt || m.shift || m.meta)) {
+  if (!(m.alt || m.shift || m.meta)) {
     const ok = acts.filter(a => a.res.ok);
     if (!ok.length) return { t, acts, res: acts[0].res, words: '' };
     return { t, acts, res: ok[0].res, words: `Let go to choose: ${ok.map(a => a.label.split(' ')[0].toLowerCase()).join(', ')}`, choose: true };
   }
-  const k = mode === 'chips' ? (t.chip || 'move') : keyAction(m);
+  const k = keyAction(m);
   const a = acts.find(x => x.key === k);
   return { t, acts, res: a.res, words: a.res.ok ? plainVerb(state, a.res.op) : '', key: k };
 }
@@ -813,15 +800,13 @@ function moveDrag(e) {
   else if (d.res.ok) { ga.textContent = d.words; ga.className = 'ga'; }
   else if (d.res.quiet) { ga.textContent = 'Not here'; ga.className = 'ga bad'; }
   else { ga.textContent = `Can't: ${d.res.why}`; ga.className = 'ga bad'; }
-  gk.textContent = drag.kind !== 'changes' || !d || d.t.zone !== 'on' ? '' : mode === 'keys' ? '⌥ duplicate   ⇧ squash   ⌘ merge into'
-    : mode === 'ask' ? (d.choose ? 'Hold ⌥ ⇧ or ⌘ to skip the menu' : 'Let go of the key for the menu') : '';
+  gk.textContent = drag.kind !== 'changes' || !d || d.t.zone !== 'on' ? ''
+    : d.choose ? '⇧ squash   ⌘ merge into   ⌥ duplicate' : 'Let go of the key for the menu';
   renderPreview(d);
 }
 function paintTargets(d) {
   hist.querySelectorAll('.row.target,.row.nogo').forEach(el => el.classList.remove('target', 'nogo'));
   ins.style.display = 'none';
-  const keepChips = d && d.t.zone === 'on' && mode === 'chips' && drag.kind === 'changes' ? d.t.row : null;
-  hist.querySelectorAll('.chips').forEach(c => { if (c.parentElement.dataset.id !== keepChips) c.remove(); });
   if (!d) return;
   if (d.t.zone === 'edge') {
     if (!d.res.ok && d.res.quiet) return;
@@ -835,21 +820,11 @@ function paintTargets(d) {
   const el = hist.querySelector(`.row[data-id="${d.t.row}"]`);
   if (!el) return;
   el.classList.add(d.res.ok || d.choose ? 'target' : 'nogo');
-  if (keepChips) {
-    let box = el.querySelector('.chips');
-    if (!box) {
-      box = document.createElement('div'); box.className = 'chips';
-      box.innerHTML = d.acts.filter(a => a.key !== 'new').map(a => `<span class="chip${a.res.ok ? '' : ' off'}" data-k="${a.key}">${a.label}</span>`).join('');
-      el.appendChild(box);
-    }
-    box.querySelectorAll('.chip').forEach(c => c.classList.toggle('hot', c.dataset.k === d.key && !c.classList.contains('off')));
-  }
 }
 function endDrag() {
   floatEl.style.display = 'none';
   document.body.style.cursor = '';
   hist.querySelectorAll('.row').forEach(el => el.classList.remove('dragging', 'target', 'nogo'));
-  hist.querySelectorAll('.chips').forEach(c => c.remove());
   ins.style.display = 'none';
   drag = null;
   renderLog();
@@ -956,7 +931,7 @@ function openDropMenu(x, y, d, keep) {
   const items = [{ head: `Drop ${keep.S.length > 1 ? keep.S.length + ' changes' : nm(state, keep.S[0])} on ${nm(state, T)}` }];
   for (const a of d.acts) {
     const label = a.key === 'new' ? `New merge change with ${nm(state, T)}` : `${a.label} ${nm(state, T)}`;
-    items.push({ label, off: !a.res.ok, why: a.res.ok ? describe(state, a.res.op).cmd : a.res.why, run: () => commit(a.res.op, selectionAfter(a.res.op, a.res)) });
+    items.push({ label, key: dropKeys[a.key], off: !a.res.ok, why: a.res.ok ? describe(state, a.res.op).cmd : a.res.why, run: () => commit(a.res.op, selectionAfter(a.res.op, a.res)) });
     if (a.key === 'squash') items.push({ sep: true });
     if (a.key === 'new') items.push({ sep: true });
   }
@@ -1052,14 +1027,7 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------------- controls and things to try ---------------- */
-const notes = {
-  ask: "A drop on the middle of a row opens a menu of what fits there, with the first one ready for Return. Holding ⌥, ⇧ or ⌘ skips the menu. A drop on a row's edge goes straight there.",
-  keys: 'A drop on a row moves the selection there. Hold ⌥ to duplicate, ⇧ to squash or ⌘ to merge, as Finder uses ⌥ to copy.',
-  chips: 'Hovering a row shows a target for each choice at its right end. Letting go anywhere else on the row moves the selection there.',
-};
-function setMode(v) { mode = v; document.querySelectorAll('#segMode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); $('#modeNote').textContent = notes[v]; try { localStorage.setItem('jjdrag.mode', v); } catch (e) {} }
 function setPv(v) { preview = v; document.querySelectorAll('#segPv button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); try { localStorage.setItem('jjdrag.preview', v); } catch (e) {} }
-document.querySelectorAll('#segMode button').forEach(b => b.onclick = () => setMode(b.dataset.v));
 document.querySelectorAll('#segPv button').forEach(b => b.onclick = () => setPv(b.dataset.v));
 $('#reset').onclick = () => { ops = []; redo = []; sel.clear(); msg = null; replay(); render(); };
 
@@ -1078,7 +1046,7 @@ document.querySelectorAll('[data-try]').forEach(b => b.onclick = () => {
   win.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); win.focus({ preventScroll: true });
 });
 
-setMode(mode); setPv(preview);
+setPv(preview);
 replay(); render();
 }
 </script>
