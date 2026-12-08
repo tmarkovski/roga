@@ -248,7 +248,12 @@ public struct AgentSurvey: Sendable, Hashable {
 extension AgentInstallation {
     /// How long a copy has to print its version. A tool that needs longer is
     /// probably waiting for something, such as a login prompt it can't show.
-    public static let probeTimeLimit = Duration.seconds(5)
+    ///
+    /// It was 5 seconds, and Claude Code's check ran out of time right after
+    /// Claude Code had updated itself, which left it unusable until someone
+    /// pressed Rescan. The cost is that a copy that hangs keeps the search,
+    /// and "Searching…" in Settings, going for this long.
+    public static let probeTimeLimit = Duration.seconds(30)
 
     /// Finds an agent's tool, in this order (decision 41):
     ///
@@ -261,7 +266,7 @@ extension AgentInstallation {
     /// moment to start. For Claude Code the first usable copy wins and for
     /// Codex the newest, as `AgentKind.prefersNewest` explains.
     ///
-    /// The probes run at utility priority with a 5 s limit each: Roga looks
+    /// The probes run at utility priority with `probeTimeLimit` each: Roga looks
     /// when it launches, before anyone asks for an agent, and a person may be
     /// waiting by the time they finish.
     @concurrent

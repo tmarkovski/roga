@@ -155,8 +155,8 @@ private enum Found {
         #expect(why(.noVersion(status: nil, errorOutput: "")) == "The program couldn't be started.")
         #expect(why(.noVersion(status: .exited(0), errorOutput: "")) == "Couldn't read the reported version.")
         #expect(why(.noVersion(status: .exited(3), errorOutput: "")) == "The program exited before reporting its version.")
-        #expect(why(.timedOut) == "The version check timed out after 5 seconds.")
-        #expect(why(.timedOut, terminal: true) == "Your terminal uses this installation. The version check timed out after 5 seconds.")
+        #expect(why(.timedOut) == "The version check timed out after 30 seconds.")
+        #expect(why(.timedOut, terminal: true) == "Your terminal uses this installation. The version check timed out after 30 seconds.")
         #expect(why(.tooOld(AgentVersion(major: 0, minor: 100))) == "0.137.0 or later is required.")
     }
 

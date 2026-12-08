@@ -197,7 +197,7 @@ struct AgentInstallationTests {
         }
         #expect(timedOut.map(\.executable) == [hangingPath])
         #expect(timedOut.map(\.reason) == [.timedOut])
-        #expect(timedOut.map(\.description) == ["\(shown(hangingPath)) didn't say its version within 5 seconds"])
+        #expect(timedOut.map(\.description) == ["\(shown(hangingPath)) didn't say its version within 30 seconds"])
     }
 
     @Test func abbreviatesTheHomeFolderWhenDescribingACopy() {
