@@ -26,6 +26,26 @@ final class JJEdits {
         /// What to ask before every run, for an edit that's asked about even
         /// when no workspace would be left stale, and what it says beside it.
         var question: (title: String, message: DialogText)? = nil
+        /// What Undo says, for an edit it can take back, or nil for one it
+        /// can't, such as a push (decision 154).
+        var undo: Undo? = nil
+
+        /// What Undo says about an edit, after the branch row says it's done.
+        struct Undo {
+            /// Its tooltip, as in "Undo the squash".
+            var help: String
+            /// What the branch row says once it's done, as in "Undid the
+            /// squash".
+            var done: String
+            /// The title of the dialog when jj refuses, as in "Can't undo the
+            /// squash".
+            var failure: String
+
+            /// Undo of an edit that a noun names, as in "squash".
+            static func the(_ noun: String) -> Self {
+                Self(help: "Undo the \(noun)", done: "Undid the \(noun)", failure: "Can't undo the \(noun)")
+            }
+        }
     }
 
     /// An edit that's waiting for a yes.
@@ -116,12 +136,35 @@ final class JJEdits {
                 }
             }
             starting()
+            // Each command's operation, for Undo, unless what any of them
+            // recorded is unclear.
+            var made: [String]? = words.undo == nil ? nil : []
+            var before = session.jjOperationHeads().flatMap { $0.count == 1 ? $0.first : nil }
             for edit in edits {
                 try await session.run(edit, in: worktree)
+                guard made != nil else { continue }
+                let newest = before == nil ? [] : (try? await session.jjOperations(in: worktree, limit: 3)) ?? []
+                switch before.map({ JJOperation.made(after: $0, newest: newest) }) ?? .unclear {
+                case .nothing: break
+                case .operation(let id): made?.append(id)
+                case .unclear: made = nil
+                }
+                before = newest.first?.id
             }
             await then()
+            if let made, !made.isEmpty, let undo = words.undo {
+                branch.undoFinished = BranchModel.FinishedUndo(help: undo.help) { [weak self] in self?.undo(made, undo) }
+            }
             return words.done
         }
+    }
+
+    /// Takes back what an edit recorded by reverting each of its operations,
+    /// newest first, as the Operation Log's Revert does. Operations since
+    /// then stay as they are (decision 154).
+    private func undo(_ operations: [String], _ undo: Words.Undo) {
+        let words = Words(action: .undoing, failure: undo.failure, done: undo.done, confirm: "Undo")
+        run(operations.reversed().map { .revert(operation: $0) }, words)
     }
 
     /// The question for an edit that's waiting.
@@ -165,12 +208,14 @@ final class JJEdits {
 }
 
 extension JJEdits.Words {
-    static let squash = Self(action: .squashing, failure: "Can't squash into the parent", done: "Squashed into the parent", confirm: "Squash")
-    static let split = Self(action: .splitting, failure: "Can't split", done: "Split into a change of its own", confirm: "Split")
-    static let discard = Self(action: .discarding, failure: "Can't discard", done: "Discarded", confirm: "Discard")
-    static let describe = Self(action: .describing, failure: "Can't describe the change", done: "Described", confirm: "Describe")
-    static let commit = Self(action: .committing, failure: "Can't commit", done: "Committed", confirm: "Commit")
-    static let new = Self(action: .startingChange, failure: "Can't start a new change", done: "Started a new change", confirm: "New Change")
+    static let squash = Self(action: .squashing, failure: "Can't squash into the parent", done: "Squashed into the parent", confirm: "Squash", undo: .the("squash"))
+    static let split = Self(action: .splitting, failure: "Can't split", done: "Split into a change of its own", confirm: "Split", undo: .the("split"))
+    static let discard = Self(action: .discarding, failure: "Can't discard", done: "Discarded", confirm: "Discard", undo: .the("discard"))
+    static let describe = Self(action: .describing, failure: "Can't describe the change", done: "Described", confirm: "Describe", undo: .the("new description"))
+    static let commit = Self(action: .committing, failure: "Can't commit", done: "Committed", confirm: "Commit", undo: .the("commit"))
+    static let new = Self(action: .startingChange, failure: "Can't start a new change", done: "Started a new change", confirm: "New Change", undo: .the("new change"))
+    // Updating the files is what jj asks for, and its Undo would leave the
+    // workspace stale again.
     static let updateStale = Self(action: .updatingWorkspace, failure: "Can't update the working copy", done: "Updated the working copy", confirm: "Update")
     static let revert = Self(action: .revertingOperation, failure: "Can't revert the operation", done: "Reverted the operation", confirm: "Revert")
 
@@ -179,12 +224,13 @@ extension JJEdits.Words {
     /// history says, about it by its bookmark or its change ID, as a rebase
     /// that isn't a pull (decision 151).
     static func rebase(onto destination: String, action: BranchModel.Action = .rebasingOntoTrunk) -> Self {
-        Self(action: action, failure: "Can't rebase onto \(destination)", done: "Rebased onto \(destination)", confirm: "Rebase")
+        Self(action: action, failure: "Can't rebase onto \(destination)", done: "Rebased onto \(destination)", confirm: "Rebase", undo: .the("rebase"))
     }
 
     /// What deleting a bookmark says, by its name, and what it asks first,
     /// naming the remotes it's deleted from too (decision 151). Deleting
-    /// from a remote pushes, so the branch row shows it as a push.
+    /// from a remote pushes, so the branch row shows it as a push, and Undo
+    /// can't take that back (decision 154).
     static func deleteBookmark(_ bookmark: String, remotes: [String]) -> Self {
         let message: DialogText = if remotes.isEmpty {
             "Its changes stay in history."
@@ -196,26 +242,39 @@ extension JJEdits.Words {
             failure: "Can't delete \(bookmark)",
             done: "Deleted \(bookmark)",
             confirm: "Delete",
-            question: (title: "Delete \(bookmark)?", message: message)
+            question: (title: "Delete \(bookmark)?", message: message),
+            undo: remotes.isEmpty ? Undo(help: "Restore \(bookmark)", done: "Restored \(bookmark)", failure: "Can't restore \(bookmark)") : nil
         )
     }
 
     /// What tracking a remote's bookmark says, by its name, as in
     /// `main@origin` (decision 148).
     static func track(_ bookmark: String) -> Self {
-        Self(action: .tracking, failure: "Can't track \(bookmark)", done: "Tracked \(bookmark)", confirm: "Track")
+        Self(
+            action: .tracking,
+            failure: "Can't track \(bookmark)",
+            done: "Tracked \(bookmark)",
+            confirm: "Track",
+            undo: Undo(help: "Stop tracking \(bookmark)", done: "Stopped tracking \(bookmark)", failure: "Can't stop tracking \(bookmark)")
+        )
     }
 
     /// What starting a new change on one from history says, about it by its
     /// bookmark, as in `main`, or by its change ID (decision 149).
     static func new(on change: String) -> Self {
-        Self(action: .startingChange, failure: "Can't start a new change on \(change)", done: "Started a new change on \(change)", confirm: "New Change")
+        Self(action: .startingChange, failure: "Can't start a new change on \(change)", done: "Started a new change on \(change)", confirm: "New Change", undo: .the("new change"))
     }
 
     /// What editing a change from history says, about it by its change ID
     /// (decision 149).
     static func edit(_ change: String) -> Self {
-        Self(action: .editingChange, failure: "Can't edit \(change)", done: "Editing \(change)", confirm: "Edit")
+        Self(
+            action: .editingChange,
+            failure: "Can't edit \(change)",
+            done: "Editing \(change)",
+            confirm: "Edit",
+            undo: Undo(help: "Stop editing \(change)", done: "Stopped editing \(change)", failure: "Can't stop editing \(change)")
+        )
     }
     static let discardEverything = Self(
         action: .discarding,
@@ -225,6 +284,7 @@ extension JJEdits.Words {
         question: (
             title: "Discard every change in the working copy?",
             message: "Every file goes back to how it is in the parent. jj records the files first, so reverting the operation in the Operation Log brings them back."
-        )
+        ),
+        undo: .the("discard")
     )
 }

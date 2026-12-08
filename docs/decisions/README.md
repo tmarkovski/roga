@@ -161,3 +161,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [151](0151-rebase-onto-a-change-and-delete-a-bookmark-in-a-jj-workspace.md) | Rebase onto a change, and delete a bookmark, in a jj workspace | Accepted |
 | [152](0152-update-a-jj-workspace-before-deleting-it-and-take-jjs-word-that-its-stale.md) | Update a jj workspace before deleting it, and take jj's word that it's stale | Accepted |
 | [153](0153-resolve-a-jj-conflict-with-an-agent.md) | Resolve a jj conflict with an agent | Accepted |
+| [154](0154-undo-a-jj-edit-from-the-branch-row.md) | Undo a jj edit from the branch row | Accepted |

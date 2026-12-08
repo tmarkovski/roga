@@ -18,6 +18,26 @@ struct JJParsingTests {
         #expect(JJVersion(major: 0, minor: 47, patch: 9) < JJ.minimumVersion)
     }
 
+    /// What one command recorded is its operation, after the snapshot jj
+    /// makes first when the files changed, unless anything else came in
+    /// between (decision 154).
+    @Test func tellsWhichOperationACommandMade() {
+        func operation(_ id: String, after parents: [String], snapshot: Bool = false) -> JJOperation {
+            JJOperation(id: id, started: .now, ended: .now, description: "", command: nil, workspace: "default", isSnapshot: snapshot, parents: parents)
+        }
+        let before = operation("a", after: ["z"])
+        #expect(JJOperation.made(after: "a", newest: [before]) == .nothing)
+        #expect(JJOperation.made(after: "a", newest: [operation("b", after: ["a"]), before]) == .operation("b"))
+        #expect(JJOperation.made(after: "a", newest: [operation("c", after: ["b"]), operation("b", after: ["a"], snapshot: true), before]) == .operation("c"))
+        // Only the files, as when jj had nothing to do.
+        #expect(JJOperation.made(after: "a", newest: [operation("b", after: ["a"], snapshot: true), before]) == .nothing)
+        // Something else ran first, or at once.
+        #expect(JJOperation.made(after: "a", newest: [operation("c", after: ["b"]), operation("b", after: ["a"]), before]) == .unclear)
+        #expect(JJOperation.made(after: "a", newest: [operation("d", after: ["b", "c"]), operation("c", after: ["a"]), operation("b", after: ["a"])]) == .unclear)
+        #expect(JJOperation.made(after: "a", newest: [operation("c", after: ["b"], snapshot: true), operation("b", after: ["a"]), before]) == .unclear)
+        #expect(JJOperation.made(after: "a", newest: []) == .unclear)
+    }
+
     /// The tests that run jj skip an older one, which only holds while their
     /// minimum is Roga's.
     @Test func theTestsNeedTheJJRogaNeeds() {

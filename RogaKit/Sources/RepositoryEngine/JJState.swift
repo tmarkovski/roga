@@ -303,8 +303,11 @@ public struct JJOperation: Sendable, Hashable, Identifiable {
     /// Whether it only recorded the files on disk, which jj does before most
     /// commands.
     public var isSnapshot: Bool
+    /// The operations it came after, by ID: one, or more where concurrent
+    /// operations were merged.
+    public var parents: [String]
 
-    public init(id: String, started: Date, ended: Date, description: String, command: String?, workspace: String?, isSnapshot: Bool) {
+    public init(id: String, started: Date, ended: Date, description: String, command: String?, workspace: String?, isSnapshot: Bool, parents: [String] = []) {
         self.id = id
         self.started = started
         self.ended = ended
@@ -312,6 +315,31 @@ public struct JJOperation: Sendable, Hashable, Identifiable {
         self.command = command
         self.workspace = workspace
         self.isSnapshot = isSnapshot
+        self.parents = parents
+    }
+
+    /// What one command recorded, told from the operation jj was at before
+    /// it ran and its newest few after (decision 154).
+    public enum Made: Sendable, Equatable {
+        /// Nothing but the files on disk, if they'd changed.
+        case nothing
+        /// This operation.
+        case operation(String)
+        /// Something else ran meanwhile, such as an agent in this workspace,
+        /// so its operations can't be told apart from the command's.
+        case unclear
+    }
+
+    /// What one command recorded. Before most commands, jj records the files
+    /// on disk in an operation of its own when they've changed, and that's
+    /// left out, since the files were changed before the command ran. Any
+    /// other operation between the two makes it unclear.
+    public static func made(after before: String, newest: [JJOperation]) -> Made {
+        guard let latest = newest.first else { return .unclear }
+        if latest.id == before { return .nothing }
+        let snapshot = newest.first { $0.id == latest.parents.first && $0.isSnapshot && $0.parents == [before] }
+        guard latest.parents == [before] || (latest.parents.count == 1 && snapshot != nil) else { return .unclear }
+        return latest.isSnapshot ? .nothing : .operation(latest.id)
     }
 }
 
@@ -372,6 +400,7 @@ enum JJStateParser {
         var workspace_name: String?
         var is_snapshot: Bool?
         var attributes: [String: String]?
+        var parents: [String]?
     }
 
     static func workspaces(_ text: String, command: ProgramCommand) throws -> [JJWorkspace] {
@@ -534,7 +563,8 @@ enum JJStateParser {
                 description: line.description,
                 command: line.attributes?["args"],
                 workspace: line.workspace_name,
-                isSnapshot: line.is_snapshot ?? false
+                isSnapshot: line.is_snapshot ?? false,
+                parents: line.parents ?? []
             )
         }
     }

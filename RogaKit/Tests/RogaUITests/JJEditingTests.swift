@@ -458,6 +458,8 @@ struct JJEditingTests {
         await settled(model)
         #expect(model.branch.failure == nil)
         #expect(model.branch.finished == "Deleted feature")
+        // The push can't be taken back (decision 154).
+        #expect(model.branch.undoFinished == nil)
         let onOrigin = try await TestGit.make().text(GitCommand("for-each-ref", "refs/heads/feature", in: repository.origin))
         #expect(onOrigin.isEmpty)
         #expect(!(try await repository.jj("bookmark", "list", "--all-remotes")).contains("feature"))
@@ -475,6 +477,67 @@ struct JJEditingTests {
         await settled(model)
         #expect(model.branch.failure == nil)
         #expect(!(try await repository.jj("bookmark", "list")).contains("scratch"))
+
+        let undo = try #require(model.branch.undoFinished)
+        #expect(undo.help == "Restore scratch")
+        undo.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Restored scratch")
+        #expect(try await repository.jj("bookmark", "list").contains("scratch"))
+    }
+
+    /// Undo takes back what a squash recorded, and leaves the files that
+    /// changed before it, which jj recorded first (decision 154).
+    @Test func undoTakesBackASquashAndKeepsWhatChangedBefore() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let parent = try #require(repository.commits["parent"])
+        try repository.write("brand new, changed\n", to: "new.txt", in: repository.main)
+        try repository.write("a file of its own\n", to: "other.txt", in: repository.main)
+        await settled(model)
+
+        let (file, group) = try file("new.txt", in: model)
+        model.selectedChanges.jjSquash(file, in: group)
+        await model.branch.running?.value
+        // The agent's working copy is on the parent, which this rewrites.
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(try await repository.log("@-", "commit_id") != parent)
+        let undo = try #require(model.branch.undoFinished)
+        #expect(undo.help == "Undo the squash")
+
+        undo.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Undid the squash")
+        #expect(model.branch.undoFinished == nil)
+        #expect(try await repository.log("@-", "commit_id") == parent)
+        #expect(try String(contentsOfFile: repository.main + "/new.txt", encoding: .utf8) == "brand new, changed\n")
+        #expect(try String(contentsOfFile: repository.main + "/other.txt", encoding: .utf8) == "a file of its own\n")
+        #expect(try await repository.jj("diff", "--name-only").contains("new.txt"))
+    }
+
+    /// Undo of a describe brings the old description back. Something that
+    /// ran in another workspace meanwhile stays, since Undo reverts only the
+    /// edit's own operation (decision 154).
+    @Test func undoTakesBackADescribeAndLeavesWhatRanElsewhere() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        model.composer.message = "Described"
+        model.composer.describe()
+        await settled(model)
+        let undo = try #require(model.branch.undoFinished)
+        #expect(undo.help == "Undo the new description")
+
+        try await repository.jj("describe", "--message=agent, later", in: repository.agent)
+        undo.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Undid the new description")
+        #expect(try await repository.log("@", "description") == "")
+        #expect(try await repository.log("@", "description", in: repository.agent) == "agent, later\n")
     }
 
     @Test func anEmptyWorkingCopyKeepsItsRowToBeDescribed() async throws {
