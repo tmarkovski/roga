@@ -28,7 +28,9 @@ extension RepositoryModel {
                 let operations = try await session.jjOperations(in: worktree, limit: Self.operationLogLimit)
                 guard operationLog != nil else { return }
                 if let operations {
-                    operationLog = .loaded(operations)
+                    // jj's first operation did nothing and has no command,
+                    // and its time is 1970, so the log leaves it out.
+                    operationLog = .loaded(operations.filter { !$0.isRoot })
                 } else {
                     operationLog = .failed(Self.jjMissing(await session.jjLookup()))
                 }

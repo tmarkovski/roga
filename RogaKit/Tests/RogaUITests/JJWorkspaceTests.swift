@@ -299,8 +299,24 @@ struct JJWorkspaceTests {
         }
         #expect(operations.first?.workspace == "agent")
         #expect(operations.contains { $0.description.contains("add workspace") })
+        // Not jj's first operation, whose time is 1970.
+        #expect(!operations.contains { $0.isRoot })
         #expect(model.dialog.map(\.id) == "operationLog")
         model.dialog?.dismiss()
         #expect(model.operationLog == nil)
+    }
+
+    @Test func theBranchRowHasTheOperationLogInNewBranchsPlace() async throws {
+        let repository = try await JJRepository.make()
+        let workspace = try await model(in: repository.main)
+        #expect(workspace.branch.isJJWorkspace)
+        #expect(OperationLogButton.help == "Operation Log\nEverything jj has done in this repository\njj op log")
+        // A worktree git alone made keeps New Branch, and the View menu
+        // still has the log.
+        let plain = repository.root + "/plain"
+        _ = try await TestGit.make().run(GitCommand("worktree", "add", "--quiet", "--detach", plain, "main", in: repository.main))
+        let worktree = try await model(in: plain)
+        #expect(!worktree.branch.isJJWorkspace)
+        #expect(worktree.isJJRepository)
     }
 }

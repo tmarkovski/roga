@@ -44,7 +44,7 @@ The last of those does harm today. The rest only mislead, but they make Roga har
 
 **The refs panel says Bookmarks for Branches, and has no Stashes.** Bookmarks are git's branches in a colocated repository, so the rows are the same.
 
-**The View menu has Operation Log in a repository jj shares.** It opens a dialog with jj's newest 200 operations, newest first: what each did, how long ago, in which workspace, and the command that ran it. Snapshots are in gray. It's read-only, because undoing or restoring an operation needs Roga to run jj for changes.
+**The View menu has Operation Log in a repository jj shares.** It opens a dialog with jj's newest 200 operations, newest first: what each did, how long ago, in which workspace, and the command that ran it. jj's root operation, which every repository starts from, isn't one of them, since it did nothing and jj gives it the time 0, which would read as 57 years ago. Snapshots are in gray. It's read-only, because undoing or restoring an operation needs Roga to run jj for changes. In a jj workspace, the branch row has a button for it where New Branch is in a git worktree, a clock with an arrow that turns back, since the log is where to see what jj and the agents in every workspace did and, with decision 142's Revert, to take any of it back.
 
 **The watcher reads a new operation as a change to refs,** from a file appearing in `.jj/repo/op_heads`, and ignores the rest of `.jj`.
 

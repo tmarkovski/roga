@@ -477,14 +477,19 @@ struct BranchButtons: View {
     let worktree: Worktree
     /// Shows one of the repository's worktrees in the window.
     let showWorktree: (String, ObjectID?) -> Void
+    /// Opens jj's operation log, in a jj workspace.
+    let showOperationLog: () -> Void
 
     var body: some View {
         HStack(spacing: 2) {
             FetchButton(branch: branch)
             // jj has no branch to make (decision 143). A bookmark is made
             // from a change's menu, or from `↑` to push it (decisions 146
-            // and 158).
-            if !branch.isJJWorkspace {
+            // and 158). The operation log takes New Branch's place
+            // (decision 141).
+            if branch.isJJWorkspace {
+                OperationLogButton(action: showOperationLog)
+            } else {
                 NewBranchButton(branch: branch, worktree: worktree, showWorktree: showWorktree)
             }
         }
@@ -549,6 +554,27 @@ private struct FetchButton: View {
             .accessibilityLabel("Fetch")
             .accessibilityValue(branch.isFetching ? "Fetching" : "")
         }
+    }
+}
+
+/// Opens jj's operation log, in New Branch's place in a jj workspace, since
+/// it's where to see what jj did in every workspace, agents' commands
+/// included, and to revert any of it (decision 141). View > Operation Log
+/// opens the same.
+struct OperationLogButton: View {
+    let action: () -> Void
+
+    /// What it opens and the command that lists the same, as Fetch's tooltip
+    /// has its command.
+    static let help = "Operation Log\nEverything jj has done in this repository\njj op log"
+
+    var body: some View {
+        Button(action: action) {
+            Icon.operationLog.image
+        }
+        .buttonStyle(.icon(size: BranchBar.buttonSize))
+        .help(Self.help)
+        .accessibilityLabel("Operation Log")
     }
 }
 

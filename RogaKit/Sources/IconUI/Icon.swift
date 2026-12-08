@@ -48,6 +48,9 @@ extension Icon {
     /// The change a workspace's files are, which `jj log` marks `@`, where git
     /// has the branch you're on.
     public static let workingCopy = atSign
+    /// jj's operation log, where every workspace's operations can be reverted:
+    /// a clock that turns back.
+    public static let operationLog = rotateCcwClock
 
     /// A branch, or in a jj workspace, a bookmark.
     public static func branch(isJJ: Bool) -> Icon { isJJ ? bookmark : branch }
