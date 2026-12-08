@@ -1,3 +1,4 @@
+import GitRunner
 import Testing
 @testable import AgentEngine
 
@@ -132,5 +133,23 @@ struct CommitMessagePromptTests {
     @Test func theTaskNamesTheBlocksToRead() {
         #expect(CommitMessagePrompt.task(hasDraft: false) == "Write the commit message for the staged changes in the diff block.")
         #expect(CommitMessagePrompt.task(hasDraft: true) == "Write the commit message for the staged changes in the diff block, starting from the author's draft in the draft block.")
+    }
+
+    /// A jj change has no staging area, so the agent is asked for its
+    /// description, and the context counts what it changes (decision 157).
+    @Test func aJJChangeIsDescribedRatherThanStaged() {
+        #expect(CommitMessagePrompt.task(hasDraft: false, kind: .jjChange) == "Write the description of the jj change in the diff block.")
+        #expect(CommitMessagePrompt.task(hasDraft: true, kind: .jjChange) == "Write the description of the jj change in the diff block, starting from the draft in the draft block.")
+
+        var change = changes
+        change.kind = .jjChange
+        let input = CommitMessagePrompt.input(for: CommitMessageRequest(worktree: "/r", changes: change), token: "aaaaaaaaaaaaaaaa")
+        #expect(input.hasPrefix("<context-aaaaaaaaaaaaaaaa>\nChanged: 4 files, +17 -8\n"))
+        let nothing = CommitMessageInput(files: [], patch: "", kind: .jjChange)
+        #expect(CommitMessagePrompt.input(for: CommitMessageRequest(worktree: "/r", changes: nothing), token: "a").contains("[The change changes no files.]"))
+
+        let agent = CommitMessageAgent(kind: .claude, executable: "/usr/local/bin/claude", model: "", effort: "")
+        let command = CommitMessageCommand.command(for: agent, worktree: "/r", style: "", hasDraft: false, kind: .jjChange)
+        #expect(command.arguments.last == "Write the description of the jj change in the diff block.")
     }
 }

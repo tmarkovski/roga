@@ -9,6 +9,9 @@ enum AgentJob: Hashable, Sendable {
     /// Writing the commit message, which rewrites the box's words when it has
     /// some.
     case generate(hasDraft: Bool)
+    /// Describing a jj workspace's working copy, starting from the box's
+    /// words or the change's description when there are some (decision 157).
+    case describe(hasDraft: Bool)
     case resolve
     case fix
 
@@ -16,7 +19,7 @@ enum AgentJob: Hashable, Sendable {
     /// and that the other two jobs run the same agent (decision 89).
     var sharedNote: String {
         switch self {
-        case .generate: "Selection saved automatically. Resolve and Fix use the same agent."
+        case .generate, .describe: "Selection saved automatically. Resolve and Fix use the same agent."
         case .resolve: "Selection saved automatically. Generate and Fix use the same agent."
         case .fix: "Selection saved automatically. Generate and Resolve use the same agent."
         }
@@ -27,6 +30,7 @@ enum AgentJob: Hashable, Sendable {
     func input(isCustom: Bool) -> String {
         let data = switch self {
         case .generate: "staged diff"
+        case .describe: "working copy's diff"
         case .resolve: "conflicts"
         case .fix: "Git output and diagnostics"
         }
@@ -48,6 +52,7 @@ extension GenerationSetup {
     func terminal(for job: AgentJob, worktree: String) -> [TerminalLine] {
         let command = switch job {
         case .generate(let hasDraft): command(worktree: worktree, hasDraft: hasDraft)
+        case .describe(let hasDraft): command(worktree: worktree, hasDraft: hasDraft, kind: .jjChange)
         case .resolve: ConflictResolutionWriter.command(for: agent, worktree: worktree)
         case .fix: GitFixWriter.command(for: agent, worktree: worktree)
         }

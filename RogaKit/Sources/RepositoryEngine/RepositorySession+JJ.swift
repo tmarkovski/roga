@@ -103,6 +103,21 @@ extension RepositorySession {
         try await jjWriter(in: worktree).run(edit)
     }
 
+    /// What the working copy's change in a jj workspace changes, cut down for
+    /// an agent to describe, and the change's ID (decision 157). jj first
+    /// records the files on disk in the change, new ones included, as
+    /// Describe would, and git reads the change from its parent. A change on
+    /// more than one parent is read from the first.
+    @concurrent
+    public nonisolated func jjWorkingCopyChanges(in worktree: String, budget: Int = 32_000) async throws -> (change: String, changes: StagedChanges) {
+        let workingCopy = try await jjWriter(in: worktree).workingCopy()
+        let format = location.format
+        // jj's root commit is all zeros, which git has no tree for.
+        let base = workingCopy.parents.first.flatMap { $0.hex.allSatisfy { $0 == "0" } ? nil : $0 } ?? format.emptyTree
+        let changes = try await StagedChanges.load(from: base, to: workingCopy.commit, in: worktree, budget: budget, git: git)
+        return (workingCopy.change, changes)
+    }
+
     /// The other workspaces whose working copies an edit would leave stale,
     /// by name, as of jj's last operation. jj rebases what's on top of a
     /// change it rewrites, and refuses to run in a workspace whose working

@@ -260,6 +260,30 @@ struct JJWriterTests {
         #expect(try await repository.log("@", "description") == "")
     }
 
+    /// What an agent reads to describe the working copy: jj records the files
+    /// on disk first, a new one included, and git reads the change from its
+    /// parent, or from the empty tree for a change on jj's root
+    /// (decision 157).
+    @Test func readingTheWorkingCopyForAnAgentRecordsItFirst() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let session = try await session(repository)
+        try repository.write("not seen yet\n", to: "later.txt", in: repository.main)
+
+        let (change, read) = try await session.jjWorkingCopyChanges(in: repository.main)
+        #expect(change == (try await repository.log("@", "change_id")))
+        #expect(read.files.map(\.path) == ["f.txt", "later.txt", "new.txt"])
+        #expect(read.patch.contains("+not seen yet"))
+        #expect(!read.patch.contains("from the parent"))
+
+        try await session.run(.describeChange(change, message: "Read by an agent"), in: repository.main)
+        #expect(try await repository.log("@", "description") == "Read by an agent\n")
+
+        try await repository.jj("new", "root()")
+        try repository.write("first\n", to: "first.txt", in: repository.main)
+        let (_, onRoot) = try await session.jjWorkingCopyChanges(in: repository.main)
+        #expect(onRoot.files.map(\.path) == ["first.txt"])
+    }
+
     @Test func describingCommittingAndStartingANewChange() async throws {
         let repository = try await JJRepository.makeForEditing()
         let session = try await session(repository)

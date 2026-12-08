@@ -745,6 +745,8 @@ struct MessageGeneratorTests {
         #expect(MessageGenerator.writingWords(.claude, since: start, now: start.addingTimeInterval(0.4)) == "Generating with Claude Code…")
         #expect(MessageGenerator.writingWords(.claude, since: start, now: start.addingTimeInterval(3.2)) == "Generating with Claude Code… 3 s")
         #expect(MessageGenerator.writingWords(.codex, since: start, now: start.addingTimeInterval(61)) == "Generating with Codex… 61 s")
+        #expect(MessageGenerator.writingWords(.claude, since: start, now: start.addingTimeInterval(3.2), describes: true) == "Describing with Claude Code… 3 s")
+        #expect(MessageGenerator.failureTitle(.claude, describes: true) == "Claude Code couldn't describe the change")
     }
 
     @Test func roundsTheTimeItTook() {

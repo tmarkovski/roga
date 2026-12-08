@@ -27,12 +27,20 @@ public enum CommitMessageCommand {
     ///   - style: The editable instructions, which go after the fixed rules.
     ///   - hasDraft: Whether the input has a draft, which changes what the
     ///     agent is asked to do.
-    public static func command(for agent: CommitMessageAgent, worktree: String, style: String, hasDraft: Bool) -> ProgramCommand {
+    ///   - kind: Whether the agent writes the message for what's staged, or
+    ///     the description of a jj change (decision 157).
+    public static func command(
+        for agent: CommitMessageAgent,
+        worktree: String,
+        style: String,
+        hasDraft: Bool,
+        kind: CommitMessageInput.Kind = .staged
+    ) -> ProgramCommand {
         command(
             for: agent,
             worktree: worktree,
             instructions: CommitMessagePrompt.instructions(style: style),
-            task: CommitMessagePrompt.task(hasDraft: hasDraft)
+            task: CommitMessagePrompt.task(hasDraft: hasDraft, kind: kind)
         )
     }
 

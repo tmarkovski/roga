@@ -37,14 +37,15 @@ public enum CommitMessageWriter {
             agent.mcpServers = CodexConfiguration.mcpServers(inFile: file) ?? []
         }
         let hasDraft = request.trimmedDraft != nil
-        let command = CommitMessageCommand.command(for: agent, worktree: request.worktree, style: request.style, hasDraft: hasDraft)
+        let kind = request.changes.kind
+        let command = CommitMessageCommand.command(for: agent, worktree: request.worktree, style: request.style, hasDraft: hasDraft, kind: kind)
         var duration = Duration.zero
         var message = ""
         for _ in 0..<2 {
             let input = CommitMessageCommand.standardInput(
                 for: agent,
                 instructions: CommitMessagePrompt.instructions(style: request.style),
-                task: CommitMessagePrompt.task(hasDraft: hasDraft),
+                task: CommitMessagePrompt.task(hasDraft: hasDraft, kind: kind),
                 data: CommitMessagePrompt.input(for: request, token: makeToken())
             )
             let result: ProgramResult

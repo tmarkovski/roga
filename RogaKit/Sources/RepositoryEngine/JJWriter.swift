@@ -37,6 +37,10 @@ public enum JJEdit: Sendable, Hashable {
     case discardEverything
     /// Sets the working copy's description.
     case describe(String)
+    /// Sets a change's description, by its change ID, as when an agent
+    /// describes the change it read, which may no longer be the working copy
+    /// by the time it's done (decision 157).
+    case describeChange(String, message: String)
     /// Describes the working copy's change and starts a new one on top of it.
     case commit(String)
     /// Starts a new, empty change on top of the working copy's.
@@ -89,6 +93,7 @@ public enum JJEdit: Sendable, Hashable {
         case .discard(.hunk): ["diffedit", "--revision", "@"]
         case .discard(.files), .discardEverything: ["restore"]
         case .describe(let message): ["describe", "--message", message]
+        case .describeChange(let change, let message): ["describe", change, "--message", message]
         case .commit(let message): ["commit", "--message", message]
         case .new: ["new"]
         case .newOn(let changes): ["new"] + changes
@@ -130,7 +135,7 @@ public enum JJEdit: Sendable, Hashable {
         switch self {
         case .squash, .squashEverything: "@-"
         case .split, .discard, .discardEverything, .describe, .commit: "@"
-        case .abandon(let change): change
+        case .abandon(let change), .describeChange(let change, _): change
         // What `--branch` moves: the oldest changes the destination doesn't
         // have, and everything on top of them.
         case .rebase(let destination): "roots(\(destination)..@)"
@@ -324,7 +329,8 @@ struct JJWriter: Sendable {
     /// The arguments every command starts with: nothing meant for a terminal.
     static let ownArguments = ["--no-pager", "--color=never"]
 
-    private func run(_ arguments: [String], environment: [String: String] = [:], priority: GitCommand.Priority = .normal) async throws {
+    @discardableResult
+    private func run(_ arguments: [String], environment: [String: String] = [:], priority: GitCommand.Priority = .normal) async throws -> (command: ProgramCommand, text: String) {
         var command = ProgramCommand(jj.executable, Self.ownArguments + arguments, in: workspace)
         // jj runs git to fetch and push, and git asks in the window for a
         // credential while someone waits for it, as with git's own commands
@@ -339,6 +345,44 @@ struct JJWriter: Sendable {
         guard result.succeeded else {
             throw JJError.failed(command, message: result.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+        return (command, result.text)
+    }
+}
+
+/// The working copy's change as jj recorded it a moment ago, for an agent to
+/// describe (decision 157).
+public struct JJWorkingCopy: Sendable, Hashable {
+    /// Its change ID, in full.
+    public var change: String
+    public var commit: ObjectID
+    /// Its parents' commits. A change on jj's root has the root's, which is
+    /// all zeros and isn't in git.
+    public var parents: [ObjectID]
+
+    public init(change: String, commit: ObjectID, parents: [ObjectID]) {
+        self.change = change
+        self.commit = commit
+        self.parents = parents
+    }
+}
+
+extension JJWriter {
+    /// The change ID, the commit and the parents' commits, on one line.
+    static let workingCopyTemplate = #"change_id ++ " " ++ commit_id ++ " " ++ parents.map(|p| p.commit_id()).join(" ") ++ "\n""#
+
+    /// Records the files on disk in the working copy's change, as any jj
+    /// command here does first, and says which change and commit that is now
+    /// (decision 157). That's an operation in jj's log only when the files
+    /// changed since jj last looked.
+    func workingCopy() async throws -> JJWorkingCopy {
+        let (command, text) = try await run(["log", "--no-graph", "-r", "@", "-T", Self.workingCopyTemplate])
+        let fields = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard fields.count >= 2, let commit = ObjectID(hex: fields[1]) else {
+            throw JJError.unexpectedOutput(command, text)
+        }
+        let parents = fields.dropFirst(2).compactMap { ObjectID(hex: $0) }
+        guard parents.count == fields.count - 2 else { throw JJError.unexpectedOutput(command, text) }
+        return JJWorkingCopy(change: fields[0], commit: commit, parents: parents)
     }
 }
 

@@ -137,14 +137,41 @@ extension StagedChanges {
         limit: Int = readLimit
     ) async throws -> StagedChanges {
         let base = try await base(in: directory, amending: amending, format: format, git: git)
+        return try await load(["diff-index", "--cached"], [base.hex], in: directory, budget: budget, git: git, limit: limit)
+    }
 
+    /// Reads what a commit changes from another, such as a jj change from its
+    /// parent (decision 157), and cuts its patch down to `budget` bytes, as
+    /// for what's staged.
+    @concurrent
+    static func load(
+        from base: ObjectID,
+        to target: ObjectID,
+        in directory: String,
+        budget: Int,
+        git: Git,
+        limit: Int = readLimit
+    ) async throws -> StagedChanges {
+        try await load(["diff-tree"], [base.hex, target.hex], in: directory, budget: budget, git: git, limit: limit)
+    }
+
+    /// Runs `command` with `revisions` twice, for the list of files and for
+    /// the patch.
+    private static func load(
+        _ command: [String],
+        _ revisions: [String],
+        in directory: String,
+        budget: Int,
+        git: Git,
+        limit: Int
+    ) async throws -> StagedChanges {
         // A `--` ends the revisions, so that a file named like one can't make
         // git ask which was meant.
         let list = clearingDiffVariables(
-            GitCommand(["diff-index", "--cached", "-r", "-M"] + RawDiffParser.arguments + [base.hex, "--"], in: directory)
+            GitCommand(command + ["-r", "-M"] + RawDiffParser.arguments + revisions + ["--"], in: directory)
         )
         var patchCommand = GitCommand(
-            ["diff-index", "--cached", "-r", "-M", "-p", "--no-color", "--no-ext-diff", "-U3", "--submodule=short", base.hex, "--"],
+            command + ["-r", "-M", "-p", "--no-color", "--no-ext-diff", "-U3", "--submodule=short"] + revisions + ["--"],
             in: directory
         )
         // The agent reads the paths in the patch's headers, so they're better

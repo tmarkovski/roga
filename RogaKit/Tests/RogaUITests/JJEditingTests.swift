@@ -615,6 +615,8 @@ struct JJEditingTests {
         #expect(model.showsWorkingTreeRow)
         #expect(model.rowContent(0).subject == "No changed files")
         #expect(model.selectedChanges.isSelected)
+        // An agent has nothing to read in it (decision 157).
+        #expect(model.composer.generator.readiness == .nothingChanged)
         #expect(model.composer.message == "")
         // There's nothing in it to move or take back.
         #expect(!model.selectedChanges.canDiscardEverything())

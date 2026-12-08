@@ -19,6 +19,8 @@ struct GenerateButton<Choices: View>: View {
     let rewrites: Bool
     /// Whether it leaves out the agent's name, for a row that's short of room.
     var isCompact = false
+    /// Whether it describes a jj workspace's working copy (decision 157).
+    var describes = false
     let readiness: MessageGenerator.Readiness
     @Binding var isChoosing: Bool
     let generate: () -> Void
@@ -31,6 +33,7 @@ struct GenerateButton<Choices: View>: View {
         agent: NamedAgent,
         rewrites: Bool,
         isCompact: Bool = false,
+        describes: Bool = false,
         readiness: MessageGenerator.Readiness,
         isChoosing: Binding<Bool>,
         isHovering: Bool = false,
@@ -40,6 +43,7 @@ struct GenerateButton<Choices: View>: View {
         self.agent = agent
         self.rewrites = rewrites
         self.isCompact = isCompact
+        self.describes = describes
         self.readiness = readiness
         _isChoosing = isChoosing
         _isHovering = State(initialValue: isHovering)
@@ -55,7 +59,7 @@ struct GenerateButton<Choices: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: generate) {
-                Text(Self.title(agent: agent, rewrites: rewrites, isCompact: isCompact))
+                Text(Self.title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes))
                     .padding(.horizontal, 7)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
@@ -63,8 +67,8 @@ struct GenerateButton<Choices: View>: View {
             // The tooltip goes outside what's disabled, since it's what says
             // why the button can't be pressed.
             .disabled(!isEnabled)
-            .help(Self.help(agent: agent, rewrites: rewrites, readiness: readiness))
-            .accessibilityLabel(rewrites ? "Rewrite with \(agent.name)" : Self.title(agent: agent))
+            .help(Self.help(agent: agent, rewrites: rewrites, readiness: readiness, describes: describes))
+            .accessibilityLabel(describes ? "Describe with \(agent.name)" : rewrites ? "Rewrite with \(agent.name)" : Self.title(agent: agent))
             Rectangle()
                 .fill(SettingsColors.line)
                 .frame(width: 1)
@@ -122,29 +126,37 @@ extension GenerateButton {
     static var rewriteTitle: String { "Rewrite" }
 
     /// What the main button says: Rewrite once the box has words, and
-    /// otherwise Generate, with the agent's name unless the row is short of room.
-    static func title(agent: NamedAgent, rewrites: Bool, isCompact: Bool) -> String {
+    /// otherwise Generate, with the agent's name unless the row is short of
+    /// room. In a jj workspace it says Describe, whatever's in the box, since
+    /// the agent's words go on the change rather than in the box
+    /// (decision 157).
+    static func title(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describes: Bool = false) -> String {
+        if describes { return isCompact ? "Describe" : "Describe with \(agent.shortName)" }
         if rewrites { return rewriteTitle }
         return isCompact ? "Generate" : title(agent: agent)
     }
 
     /// How wide the button is with those words: the words and their padding,
     /// the thin line, and the chevron with its own.
-    static func width(agent: NamedAgent, rewrites: Bool, isCompact: Bool) -> CGFloat {
-        RowWords.width(title(agent: agent, rewrites: rewrites, isCompact: isCompact), size: 12) + 14 + 1 + 19
+    static func width(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describes: Bool = false) -> CGFloat {
+        RowWords.width(title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes), size: 12) + 14 + 1 + 19
     }
 
     /// What the main button's tooltip says: why it can't run when nothing's
     /// staged or a rebase has stopped, and otherwise what a click does. While
     /// the box is busy for a while, as when a commit is being made, it leaves
     /// out the shortcut, which can't run yet either.
-    static func help(agent: NamedAgent, rewrites: Bool, readiness: MessageGenerator.Readiness) -> String {
-        let words = rewrites ? "Rewrite the commit message with \(agent.name) using the current draft" : "Generate a commit message with \(agent.name)"
+    static func help(agent: NamedAgent, rewrites: Bool, readiness: MessageGenerator.Readiness, describes: Bool = false) -> String {
+        let words = describes
+            ? "Describe the working copy with \(agent.name)"
+            : rewrites ? "Rewrite the commit message with \(agent.name) using the current draft" : "Generate a commit message with \(agent.name)"
         switch readiness {
         case .ready:
             return "\(words) (\(RepositoryCommands.generateMessageShortcut.symbols))"
         case .nothingStaged:
             return "Stage changes to generate a commit message"
+        case .nothingChanged:
+            return "Edit files to describe the working copy"
         case .rebasing:
             return "Finish the rebase to generate a commit message"
         case .busy:
@@ -168,13 +180,15 @@ enum GenerateButtonState: Equatable {
     /// Agents are off, no agent can be used, or an agent is writing
     /// already, and Stop is in its place.
     case hidden
-    case shown(agent: NamedAgent, rewrites: Bool, readiness: MessageGenerator.Readiness)
+    /// `describes` is whether it describes a jj workspace's working copy,
+    /// where it doesn't say Rewrite (decision 157).
+    case shown(agent: NamedAgent, rewrites: Bool, readiness: MessageGenerator.Readiness, describes: Bool = false)
 
-    init(agent: NamedAgent?, hasText: Bool, isWriting: Bool, readiness: MessageGenerator.Readiness) {
+    init(agent: NamedAgent?, hasText: Bool, isWriting: Bool, readiness: MessageGenerator.Readiness, describes: Bool = false) {
         guard let agent, !isWriting else {
             self = .hidden
             return
         }
-        self = .shown(agent: agent, rewrites: hasText, readiness: readiness)
+        self = .shown(agent: agent, rewrites: hasText && !describes, readiness: readiness, describes: describes)
     }
 }
