@@ -8,9 +8,10 @@ import SwiftUI
 /// agent's icon (decision 161), then what they're doing, as in `✻ Run the
 /// test suite`. While an agent
 /// works, a light in Roga's orange runs through its words, since the
-/// worktree's tab plays the windows at work a few points above. Otherwise the
-/// line starts with a mark, and its name is amber while an agent waits for you
-/// and red when its turn ended with an error. The words fade out at their end
+/// worktree's tab plays the windows at work a few points above, and once it
+/// finishes, the light stops and nothing else changes. Otherwise the line
+/// starts with a mark, and its name is amber while an agent waits for you and
+/// red when its turn ended with an error. The words fade out at their end
 /// past `widestWords`, or sooner when the row is short of room, and then the
 /// name gives way to a shorter one. How long is in the tooltip and the
 /// popover.

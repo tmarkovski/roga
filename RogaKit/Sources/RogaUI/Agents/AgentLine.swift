@@ -22,16 +22,16 @@ struct WorktreeAgent: Equatable, Identifiable {
 ///
 /// It speaks for the most urgent of them, as a sidebar row's mark does, and
 /// keeps a finished session for two minutes after someone has looked, since
-/// the worktree on screen counts as seen at once. So a finished one gets a
-/// gray check rather than the blue dot, which means that nobody has looked
-/// yet.
+/// the worktree on screen counts as seen at once. So a finished one's line
+/// has no blue dot, which means that nobody has looked yet, and no mark
+/// either: the light that ran through its words has stopped, which says it.
 struct AgentLine: Equatable {
-    /// What starts the line.
+    /// What starts the line, or a section of its popover.
     enum Mark: Equatable {
         /// The sidebar's mark: the amber circle, or in the popover, the
         /// windows at work.
         case agent(AgentSummary.State)
-        /// A gray check, for a turn that ended.
+        /// A gray check, for a turn that ended, in the popover only.
         case finished
         /// A red cross in a circle, for a turn that ended with an error.
         case failed
@@ -87,11 +87,13 @@ struct AgentLine: Equatable {
         summary.state == .finished && summary.sessions == 1 && agents.first?.phase == .finished(failed: true)
     }
 
-    /// The mark before the words, or nil while they shimmer instead.
+    /// The mark before the words, or nil while they shimmer instead and once
+    /// they've stopped, which is enough to say that the agent finished. A
+    /// turn that ended with an error still gets its red cross.
     var mark: Mark? {
         switch summary.state {
         case .working: nil
-        case .finished: hasFailed ? .failed : .finished
+        case .finished: hasFailed ? .failed : nil
         case let state: .agent(state)
         }
     }
