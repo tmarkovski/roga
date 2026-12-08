@@ -29,6 +29,14 @@ Other Git clients were built for people clicking through Git. Today you're more 
 - Git stays in charge. Roga runs the Git you already have and keeps no hidden state, so you can drop to the command line at any moment.
 - It can also replay a branch as a metro map, ending on a poster of what the team got done, and save it as a video or an image.
 
+## Experimental support for jj
+
+Roga also works in repositories that [jj](https://github.com/jj-vcs/jj) shares with Git, so you can follow agents in jj workspaces the same way you follow them in Git worktrees. The support is new and still experimental, so expect rough edges, and please [open an issue](https://github.com/tmarkovski/roga/issues) when something looks wrong.
+
+In a jj workspace, the window uses jj's words: changes and their change IDs, bookmarks, the working copy and its description. Every edit there runs jj rather than Git. You can describe, commit, squash, split or discard the working copy, start a new change or edit one from history, rebase onto the trunk or onto another change, abandon a change, make, move, push and delete bookmarks, and make and delete workspaces. A conflict shows in the change where it starts, and you can resolve it there by hand or with an agent. Most edits can be undone from the branch row, and the Operation Log in the View menu can revert any operation.
+
+It needs jj 0.48 or later, and the repository has to be colocated, which is jj's default, because Roga still reads history, diffs and files through Git.
+
 ## Installing
 
 Roga needs macOS 26 or later. Download it from [roga.sh](https://roga.sh), or install it with Homebrew:
