@@ -191,6 +191,13 @@ struct JJReader: Sendable {
         // whether jj lets it be rewritten. These take in every change it does,
         // since they include `ancestors(immutable_heads().., 2)`.
         async let changes = run(["log", "--no-graph", "-r", "builtin_log()", "-T", JJStateParser.logTemplate])
+        // The newest changes besides, for the stress on their change IDs'
+        // prefixes, which jj works out for any change (decision 159). History
+        // waits for these commands, and the limit keeps this one within a
+        // tenth of a second of the rest in a large repository.
+        async let newest = run(["log", "--no-graph", "--limit", String(Self.prefixLimit), "-r", "all() ~ root()", "-T", JJStateParser.logTemplate])
+        // What jj won't rewrite starts here and runs through every ancestor.
+        async let immutableHeads = run(["log", "--no-graph", "-r", "immutable_heads()", "-T", #"commit_id ++ "\n""#])
         // The conflicted changes that can still be rewritten (decision 145).
         // jj checks each of `mutable()`, which is what hasn't been pushed to
         // the main bookmark, rather than all of history.
@@ -207,8 +214,11 @@ struct JJReader: Sendable {
             workspaces: listed,
             visibleHeads: JJStateParser.commitIDs(try await heads.text),
             bookmarks: try await bookmarks,
-            shortestPrefixes: JJStateParser.prefixLengths(try await changes.text),
+            // Where both have a change, they agree.
+            shortestPrefixes: JJStateParser.prefixLengths(try await newest.text)
+                .merging(JJStateParser.prefixLengths(try await changes.text)) { _, inDefaultLog in inDefaultLog },
             mutable: JJStateParser.mutable(try await changes.text),
+            immutableHeads: JJStateParser.commitIDs(try await immutableHeads.text),
             conflicts: JJConflictStacks(try JJStateParser.conflicts(try await conflicts.text, command: try await conflicts.command)),
             trunk: await trunk
         )
@@ -224,6 +234,13 @@ struct JJReader: Sendable {
 
     /// The most changes ↓ counts (decision 148).
     static let trunkLimit = 10_000
+
+    /// How many of the newest changes history stresses the prefixes of, past
+    /// those `jj log` shows by default (decision 159). jj took 0.16 seconds
+    /// for 10,000 in a repository of 200,000 commits, 0.09 more than the
+    /// other commands history waits for, and 0.01 more in Roga's own, of
+    /// about 650.
+    static let prefixLimit = 10_000
 
     /// The trunk, and the changes it has that this workspace's working copy
     /// doesn't, or nil when the folder isn't a workspace or jj has no trunk
