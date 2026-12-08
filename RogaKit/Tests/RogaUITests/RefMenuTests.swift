@@ -264,6 +264,49 @@ struct RefMenuTests {
         #expect(RefMenu.textRoom(inRow: 300, count: count, shortcutRoom: 40) == RefMenu.textRoom(inRow: 300, count: count) - 40)
     }
 
+    /// An agent's icon in the second line is as dark as the words after it,
+    /// though the dim color is partly clear and a symbol's palette applies a
+    /// color's opacity a second time (decision 161).
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func anIconInTheSecondLineIsAsDarkAsItsWords(_ appearance: NSAppearance.Name) throws {
+        let circle = try #require(NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil))
+        let line = RefMenu.detailIcons([circle], color: .secondaryLabelColor, lineBreak: .byClipping, text: "H")
+        let attachment = try #require(line.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
+        let size = line.size()
+        let rep = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(ceil(size.width)) * 2, pixelsHigh: Int(ceil(size.height)) * 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        rep.size = NSSize(width: ceil(size.width), height: ceil(size.height))
+        let background: NSColor = appearance == .aqua ? .white : .black
+        try #require(NSAppearance(named: appearance)).performAsCurrentDrawingAppearance {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            background.setFill()
+            NSRect(origin: .zero, size: rep.size).fill()
+            line.draw(at: .zero)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        // The most ink in a range of columns, as how far a pixel's gray is from
+        // the background's, out of 255.
+        func ink(_ columns: Range<Int>) -> Int {
+            var most = 0
+            for x in columns {
+                for y in 0..<rep.pixelsHigh {
+                    guard let gray = rep.colorAt(x: x, y: y)?.usingColorSpace(.genericGray)?.whiteComponent else { continue }
+                    most = max(most, Int(abs(gray - (appearance == .aqua ? 1 : 0)) * 255))
+                }
+            }
+            return most
+        }
+        let split = Int(attachment.bounds.width) * 2
+        let icon = ink(0..<split)
+        let words = ink(split..<rep.pixelsWide)
+        #expect(words > 60)
+        #expect(abs(icon - words) <= 6, "icon \(icon), words \(words)")
+    }
+
     // MARK: Cutting the second line short
 
     /// With parts as wide as they say, and separators 10 wide.

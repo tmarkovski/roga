@@ -208,6 +208,7 @@ struct AgentPopoverRow: View {
         let codexDefault = agents.codexDefaultModel
         AgentCard(
             name: kind.name,
+            icon: kind.icon,
             detail: reason ?? AgentPopover.detail(kind, model: model, effort: effort, codexDefaultModel: codexDefault),
             isMonospaced: false,
             isPicked: isPicked,
@@ -228,12 +229,16 @@ struct AgentPopoverRow: View {
     }
 }
 
-/// One agent in the popover, as a card: a radio, the agent's name, and a second
-/// line under it, with a ⋯ at the right of the name's line for `options`. The
+/// One agent in the popover, as a card: a radio, the agent's icon and name,
+/// which is where the icon that stands for the agent elsewhere is named
+/// (decision 161), and a second line under it, with a ⋯ at the right of the
+/// name's line for `options`. The
 /// default agent's card has an ink edge twice as thick as the others' line. One
 /// that can't be picked is gray, its radio too, and says why.
 private struct AgentCard: View {
     let name: String
+    /// Claude Code's or Codex's icon, which a custom agent doesn't have.
+    var icon: Icon? = nil
     let detail: String
     /// Whether the second line is a command, in the code font.
     let isMonospaced: Bool
@@ -262,7 +267,7 @@ private struct AgentCard: View {
                     .opacity(isUsable ? 1 : 0.45)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
+                    AgentWords(icon: icon, words: name, spoken: name).text
                         .foregroundStyle(isUsable ? Color.primary : DialogColors.note)
                         .lineLimit(1)
                     Text(detail)

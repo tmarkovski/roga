@@ -702,7 +702,9 @@ struct MessageGeneratorTests {
         #expect(failure.agent == .claude)
         #expect(failure.message == "Claude Code isn't signed in. Run claude auth login in Terminal.")
         #expect(failure.output == "Failed to authenticate. OAuth session expired and could not be refreshed")
-        #expect(MessageGenerator.failureTitle(.claude) == "Claude Code generation failed")
+        #expect(MessageGenerator.failureTitle(.claude).shown == "[claude] Generation failed")
+        #expect(MessageGenerator.failureTitle(.claude).spoken == "Claude Code generation failed")
+        #expect(MessageGenerator.outputTitle(.codex).shown == "[codex] Output")
 
         // Typing sends the failure away.
         work.composer.message = "my words, more"
@@ -746,7 +748,7 @@ struct MessageGeneratorTests {
         #expect(MessageGenerator.writingWords(.claude, since: start, now: start.addingTimeInterval(3.2)) == "Generating with Claude Code… 3 s")
         #expect(MessageGenerator.writingWords(.codex, since: start, now: start.addingTimeInterval(61)) == "Generating with Codex… 61 s")
         #expect(MessageGenerator.writingWords(.claude, since: start, now: start.addingTimeInterval(3.2), describes: true) == "Describing with Claude Code… 3 s")
-        #expect(MessageGenerator.failureTitle(.claude, describes: true) == "Claude Code couldn't describe the change")
+        #expect(MessageGenerator.failureTitle(.claude, describes: true).shown == "[claude] Couldn't describe the change")
     }
 
     @Test func roundsTheTimeItTook() {

@@ -4,6 +4,7 @@ import AppKit
 import Dispatch
 import Foundation
 import GitCore
+import IconUI
 import Observation
 
 /// What agents are doing, from what their hooks tell Roga, for the marks on the
@@ -784,63 +785,89 @@ struct AgentSummary: Equatable {
         return "\(description), for \(Self.longDuration(minutes: minutes))"
     }
 
-    /// The second line of the worktree menu's row, such as "Claude Code
-    /// working · 6 min", "2 agents working · 6 min", "Codex waiting for you ·
-    /// 2 min" or "Claude Code finished". It leaves the time out under a
-    /// minute, and for what's finished.
+    /// The second line of the worktree menu's row, in two parts, the words
+    /// and how long, as in "✻ Working" and "6 min", so that the menu can cut
+    /// the words short and keep the time whole. It leaves the time out under
+    /// a minute, and for what's finished.
     ///
-    /// With one session whose agent said what it's doing, the line follows
-    /// the agent's name, as in "Claude Code: Run the test suite · 6 min",
-    /// "Codex needs approval: git push · 2 min" or "Claude Code: Wants a plan
-    /// approved · 2 min". The name keeps a bare "git push" from reading as
-    /// something Roga is doing, next to its own lines such as "Rebasing main"
-    /// (decision 47). A finished session's reply stays in the tooltip, since
-    /// the menu's line is short and its folder comes after.
-    func menuDetail(now: Date) -> String {
-        let parts = menuParts(now: now)
-        return [parts.words, parts.time].compactMap(\.self).joined(separator: " · ")
-    }
-
-    /// `menuDetail(now:)` in its two parts, the words and how long, as in
-    /// "Claude Code: Run the test suite" and "6 min", so that the menu can cut
-    /// the words short and keep the time whole.
-    func menuParts(now: Date) -> (words: String, time: String?) {
+    /// The agent's icon says who (decision 161), and with one session whose
+    /// agent said what it's doing, the line follows the icon, as in "✻ Run
+    /// the test suite" and "6 min", or "◎ Approval required: git push". The
+    /// icon keeps a bare "git push" from reading as something Roga is doing,
+    /// next to its own lines such as "Rebasing main" (decision 47). A
+    /// finished session's reply stays in the tooltip, since the menu's line is
+    /// short and its folder comes after. Several sessions are counted, as in
+    /// "2 agents working", unless they're Claude Code and Codex, which have
+    /// both icons, as in "✻ ◎ Working".
+    func menuParts(now: Date) -> (words: AgentWords, time: String?) {
         let agent = sessions == 1 ? hosts.first?.name ?? "Agent" : "\(sessions) agents"
-        let words: String
+        let spoken: String
         switch (state, activity) {
-        case (.working, let activity?): words = "\(agent): \(activity)"
-        case (.waiting(.permission), let activity?): words = "\(agent) needs approval: \(activity)"
-        case (.waiting(.question), let activity?): words = "\(agent): \(activity)"
-        case (.working, nil): words = "\(agent) working"
-        case (.waiting, nil): words = "\(agent) waiting for you"
-        case (.finished, _): return ("\(agent) finished", nil)
+        case (.working, let activity?): spoken = "\(agent): \(activity)"
+        case (.waiting(.permission), let activity?): spoken = "\(agent) needs approval: \(activity)"
+        case (.waiting(.question), let activity?): spoken = "\(agent): \(activity)"
+        case (.working, nil): spoken = "\(agent) working"
+        case (.waiting, nil): spoken = "\(agent) waiting for you"
+        case (.finished, _): spoken = "\(agent) finished"
         }
+        let words = iconWords(spoken: spoken, finishedSays: nil)
+        guard state != .finished else { return (words, nil) }
         let minutes = Self.minutes(from: since, to: now)
         return (words, minutes > 0 ? Self.shortDuration(minutes: minutes) : nil)
     }
 
     /// What a sidebar row's second line says (decision 48), in the same two
-    /// parts as `menuParts(now:)`. The mark starts that line and already says
-    /// an agent is speaking, so with one session the words are the agent's
-    /// own, as in "Run the test suite" and "6 min", "Approval required: git push"
-    /// or "Wants a plan approved". A finished session's are the first line of
-    /// its reply. With nothing said, or several sessions, the line names the
-    /// agents, as in "Claude Code is working" or "2 agents working".
-    func rowParts(now: Date) -> (words: String, time: String?) {
+    /// parts as `menuParts(now:)`, after the agent's icon (decision 161). The
+    /// mark at the row's right already says an agent is speaking, so with one
+    /// session the words are the agent's own, as in "✻ Run the test suite"
+    /// and "6 min", "◎ Approval required: git push" or "✻ Wants a plan
+    /// approved". A finished session's are the first line of its reply. With
+    /// nothing said, the icon is followed by what the agent is doing, as in
+    /// "✻ Working". Several sessions are counted, as in "2 agents working",
+    /// unless they're Claude Code and Codex, which have both icons.
+    func rowParts(now: Date) -> (words: AgentWords, time: String?) {
         let agent = sessions == 1 ? hosts.first?.name ?? "An agent" : "\(sessions) agents"
+        let spoken: String
+        switch (state, activity) {
+        case (.working, let activity?), (.waiting(.question), let activity?): spoken = "\(agent): \(activity)"
+        case (.waiting(.permission), let activity?): spoken = "\(agent) needs approval: \(activity)"
+        case (.finished, let activity?): spoken = "\(agent) finished: \(activity)"
+        case (.working, nil): spoken = sessions == 1 ? "\(agent) is working" : "\(agent) working"
+        case (.waiting(.permission), nil) where sessions == 1: spoken = "\(agent) needs approval"
+        case (.waiting(.question), nil) where sessions == 1: spoken = "\(agent) is waiting for you"
+        case (.waiting, nil): spoken = "\(agent) are waiting for you"
+        case (.finished, nil): spoken = "\(agent) finished"
+        }
+        let words = iconWords(spoken: spoken, finishedSays: activity)
+        guard state != .finished else { return (words, nil) }
+        let minutes = Self.minutes(from: since, to: now)
+        return (words, minutes > 0 ? Self.shortDuration(minutes: minutes) : nil)
+    }
+
+    /// The agents' icons, for one session, or for two that are Claude Code
+    /// and Codex, or nil when the words count the sessions instead.
+    var icons: [Icon]? {
+        if sessions == 1, let host = hosts.first { return [host.icon] }
+        if sessions == 2, hosts.count == 2 { return hosts.map(\.icon) }
+        return nil
+    }
+
+    /// What the agents are doing after their icons: what the agent said, or
+    /// what it's doing in a word or two. `finishedSays` is what a finished
+    /// session's line says in place of Finished. Without icons, the words
+    /// are `spoken`, which counts the sessions.
+    private func iconWords(spoken: String, finishedSays: String?) -> AgentWords {
+        guard let icons else { return AgentWords(spoken) }
         let words: String
         switch (state, activity) {
         case (.working, let activity?), (.waiting(.question), let activity?): words = activity
         case (.waiting(.permission), let activity?): words = "Approval required: \(activity)"
-        case (.finished, let activity?): return (activity, nil)
-        case (.working, nil): words = sessions == 1 ? "\(agent) is working" : "\(agent) working"
-        case (.waiting(.permission), nil) where sessions == 1: words = "\(agent) needs approval"
-        case (.waiting(.question), nil) where sessions == 1: words = "\(agent) is waiting for you"
-        case (.waiting, nil): words = "\(agent) are waiting for you"
-        case (.finished, nil): return ("\(agent) finished", nil)
+        case (.working, nil): words = "Working"
+        case (.waiting(.permission), nil): words = "Approval required"
+        case (.waiting(.question), nil): words = "Waiting for you"
+        case (.finished, _): words = finishedSays ?? "Finished"
         }
-        let minutes = Self.minutes(from: since, to: now)
-        return (words, minutes > 0 ? Self.shortDuration(minutes: minutes) : nil)
+        return AgentWords(icons: icons, words: words, spoken: spoken)
     }
 
     static func minutes(from start: Date, to end: Date) -> Int {

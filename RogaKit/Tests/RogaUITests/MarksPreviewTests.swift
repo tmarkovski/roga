@@ -23,7 +23,7 @@ struct MarksPreviewTests {
     /// same thing however long Settings stays open.
     @Test func theSecondLinesStandStill() {
         let parts = MarksPreview.samples.map { $0.summary.rowParts(now: MarksPreview.date) }
-        #expect(parts.map(\.words) == ["Editing LoginView.swift", "Approval required: git push", "Claude Code finished"])
+        #expect(parts.map(\.words.shown) == ["[claude] Editing LoginView.swift", "[codex] Approval required: git push", "[claude] Finished"])
         #expect(parts.map(\.time) == ["2 min", "1 min", nil])
     }
 
@@ -42,8 +42,8 @@ struct MarksPreviewTests {
         }
         for sample in MarksPreview.samples {
             let parts = sample.summary.rowParts(now: MarksPreview.date)
-            let needed = width(parts.words) + (parts.time.map { 8 + width($0) } ?? 0)
-            #expect(needed <= room, "\(parts.words) needs \(needed) of \(room)")
+            let needed = parts.words.width(size: 13, weight: .regular) + (parts.time.map { 8 + width($0) } ?? 0)
+            #expect(needed <= room, "\(parts.words.shown) needs \(needed) of \(room)")
         }
     }
 }

@@ -1,5 +1,6 @@
 import AgentHooks
 import Foundation
+import IconUI
 
 /// One session in the worktree a window shows, as the branch row and its
 /// popover show it (decision 100).
@@ -100,53 +101,94 @@ struct AgentLine: Equatable {
         summary.sessions == 1 ? summary.hosts.first?.name ?? "An agent" : "\(summary.sessions) agents"
     }
 
+    /// What the branch row's line says (decision 138), in its parts.
+    struct Row: Equatable {
+        /// Who, as the agents' icons (decision 161), and with nothing said,
+        /// what they're doing, as in `✻ Working`. A request to allow
+        /// something says so, as in `◎ Approval required:`.
+        var lead: AgentWords
+        /// What leads in a narrow column, once the words have given way: the
+        /// icons alone, or how many agents.
+        var short: AgentWords
+        /// What the agent said, which the light runs through while it works.
+        var words: String?
+        /// What another session in the worktree is doing, after a dot, as in
+        /// `✻ Working`.
+        var doing: AgentWords?
+    }
+
     /// What the branch row's line says (decision 138): who, then what they're
-    /// doing, as in `Claude Code:` and `Run the test suite`, or `Codex needs
-    /// approval:` and `git push`. The mark, the light in the words and their
-    /// color say the rest, so the name stands alone before a colon, except
-    /// that a request to allow something says so. Several sessions in the same
-    /// state are named or counted, as in `Claude Code and Codex are working:`.
-    /// An agent that hasn't said anything is named with its state, as in
-    /// `Claude Code is working`.
+    /// doing, as in `✻` and `Run the test suite`, or `◎ Approval required:`
+    /// and `git push`. The agent's icon says who (decision 161), and the
+    /// mark, the light in the words and their color say the rest, so the
+    /// icon stands alone before the words, except that a request to allow
+    /// something says so. Two agents in the same state have both icons, as in
+    /// `✻ ◎ Working:`, and more are counted, as in `3 agents are working`. An
+    /// agent that hasn't said anything has its state after its icon, as in
+    /// `✻ Working`.
     ///
     /// `short` is what leads in a narrow column, once the words have given way:
-    /// the agent's name alone, as in `Claude Code:` or `2 agents`. When another
-    /// session in the worktree is doing something else, the words say so after
-    /// a dot, as in `git push · Claude Code is working`. How long is in the
-    /// tooltip and the popover.
-    func row() -> (lead: String, short: String, words: String?) {
+    /// the icon alone, or `2 agents`. When another session in the worktree is
+    /// doing something else, the line says so after a dot, as in `git push ·
+    /// ✻ Working`. How long is in the tooltip and the popover.
+    func row() -> Row {
         let lead = agents.first
         let single = summary.sessions == 1
-        let who: String
-        if single {
-            who = lead?.host.name ?? "An agent"
+        let icons: [Icon]?
+        let named: String
+        if single, let host = lead?.host {
+            (icons, named) = ([host.icon], host.name)
         } else if summary.sessions == 2, summary.hosts.count == 2 {
-            who = summary.hosts.map(\.name).joined(separator: " and ")
+            (icons, named) = (summary.hosts.map(\.icon), summary.hosts.map(\.name).joined(separator: " and "))
         } else {
-            who = "\(summary.sessions) agents"
+            (icons, named) = (nil, single ? "An agent" : "\(summary.sessions) agents")
         }
-        let state: String
+        let words: String
         switch summary.state {
-        case .working: state = single ? "\(who) is working" : "\(who) are working"
-        case .waiting(.permission): state = single ? "\(who) needs approval" : "\(who) need approval"
-        case .waiting(.question): state = single ? "\(who) is waiting for you" : "\(who) are waiting for you"
-        case .finished: state = hasFailed ? "\(who) stopped with an error" : "\(who) finished"
+        case .working: words = "Working"
+        case .waiting(.permission): words = "Approval required"
+        case .waiting(.question): words = "Waiting for you"
+        case .finished: words = hasFailed ? "Stopped with an error" : "Finished"
         }
-        let short = single ? who : "\(summary.sessions) agents"
+        let spoken = Self.spoken(named, summary.state, single: single, hasFailed: hasFailed)
+        let state = icons.map { AgentWords(icons: $0, words: words, spoken: spoken) } ?? AgentWords(spoken)
+        let short = icons.map { AgentWords(icons: $0, words: "", spoken: named) } ?? AgentWords(single ? named : "\(summary.sessions) agents")
 
         // The most urgent of the others, which the line doesn't speak for.
         let others = agents.count - summary.sessions
-        let doing = others > 0 ? agents[summary.sessions].host.name + " " + Self.stateWords(of: agents[summary.sessions].phase) : nil
+        let doing = others > 0 ? Self.doing(agents[summary.sessions]) : nil
 
         guard let activity = lead?.activity else {
-            return (state, short, doing.map { "· \($0)" })
+            return Row(lead: state, short: short, words: nil, doing: doing)
         }
         // The words alone would read as something it's doing, not something
         // to allow.
         let asksToAllow = summary.state == .waiting(.permission)
-        let named = single && !asksToAllow ? who : state
-        let words = doing.map { "\(activity) · \($0)" } ?? activity
-        return ("\(named):", "\(short):", words)
+        let who: AgentWords
+        if let icons, !asksToAllow {
+            who = AgentWords(icons: icons, words: single ? "" : words + ":", spoken: single ? named + ":" : spoken + ":")
+        } else {
+            who = AgentWords(icons: state.icons, words: state.words + ":", spoken: state.spoken + ":")
+        }
+        // A count, unlike the icons, needs the colon before the words.
+        return Row(lead: who, short: icons == nil ? AgentWords(short.words + ":") : short, words: activity, doing: doing)
+    }
+
+    /// What the line says with the agents' names, for VoiceOver, as in
+    /// `Claude Code is working` or `Claude Code and Codex need approval`.
+    private static func spoken(_ who: String, _ state: AgentSummary.State, single: Bool, hasFailed: Bool) -> String {
+        switch state {
+        case .working: single ? "\(who) is working" : "\(who) are working"
+        case .waiting(.permission): single ? "\(who) needs approval" : "\(who) need approval"
+        case .waiting(.question): single ? "\(who) is waiting for you" : "\(who) are waiting for you"
+        case .finished: hasFailed ? "\(who) stopped with an error" : "\(who) finished"
+        }
+    }
+
+    /// What another session is doing, after its agent's icon, as in
+    /// `✻ Working`.
+    private static func doing(_ agent: WorktreeAgent) -> AgentWords {
+        AgentWords(icons: [agent.host.icon], words: state(of: agent.phase), spoken: agent.host.name + " " + stateWords(of: agent.phase))
     }
 
     /// What one session is doing, after its agent's name, as in "is working".

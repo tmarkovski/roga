@@ -24,7 +24,7 @@ struct GitFixTests {
         /// The button a refusal offers, if any.
         func offered(_ setup: GenerationSetup?) throws -> DialogButton? {
             guard case .message(let content) = try #require(model.dialog(fixingWith: setup)) else { return nil }
-            return content.buttons.first { $0.title.hasPrefix("Fix with") }
+            return content.buttons.first { $0.words.spoken.hasPrefix("Fix with") }
         }
 
         /// What's showing now, once whatever's running has finished.
@@ -119,8 +119,10 @@ struct GitFixTests {
         }
     }
 
+    /// The button whose title, with the agent's name where it shows the
+    /// agent's icon, is `title`.
     func button(_ title: String, in dialog: DialogContent) throws -> DialogButton {
-        try #require(dialog.buttons.first { $0.title == title })
+        try #require(dialog.buttons.first { $0.words.spoken == title })
     }
 
     // MARK: The offer
@@ -128,14 +130,16 @@ struct GitFixTests {
     @Test func aRefusalOffersTheAgentThatGenerateRuns() async throws {
         let work = try await broken()
         work.model.branch.failure = .init(title: "Can't pull main", message: "fatal: no", command: ["pull"])
-        #expect(try work.offered(setup())?.title == "Fix with Claude")
+        // The agent's icon says which agent, in place of its name (decision 161).
+        #expect(try work.offered(setup())?.words.shown == "[claude] Fix")
+        #expect(try work.offered(setup())?.words.spoken == "Fix with Claude")
         #expect(try work.offered(setup())?.kind == .agent)
     }
 
     @Test func aCheckoutThatFailedOffersItToo() async throws {
         let work = try await broken()
         work.model.checkoutFailure = .init(branch: "main", message: "fatal: no", command: ["switch", "main"])
-        #expect(try work.offered(setup())?.title == "Fix with Claude")
+        #expect(try work.offered(setup())?.words.shown == "[claude] Fix")
     }
 
     @Test func withoutAnAgentThereIsNothingToOffer() async throws {
@@ -162,12 +166,13 @@ struct GitFixTests {
         work.fix.runAgent = agent(Self.repair, inputs: inputs)
         try #require(try work.offered(setup())).action()
         #expect(work.model.branch.failure == nil)
-        #expect(work.fix.dialog?.title == "Asking Claude Code…")
+        #expect(work.fix.dialog?.shownTitle == "[claude] Asking…")
+        #expect(work.fix.dialog?.spokenTitle == "Asking Claude Code…")
         #expect(work.fix.dialog?.isWaitingForAgent == true)
 
         let answer = try await work.settledDialog()
         #expect(answer.id == "gitFix-answer")
-        #expect(answer.title == "Suggested fix from Claude")
+        #expect(answer.shownTitle == "[claude] Suggested fix")
         #expect(answer.message?.plain == "The index has a gitlink for an ignored folder.")
         #expect(answer.terminal == [.command(["rm", "-r", "--cached", "-f", ".build"])])
         // Nothing has run: the worktree still refuses.
@@ -239,7 +244,7 @@ struct GitFixTests {
         work.fix.runAgent = agent("<why>This does not explain it.</why><commands>\n</commands>")
         work.fix.start(command: ["pull"], said: "fatal: no", with: setup())
         let answer = try await work.settledDialog()
-        #expect(answer.title == "Claude has no fix to suggest")
+        #expect(answer.shownTitle == "[claude] No fix to suggest")
         #expect(answer.buttons.map(\.title) == ["OK"])
         #expect(answer.terminal.isEmpty)
     }
@@ -291,7 +296,7 @@ struct GitFixTests {
         #expect(refused.message?.plain.contains("after it") == false)
         // Its chevron can pick another agent first, which the button then names.
         #expect(try button("Fix with Claude", in: refused).agentChoice == AgentChoice(job: .fix, worktree: work.path))
-        #expect(try work.fix.dialog(fixingWith: codexSetup())?.buttons.first?.title == "Fix with Codex")
+        #expect(try work.fix.dialog(fixingWith: codexSetup())?.buttons.first?.words.shown == "[codex] Fix")
         try button("Fix with Claude", in: refused).action()
         #expect(work.fix.dialog?.id == "gitFix-asking")
 
@@ -313,7 +318,7 @@ struct GitFixTests {
         work.fix.start(command: ["pull"], said: "fatal: no", with: setup())
         let failed = try await work.settledDialog()
         #expect(failed.id == "gitFix-failed")
-        #expect(failed.title == "Claude Code couldn't suggest a fix")
+        #expect(failed.shownTitle == "[claude] Couldn't suggest a fix")
         #expect(failed.terminal == [.output("Try running git fsck.")])
     }
 
@@ -352,5 +357,13 @@ struct GitFixTests {
         stop.action()
         #expect(work.fix.dialog == nil)
         #expect(work.fix.work == nil)
+    }
+}
+
+extension DialogContent {
+    /// The title as it shows, with the agent's icon as its name in brackets,
+    /// as in `[claude] Suggested fix`.
+    var shownTitle: String {
+        AgentWords(icon: titleIcon, words: title, spoken: title).shown
     }
 }

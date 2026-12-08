@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import IconUI
 import RepositoryEngine
 import SwiftUI
 import TestSupport
@@ -29,7 +30,7 @@ struct AgentLineTests {
 
     @Test func anAgentAtWorkSaysWhatItsDoing() throws {
         let line = try #require(AgentLine([agent("a", .working, "Run the test suite"), agent("b", .idle)]))
-        #expect(line.row() == ("Claude Code:", "Claude Code:", "Run the test suite"))
+        #expect(line.row().shown == ("[claude]", "[claude]", "Run the test suite"))
         // The words shimmer rather than following a second ring under the
         // tab's.
         #expect(line.mark == nil)
@@ -41,27 +42,29 @@ struct AgentLineTests {
         #expect(line.agents.map(\.id.id) == ["a"])
     }
 
-    @Test func anAgentThatHasntSaidAnythingIsNamed() throws {
+    @Test func anAgentThatHasntSaidAnythingSaysItsState() throws {
         let line = try #require(AgentLine([agent("a", .working)]))
-        #expect(line.row() == ("Claude Code is working", "Claude Code", nil))
+        #expect(line.row().shown == ("[claude] Working", "[claude]", nil))
+        // VoiceOver hears the agent's name.
+        #expect(line.row().lead.spoken == "Claude Code is working")
     }
 
     @Test func anAgentThatWaitsIsInAmber() throws {
         let line = try #require(AgentLine([agent("a", .waiting(.permission), host: .codex, "git push")]))
-        // The name alone wouldn't say that the words are something to allow.
-        #expect(line.row() == ("Codex needs approval:", "Codex:", "git push"))
+        // The icon alone wouldn't say that the words are something to allow.
+        #expect(line.row().shown == ("[codex] Approval required:", "[codex]", "git push"))
         #expect(line.isWaiting)
         #expect(!line.shimmers)
         #expect(line.mark == .agent(.waiting(.permission)))
     }
 
-    /// Two agents are named, and the one at work longest says what it's
-    /// doing.
+    /// Two agents have both icons, and the one at work longest says what
+    /// it's doing. More are counted.
     @Test func severalSessionsAtWorkAreNamedOrCounted() throws {
         let line = try #require(AgentLine([agent("a", .working, at: 60, "Edit a.swift"), agent("b", .working, host: .codex, "Read b.swift")]))
-        #expect(line.row() == ("Claude Code and Codex are working:", "2 agents:", "Read b.swift"))
+        #expect(line.row().shown == ("[claude] [codex] Working:", "[claude] [codex]", "Read b.swift"))
         let three = try #require(AgentLine([agent("a", .working), agent("b", .working), agent("c", .working, host: .codex)]))
-        #expect(three.row() == ("3 agents are working", "3 agents", nil))
+        #expect(three.row().shown == ("3 agents are working", "3 agents", nil))
     }
 
     /// With another session doing something else, a bare "git push" wouldn't
@@ -73,7 +76,7 @@ struct AgentLineTests {
             agent("c", .finished(failed: false), "Added the tooltip"),
         ]))
         // The words say what the most urgent of the others is doing.
-        #expect(line.row() == ("Codex needs approval:", "Codex:", "git push · Claude Code is working"))
+        #expect(line.row().shown == ("[codex] Approval required:", "[codex]", "git push · [claude] Working"))
         #expect(line.isWaiting)
         // The line speaks for the one that waits, so its words don't shimmer
         // while Claude Code works.
@@ -82,17 +85,17 @@ struct AgentLineTests {
         #expect(line.agents.map(\.id.id) == ["b", "a", "c"])
     }
 
-    /// An agent that hasn't said anything is named with its state, and
+    /// An agent that hasn't said anything has its state after its icon, and
     /// what another session is doing follows after a dot rather than a colon,
     /// which would make it the first one's words.
     @Test func anAgentThatSaidNothingIsNamedBesideOthers() throws {
         let line = try #require(AgentLine([agent("a", .waiting(.question), host: .codex), agent("b", .working, "Run the test suite")]))
-        #expect(line.row() == ("Codex is waiting for you", "Codex", "· Claude Code is working"))
+        #expect(line.row().shown == ("[codex] Waiting for you", "[codex]", "· [claude] Working"))
     }
 
     @Test func aFinishedAgentShowsItsReplyAfterACheck() throws {
         let line = try #require(AgentLine([agent("a", .finished(failed: false), "Added the line to the tooltip")]))
-        #expect(line.row() == ("Claude Code:", "Claude Code:", "Added the line to the tooltip"))
+        #expect(line.row().shown == ("[claude]", "[claude]", "Added the line to the tooltip"))
         #expect(line.mark == .finished)
         #expect(!line.shimmers)
     }
@@ -101,8 +104,8 @@ struct AgentLineTests {
         let line = try #require(AgentLine([agent("a", .finished(failed: true))]))
         #expect(line.hasFailed)
         #expect(line.mark == .failed)
-        // The red cross and the name say it, so nothing follows them.
-        #expect(line.row() == ("Claude Code stopped with an error", "Claude Code", nil))
+        // The red cross and the icon say it, so nothing follows them.
+        #expect(line.row().shown == ("[claude] Stopped with an error", "[claude]", nil))
         #expect(line.help(now: minutes(5)) == "Claude Code stopped with an error")
         // One that failed among others that finished is counted with them.
         let both = try #require(AgentLine([agent("a", .finished(failed: true)), agent("b", .finished(failed: false), host: .codex, "Done")]))
@@ -180,7 +183,8 @@ struct AgentLineTests {
             let view = BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: "basic")
             return NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: offered, height: BranchBar.buttonSize)).width
         }
-        let name = NSHostingController(rootView: Text("Claude Code:").font(.system(size: BranchBar.fontSize)))
+        // The agent's icon leads, in place of its name (decision 161).
+        let name = NSHostingController(rootView: AgentWords(icon: .claude, words: "", spoken: "").text.font(.system(size: BranchBar.fontSize)))
             .sizeThatFits(in: CGSize(width: 900, height: BranchBar.buttonSize)).width
         let widest = name + BranchAgentLine.wordsGap + BranchAgentLine.widestWords + 2 * BranchBar.partPadding
         let short = try width("Run the tests")

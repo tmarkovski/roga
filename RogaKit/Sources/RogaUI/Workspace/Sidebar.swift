@@ -764,7 +764,7 @@ private struct RowLineView: View {
         case .agent(let summary):
             TimelineView(WholeMinutes(of: [summary])) { context in
                 let parts = summary.rowParts(now: pictureDate ?? context.date)
-                Self.parts(words: parts.words, end: parts.time)
+                Self.parts(words: parts.words.text, end: parts.time)
                     .foregroundStyle(Self.isWaiting(summary) ? AnyShapeStyle(AgentColors.warn) : AnyShapeStyle(.secondary))
                     .help(summary.help(now: pictureDate ?? context.date))
             }
@@ -790,6 +790,12 @@ private struct RowLineView: View {
     }
 
     private static func parts(words: String, end: String?) -> some View {
+        parts(words: Text(words), end: end)
+    }
+
+    /// The words, which can start with an agent's icon (decision 161), and
+    /// the short part at the right.
+    private static func parts(words: Text, end: String?) -> some View {
         HStack(spacing: 0) {
             FadingText(words)
             Spacer(minLength: 8)

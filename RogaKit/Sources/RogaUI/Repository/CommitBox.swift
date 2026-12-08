@@ -795,10 +795,12 @@ private struct CommitBoxGenerateFailure: View {
     var body: some View {
         // Each line wraps in a narrow panel rather than losing its end.
         VStack(alignment: .leading, spacing: 4) {
-            Text(MessageGenerator.failureTitle(failure.agent, describes: failure.describes))
+            let title = MessageGenerator.failureTitle(failure.agent, describes: failure.describes)
+            title.text
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Palette.red)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(title.spoken)
             Text(failure.message)
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
@@ -811,7 +813,7 @@ private struct CommitBoxGenerateFailure: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Chevron(pointsDown: showsOutput)
                             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                        Text("\(failure.agent.name) output")
+                        MessageGenerator.outputTitle(failure.agent).text
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .contentShape(Rectangle())

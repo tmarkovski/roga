@@ -101,10 +101,11 @@ struct DialogSheet<Extra: View>: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(content.title)
+            AgentWords(icon: content.titleIcon, words: content.title, spoken: content.spokenTitle ?? content.title).text
                 .font(.system(size: 15, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(content.spokenTitle ?? content.title)
                 .accessibilityAddTraits(.isHeader)
             Button(action: content.dismiss) {
                 Icon.x.image
@@ -347,7 +348,7 @@ struct DialogActionButton: View {
     var body: some View {
         if button.kind == .agent, let choice = button.agentChoice {
             // Its chevron opens the agent popover (decision 91).
-            AgentSplitButton(title: button.title, look: .dialog, choice: choice, isEnabled: button.isEnabled, action: button.action)
+            AgentSplitButton(title: button.words, look: .dialog, choice: choice, isEnabled: button.isEnabled, action: button.action)
         } else {
             switch button.kind {
             case .secondary, .partlyDestructive, .agent:
@@ -363,7 +364,8 @@ struct DialogActionButton: View {
     }
 
     private var base: some View {
-        Button(button.title, action: button.action)
+        Button(action: button.action) { button.words.text }
+            .accessibilityLabel(button.words.spoken)
             .buttonStyle(DialogButtonStyle(kind: button.kind, isHovering: isHovering))
             .disabled(!button.isEnabled)
             .onHover { isHovering = $0 }

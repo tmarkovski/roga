@@ -1,0 +1,17 @@
+<!-- Roga's own icon, drawn to match lucide: Codex's mark, a shell prompt in a cloud,
+     which stands for Codex where Roga would otherwise write its name (decision 161). -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M14.44 4.49A2.73 2.73 0 0 1 18.39 7.36A2.73 2.73 0 0 1 19.9 12A2.73 2.73 0 0 1 18.39 16.64A2.73 2.73 0 0 1 14.44 19.51A2.73 2.73 0 0 1 9.56 19.51A2.73 2.73 0 0 1 5.61 16.64A2.73 2.73 0 0 1 4.1 12A2.73 2.73 0 0 1 5.61 7.36A2.73 2.73 0 0 1 9.56 4.49A2.73 2.73 0 0 1 14.44 4.49Z" />
+  <path d="m8.5 9.5 2.5 2.5-2.5 2.5" />
+  <path d="M13 14.5h2.5" />
+</svg>
