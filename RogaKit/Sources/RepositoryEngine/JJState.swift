@@ -587,9 +587,9 @@ enum JJStateParser {
         }
     }
 
-    /// Each of jj's settings as one JSON object: its name, its value, and
-    /// where jj found it.
-    static let configTemplate = #""{\"name\":" ++ json(name) ++ ",\"value\":" ++ json(value) ++ ",\"source\":" ++ json(source) ++ ",\"path\":" ++ json(path) ++ "}\n""#
+    /// Each of jj's settings as one JSON object: its name, its value, where
+    /// jj found it, and whether a later place sets it again.
+    static let configTemplate = #""{\"name\":" ++ json(name) ++ ",\"value\":" ++ json(value) ++ ",\"source\":" ++ json(source) ++ ",\"path\":" ++ json(path) ++ ",\"overridden\":" ++ json(overridden) ++ "}\n""#
 
     private struct ConfigLine: Decodable {
         var name: String
@@ -598,9 +598,11 @@ enum JJStateParser {
         /// `user`, `repo`, `workspace`, `env`, `cli` or `default`.
         var source: String
         var path: String?
+        /// Whether a later place sets it again, with `--include-overridden`.
+        var overridden: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case name, value, source, path
+            case name, value, source, path, overridden
         }
 
         init(from decoder: any Decoder) throws {
@@ -609,24 +611,34 @@ enum JJStateParser {
             value = try? container.decode(String.self, forKey: .value)
             source = try container.decode(String.self, forKey: .source)
             path = try container.decodeIfPresent(String.self, forKey: .path)
+            overridden = try container.decodeIfPresent(Bool.self, forKey: .overridden) ?? false
         }
     }
 
-    /// Who jj makes changes as, from `jj config list user` with
-    /// `configTemplate`, which lists only what's set.
+    /// Who jj makes changes as and how it signs them, from `jj config list
+    /// --include-overridden` with `configTemplate`, which lists only what's
+    /// set. What the user config says on its own comes too, for Use Global.
     ///
     /// - Parameter userConfig: The file `jj config set --user` writes to.
     static func identity(_ text: String, userConfig: String?, command: ProgramCommand) throws -> CommitIdentity {
         var identity = CommitIdentity(maker: .jj(userConfig: userConfig))
+        var user = CommitIdentity(maker: .jj(userConfig: userConfig))
         for line in try lines(text, as: ConfigLine.self, command: command) {
             let setting = CommitIdentity.Setting(line.value, origin: origin(line.source, path: line.path))
-            switch line.name {
-            case "user.name": identity.name = setting
-            case "user.email": identity.email = setting
-            default: break
-            }
+            if !line.overridden { identity.set(line.name, to: setting) }
+            if line.source == "user" { user.set(line.name, to: setting) }
         }
+        identity.maker = .jj(userConfig: userConfig, user: user)
         return identity
+    }
+
+    /// The string settings a config list names, by their keys in lowercase.
+    static func settings(_ text: String, command: ProgramCommand) throws -> [String: String] {
+        var settings: [String: String] = [:]
+        for line in try lines(text, as: ConfigLine.self, command: command) where !line.overridden {
+            if let value = line.value, !value.isEmpty { settings[line.name.lowercased()] = value }
+        }
+        return settings
     }
 
     /// Where jj found a setting, as the place git has that's most like it.
@@ -662,5 +674,19 @@ enum JJStateParser {
               let fraction = Double("0." + digits)
         else { return nil }
         return whole.addingTimeInterval(fraction)
+    }
+}
+
+private extension CommitIdentity {
+    /// Takes one of jj's settings, when it's one the identity has.
+    mutating func set(_ name: String, to setting: Setting) {
+        switch name {
+        case "user.name": self.name = setting
+        case "user.email": email = setting
+        case "signing.key": signingKey = setting
+        case "signing.behavior": signsCommits = setting
+        case "signing.backend": signingFormat = setting
+        default: break
+        }
     }
 }

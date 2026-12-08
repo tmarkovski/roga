@@ -190,7 +190,8 @@ public enum NewSigningKey {
     }
 
     /// What making a key of a format and type would run, for the identity's
-    /// name and email, with the programs git config in `directory` names.
+    /// name and email, with the programs git config in `directory` names, or
+    /// those `found` has, as from jj's settings.
     ///
     /// - Parameter home: The folder whose `.ssh` gets an SSH key.
     @concurrent
@@ -202,18 +203,19 @@ public enum NewSigningKey {
         git: Git,
         programs: Programs,
         in directory: String,
+        found: SigningPrograms.Found? = nil,
         home: String = NSHomeDirectory()
     ) async -> Planned {
         let email = email.trimmingCharacters(in: .whitespaces)
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !email.isEmpty else { return .unavailable("Add an email first, since the key is made for it.") }
-        let found = await SigningPrograms.find(git: git, programs: programs, in: directory)
+        let found = if let found { found } else { await SigningPrograms.find(git: git, programs: programs, in: directory) }
         switch format {
         case .x509:
             return .unavailable("X.509 certificates can't be created here. Get one from your certificate issuer.")
         case .ssh:
             if (found.ssh.named as NSString).lastPathComponent == "op-ssh-sign" {
-                return .unavailable("gpg.ssh.program is 1Password's op-ssh-sign, which signs only with keys in 1Password, so make the key there.")
+                return .unavailable("\(found.source.keys(.ssh)[0]) is 1Password's op-ssh-sign, which signs only with keys in 1Password, so make the key there.")
             }
             guard let keygen = SigningKeys.find("ssh-keygen", programs: programs, wellKnown: ["/usr/bin/ssh-keygen"]) else {
                 return .unavailable("Couldn't find ssh-keygen, which is needed to create SSH keys.")
@@ -360,7 +362,8 @@ extension RepositorySession {
     /// config names (decision 108).
     @concurrent
     public nonisolated func newKeyPlan(_ format: CommitIdentity.SigningFormat, type: NewSigningKey.KeyType = .ed25519, name: String, email: String) async -> NewSigningKey.Planned {
-        await NewSigningKey.plan(format, type: type, name: name, email: email, git: git, programs: Programs(sharingWith: git), in: location.commonDirectory)
+        let found = location.jjRepository != nil ? await signingPrograms() : nil
+        return await NewSigningKey.plan(format, type: type, name: name, email: email, git: git, programs: Programs(sharingWith: git), in: location.commonDirectory, found: found)
     }
 
     /// Makes the key the plan says (decision 108).

@@ -372,11 +372,12 @@ struct JJReader: Sendable {
         return names.sorted()
     }
 
-    /// Who jj makes changes as here: its own `user.name` and `user.email`,
-    /// which it doesn't take from git's config.
+    /// Who jj makes changes as here, and how it signs them: its own
+    /// `user.*` and `signing.*`, which it doesn't take from git's config.
+    /// jj lists one name or all of them, and all of them is one command.
     @concurrent
     func identity() async throws -> CommitIdentity {
-        async let settings = run(["config", "list", "-T", JJStateParser.configTemplate, "user"])
+        async let settings = run(["config", "list", "--include-overridden", "-T", JJStateParser.configTemplate])
         // Where `jj config set --user` writes, which may not be there yet. jj
         // prints one file for each that `JJ_CONFIG` names, and writes to the
         // first.
@@ -384,6 +385,31 @@ struct JJReader: Sendable {
         let userFile = await userConfig?.text.split(separator: "\n").first.map(String.init)
         let result = try await settings
         return try JJStateParser.identity(result.text, userConfig: userFile, command: result.command)
+    }
+
+    /// What jj's `signing.backends` settings say, by their keys, such as
+    /// `signing.backends.ssh.program` (decision 162). jj only warns when
+    /// none are set.
+    func programSettings() async throws -> [String: String] {
+        let result = try await run(["config", "list", "-T", JJStateParser.configTemplate, "signing.backends"])
+        return try JJStateParser.settings(result.text, command: result.command)
+    }
+
+    /// Writes each change to jj's config, in order, stopping at the first
+    /// one jj refuses (decision 162). Neither `jj config set` nor `jj config
+    /// unset` touches a change, so they run as reading does, without a
+    /// snapshot or an operation. A change that unsets what isn't set does
+    /// nothing, rather than failing.
+    ///
+    /// - Throws: `JJError` when jj refuses, which says why.
+    func changeConfig(_ changes: [CommitIdentityCommands.Change]) async throws {
+        for change in changes {
+            do {
+                _ = try await run(change.arguments)
+            } catch JJError.failed(_, let message) where change.action == .unset && message.contains("doesn't exist") {
+                continue
+            }
+        }
     }
 
     /// The name of the workspace jj runs in.

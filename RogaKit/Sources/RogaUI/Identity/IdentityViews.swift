@@ -348,11 +348,11 @@ struct CommitBoxIdentityWarning: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 14) {
-                Button(problem == .noSigningKey ? "Set Key…" : "Set Identity…") { isEditing = true }
+                Button(needsKey ? "Set Key…" : "Set Identity…") { isEditing = true }
                     .opensOnPress($isEditing)
-                if problem == .noSigningKey {
+                if needsKey {
                     Button("Stop Signing", action: stopSigning)
-                        .help(BranchModel.command(Self.stopSigning.arguments))
+                        .help(stopSigningChange.shown)
                 }
             }
             .buttonStyle(.contextual)
@@ -369,14 +369,27 @@ struct CommitBoxIdentityWarning: View {
         }
     }
 
-    /// Turns signing off for this repository alone.
-    static let stopSigning = CommitIdentityCommands.Change.set(.signsCommits, "false", in: .repository)
+    /// Whether signing is on without a key, which Set Key… and Stop Signing
+    /// fix.
+    private var needsKey: Bool {
+        problem == .noSigningKey || problem == .noJJSigningKey
+    }
+
+    /// Turns signing off for this repository alone, with git or jj.
+    static func stopSigning(with tool: CommitIdentityCommands.Tool) -> CommitIdentityCommands.Change {
+        .set(.signsCommits, "false", in: .repository, tool: tool)
+    }
+
+    private var stopSigningChange: CommitIdentityCommands.Change {
+        Self.stopSigning(with: problem == .noJJSigningKey ? .jj : .git)
+    }
 
     private func stopSigning() {
         failure = nil
+        let change = stopSigningChange
         Task {
             do {
-                try await list.changeIdentity([Self.stopSigning], of: repository)
+                try await list.changeIdentity([change], of: repository)
             } catch {
                 failure = String(describing: error)
             }

@@ -52,9 +52,9 @@ struct IdentityWords {
             return "SSH signing requires a key. Choose one before committing."
         case .noJJUser:
             return "Set jj's user.name and user.email. Until then, jj makes changes with no author, and won't push them."
+        case .noJJSigningKey:
+            return "SSH signing requires a key. Choose one, or jj can't make changes here."
         case nil:
-            // Roga doesn't read how jj signs.
-            if identity.isJJ { return "Changes here are made through jj" }
             guard identity.signs else { return "Not signed" }
             return ["Signed with \(identity.format.title)", identity.key].compactMap(\.self).joined(separator: " · ")
         }
@@ -96,7 +96,7 @@ struct IdentityWords {
     static func rowWords(_ problem: CommitIdentity.Problem) -> String {
         switch problem {
         case .noEmail: "No email for commits"
-        case .noSigningKey: "Signing needs a key"
+        case .noSigningKey, .noJJSigningKey: "Signing needs a key"
         case .noJJUser: "jj needs a name and email"
         }
     }
@@ -119,6 +119,8 @@ struct IdentityWords {
             ("Signing is on, but there's no key", "SSH signing requires user.signingkey. Commits will fail at signing.")
         case .noJJUser:
             ("jj has no name or email", "jj makes changes here with no author, and won't push them until its user.name and user.email are set.")
+        case .noJJSigningKey:
+            ("Signing is on, but there's no key", "SSH signing requires signing.key. jj can't record or change anything here until it's set.")
         }
     }
 }
@@ -213,7 +215,7 @@ struct IdentityFiles {
         for case let setting? in settings where identity.isJJ || setting.origin.scope == .global || setting.origin.scope == .system {
             if let file = setting.origin.file { files.append(file) }
         }
-        if case .jj(let userConfig?) = identity.maker { files.append(userConfig) }
+        if case .jj(let userConfig?, _) = identity.maker { files.append(userConfig) }
         for file in files where file.hasPrefix("/") && !dates.keys.contains(file) {
             dates[file] = Self.modificationDate(file)
         }

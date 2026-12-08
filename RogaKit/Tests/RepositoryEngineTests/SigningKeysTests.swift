@@ -120,6 +120,11 @@ struct SigningKeysTests {
         let agentKey = try #require(keys.last)
         #expect(agentKey.value.hasPrefix("key::ssh-ed25519 AAAA"))
         #expect(agentKey.details == ["ED25519", "in the agent"])
+        // jj takes the key alone, without git's `key::` (decision 162).
+        let jjPrograms = SigningPrograms.find(settings: [:], source: .jj, programs: programs(["SSH_AUTH_SOCK": socket]))
+        let jjKeys = await SigningKeys.list(.ssh, found: jjPrograms, programs: programs(["SSH_AUTH_SOCK": socket]), home: home).keys
+        #expect(jjKeys.map(\.title) == keys.map(\.title))
+        #expect(jjKeys.last?.value == String(agentKey.value.dropFirst("key::".count)))
 
         let repository = home + "/work"
         try FileManager.default.createDirectory(atPath: repository, withIntermediateDirectories: true)

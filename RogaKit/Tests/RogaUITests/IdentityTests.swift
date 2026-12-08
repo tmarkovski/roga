@@ -328,22 +328,44 @@ struct IdentityTests {
         #expect(list.identityExceptions.isEmpty)
     }
 
-    // MARK: jj's user (decision 142)
+    // MARK: jj's user (decisions 142 and 162)
 
     var jjUser: ConfigOrigin { ConfigOrigin(scope: .global, file: "/Users/sam/.config/jj/config.toml") }
+    var jjRepo: ConfigOrigin { ConfigOrigin(scope: .local, file: "/Users/sam/.config/jj/repos/c79d/config.toml") }
 
-    func jjIdentity(name: String? = "Sam Rivera", email: String? = "sam@rivera.dev", emailFrom: ConfigOrigin? = nil) -> CommitIdentity {
-        CommitIdentity(
+    /// jj's identity, with what its user config alone says, which is the
+    /// same unless `user` says otherwise.
+    func jjIdentity(
+        name: String? = "Sam Rivera",
+        email: String? = "sam@rivera.dev",
+        emailFrom: ConfigOrigin? = nil,
+        backend: String? = nil,
+        behavior: String? = nil,
+        key: String? = nil,
+        signingFrom: ConfigOrigin? = nil,
+        user: CommitIdentity? = nil
+    ) -> CommitIdentity {
+        let config = "/Users/sam/.config/jj/config.toml"
+        var identity = CommitIdentity(
             name: name.map { Setting($0, origin: jjUser) },
             email: email.map { Setting($0, origin: emailFrom ?? jjUser) },
-            maker: .jj(userConfig: "/Users/sam/.config/jj/config.toml")
+            signingKey: key.map { Setting($0, origin: signingFrom ?? jjUser) },
+            signsCommits: behavior.map { Setting($0, origin: signingFrom ?? jjUser) },
+            signingFormat: backend.map { Setting($0, origin: signingFrom ?? jjUser) },
+            maker: .jj(userConfig: config)
         )
+        var alone = user ?? identity
+        alone.maker = .jj(userConfig: config)
+        identity.maker = .jj(userConfig: config, user: alone)
+        return identity
     }
 
     @Test func aJJRepositorySaysWhoJJMakesChangesAs() {
         let words = IdentityWords(identity: jjIdentity(), globalFiles: globalFiles)
         // jj's user config isn't a file that ~/.gitconfig includes.
-        #expect(words.tooltip == "Sam Rivera <sam@rivera.dev>\nFrom ~/.config/jj/config.toml\nChanges here are made through jj")
+        #expect(words.tooltip == "Sam Rivera <sam@rivera.dev>\nFrom ~/.config/jj/config.toml\nNot signed")
+        let signed = IdentityWords(identity: jjIdentity(backend: "gpg", behavior: "own", key: "C9D234AD"), globalFiles: globalFiles)
+        #expect(signed.signing == "Signed with OpenPGP · C9D234AD")
         #expect(IdentityWords.origin(ConfigOrigin(scope: .local, file: "/Users/sam/.config/jj/repos/c79d/config.toml"), globalFiles: globalFiles, isJJ: true) == "set in this repository")
         #expect(IdentityWords.origin(ConfigOrigin(scope: .command), globalFiles: globalFiles, isJJ: true) == "from jj's environment")
         let unset = IdentityWords(identity: CommitIdentity(maker: .jj(userConfig: nil)), globalFiles: globalFiles)
@@ -364,20 +386,122 @@ struct IdentityTests {
         #expect(IdentityException(other, defaultIdentity: identity()) == .someoneElse(other))
     }
 
-    @Test func jjsPopoverGivesTheCommandsThatSetItsUser() {
-        // With nothing set, it suggests the global git identity.
-        let suggested = JJIdentityPopover.commands(CommitIdentity(maker: .jj(userConfig: nil)), suggesting: identity())
-        #expect(suggested.map(\.description) == [
-            "jj config set --user user.name 'Sam Rivera'",
-            "jj config set --user user.email sam@rivera.dev",
+    @Test func jjSigningWithSSHNeedsAKey() {
+        let noKey = jjIdentity(backend: "ssh", behavior: "own")
+        #expect(noKey.problem == .noJJSigningKey)
+        #expect(IdentityException(noKey, defaultIdentity: identity()) == .problem(.noJJSigningKey))
+        #expect(CommitBoxIdentity(noKey, defaultIdentity: identity()) == .warning(.noJJSigningKey))
+        #expect(IdentityWords.rowWords(.noJJSigningKey) == "Signing needs a key")
+        #expect(IdentityWords.problem(.noJJSigningKey).detail.hasPrefix("SSH signing requires signing.key."))
+        #expect(CommitBoxIdentityWarning.stopSigning(with: .jj).arguments == ["config", "set", "--repo", "signing.behavior", "drop"])
+        #expect(CommitBoxIdentityWarning.stopSigning(with: .git).arguments == ["config", "--local", "commit.gpgsign", "false"])
+    }
+
+    /// The popover is the same in a jj repository, and Save writes jj's
+    /// config, in jj's keys and values (decision 162).
+    @Test func jjsPopoverWritesJJsConfig() {
+        let editor = IdentityEditor(identity: jjIdentity(), defaultIdentity: identity(), globalFiles: globalFiles)
+        #expect(editor.tool == .jj)
+        #expect(editor.changes.isEmpty)
+        #expect(editor.filledNote == nil)
+        #expect(editor.labelWords(.email) == nil)
+        editor.email = "sam@oss.example"
+        editor.signing = .ssh
+        editor.key = "key::ssh-ed25519 AAAAC3Nz"
+        #expect(editor.changes == [
+            .set(.email, "sam@oss.example", in: .repository, tool: .jj),
+            .set(.signsCommits, "true", in: .repository, tool: .jj),
+            .set(.signingFormat, "ssh", in: .repository, tool: .jj),
+            .set(.signingKey, "key::ssh-ed25519 AAAAC3Nz", in: .repository, tool: .jj),
         ])
-        #expect(JJIdentityPopover.commands(CommitIdentity(maker: .jj(userConfig: nil)), suggesting: CommitIdentity()).map(\.arguments.last) == ["Your Name", "you@example.com"])
-        // A repository's own email changes where it's set.
-        let own = JJIdentityPopover.commands(jjIdentity(email: "sam@oss.example", emailFrom: ConfigOrigin(scope: .local, file: "/x")), suggesting: identity())
-        #expect(own.map(\.description) == [
-            "jj config set --user user.name 'Sam Rivera'",
-            "jj config set --repo user.email sam@oss.example",
+        #expect(editor.changes.map(\.arguments) == [
+            ["config", "set", "--repo", "user.email", "sam@oss.example"],
+            ["config", "set", "--repo", "signing.behavior", "own"],
+            ["config", "set", "--repo", "signing.backend", "ssh"],
+            ["config", "set", "--repo", "signing.key", "ssh-ed25519 AAAAC3Nz"],
         ])
+        #expect(editor.changes.first?.shown == "jj config set --repo user.email sam@oss.example")
+        editor.place = .everyRepository
+        #expect(editor.changes.first?.arguments == ["config", "set", "--user", "user.email", "sam@oss.example"])
+    }
+
+    /// jj has no format until `signing.backend` names one, so turning
+    /// signing on always writes it, even for OpenPGP, git's default.
+    @Test func jjsPopoverWritesTheBackendWithSigning() {
+        let editor = IdentityEditor(identity: jjIdentity(behavior: "keep"), defaultIdentity: identity(), globalFiles: globalFiles)
+        #expect(editor.signing == nil)
+        editor.signing = .openPGP
+        #expect(editor.changes == [
+            .set(.signsCommits, "true", in: .repository, tool: .jj),
+            .set(.signingFormat, "openpgp", in: .repository, tool: .jj),
+        ])
+        // Off is `drop`, and leaves the backend and the key alone.
+        let signing = IdentityEditor(identity: jjIdentity(backend: "gpg", behavior: "own", key: "C9D234AD"), defaultIdentity: identity(), globalFiles: globalFiles)
+        #expect(signing.signing == .openPGP)
+        signing.signing = nil
+        #expect(signing.changes.map(\.arguments) == [["config", "set", "--repo", "signing.behavior", "drop"]])
+    }
+
+    /// Where jj sets nothing, the fields start from git's global config,
+    /// which jj doesn't read, so one Save makes jj commit and sign as git
+    /// does.
+    @Test func jjsPopoverStartsFromGitsConfigWhereJJSetsNothing() {
+        let git = identity(signs: true, format: "openpgp", key: "C9D234AD603D77DE")
+        let editor = IdentityEditor(identity: jjIdentity(name: nil, email: nil), defaultIdentity: git, globalFiles: globalFiles)
+        #expect(editor.name == "Sam Rivera")
+        #expect(editor.signing == .openPGP)
+        #expect(editor.key == "C9D234AD603D77DE")
+        #expect(editor.changes.map(\.arguments) == [
+            ["config", "set", "--repo", "user.name", "Sam Rivera"],
+            ["config", "set", "--repo", "user.email", "sam@rivera.dev"],
+            ["config", "set", "--repo", "signing.behavior", "own"],
+            ["config", "set", "--repo", "signing.backend", "gpg"],
+            ["config", "set", "--repo", "signing.key", "C9D234AD603D77DE"],
+        ])
+        #expect(editor.filledNote == "Filled in from your git config, which jj doesn't read. Save to give jj the same settings.")
+
+        // jj's own values stay, and so does signing that jj already sets.
+        let own = IdentityEditor(identity: jjIdentity(backend: "none"), defaultIdentity: git, globalFiles: globalFiles)
+        #expect(own.signing == nil)
+        #expect(own.changes.isEmpty)
+        #expect(own.filledNote == nil)
+
+        // An SSH key in an agent loses git's `key::`, and SSH without a key
+        // isn't filled in, since jj has nothing that picks one.
+        let agent = IdentityEditor(identity: jjIdentity(), defaultIdentity: identity(signs: true, format: "ssh", key: "key::ssh-ed25519 AAAAC3Nz"), globalFiles: globalFiles)
+        #expect(agent.key == "ssh-ed25519 AAAAC3Nz")
+        let keyless = IdentityEditor(identity: jjIdentity(), defaultIdentity: identity(signs: true, format: "ssh"), globalFiles: globalFiles)
+        #expect(keyless.signing == nil)
+    }
+
+    /// Use Global removes the repository's own value, and the field shows
+    /// what jj's user config says.
+    @Test func jjsUseGlobalGoesBackToJJsUserConfig() {
+        let own = jjIdentity(email: "sam@oss.example", emailFrom: jjRepo, backend: "gpg", behavior: "own", signingFrom: jjRepo, user: jjIdentity())
+        let editor = IdentityEditor(identity: own, defaultIdentity: identity(email: "git@example.com"), globalFiles: globalFiles)
+        #expect(editor.labelWords(.email) == "set in this repository")
+        #expect(editor.canUseGlobal(.email))
+        editor.useGlobal(.email)
+        #expect(editor.email == "sam@rivera.dev")
+        #expect(editor.changes.map(\.arguments) == [["config", "unset", "--repo", "user.email"]])
+        // Sign commits' Use Global removes both of its settings, and jj's
+        // user config doesn't sign.
+        editor.signingKeys.filter(editor.canUseGlobal).forEach(editor.useGlobal)
+        #expect(editor.signing == nil)
+        #expect(editor.changes.map(\.arguments) == [
+            ["config", "unset", "--repo", "user.email"],
+            ["config", "unset", "--repo", "signing.behavior"],
+            ["config", "unset", "--repo", "signing.backend"],
+        ])
+        #expect(editor.useGlobalChange(.email).shown == "jj config unset --repo user.email")
+    }
+
+    @Test func jjsPopoverSaysWhatJJsUserConfigWontChange() {
+        let workspace = jjIdentity(email: "sam@oss.example", emailFrom: ConfigOrigin(scope: .worktree, file: "/w"))
+        let editor = IdentityEditor(identity: workspace, defaultIdentity: identity(), globalFiles: globalFiles)
+        editor.place = .everyRepository
+        editor.email = "sam@new.example"
+        #expect(editor.shadowNote == "This workspace sets its own email, so saving it for every repository won't change it here.")
     }
 
     @Test func settingsHasNoUseGlobalForJJ() {

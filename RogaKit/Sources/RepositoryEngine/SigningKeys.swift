@@ -35,9 +35,22 @@ public enum SigningKeys {
         in directory: String,
         home: String = NSHomeDirectory()
     ) async -> Listing {
+        let found = await SigningPrograms.find(git: git, programs: programs, in: directory)
+        return await list(format, found: found, programs: programs, home: home)
+    }
+
+    /// The keys for a format, with the programs git's or jj's settings name
+    /// (decision 162). A key is written as that tool's config needs it.
+    @concurrent
+    public static func list(
+        _ format: CommitIdentity.SigningFormat,
+        found: SigningPrograms.Found,
+        programs: Programs,
+        home: String = NSHomeDirectory()
+    ) async -> Listing {
         switch format {
-        case .ssh: await ssh(git: git, programs: programs, in: directory, home: home)
-        case .openPGP: await openPGP(git: git, programs: programs, in: directory)
+        case .ssh: await ssh(found: found, programs: programs, home: home)
+        case .openPGP: await openPGP(found.openPGP, programs: programs)
         case .x509: Listing(keys: [])
         }
     }
@@ -54,13 +67,14 @@ public enum SigningKeys {
     /// `~/.ssh` whose private key is beside it or in the agent, then the
     /// agent's other keys. A file is written as its path, and a key that's
     /// only in an agent as `key::` and the key, since git needs one or the
-    /// other. When `gpg.ssh.program` is 1Password's `op-ssh-sign`, the keys
+    /// other, or for jj as the key alone. When `gpg.ssh.program`, or jj's
+    /// `signing.backends.ssh.program`, is 1Password's `op-ssh-sign`, the keys
     /// in the agent that `~/.ssh/config` names come too, since that program
     /// signs through it; otherwise git couldn't reach them.
-    static func ssh(git: Git, programs: Programs, in directory: String, home: String) async -> Listing {
+    static func ssh(found: SigningPrograms.Found, programs: Programs, home: String) async -> Listing {
         let folder = (home as NSString).appendingPathComponent(".ssh")
-        let sshProgram = await configValue("gpg.ssh.program", git: git, in: directory)
-        let usesOnePassword = sshProgram.map { ($0 as NSString).lastPathComponent == "op-ssh-sign" } ?? false
+        let setting = found.source.keys(.ssh)[0]
+        let usesOnePassword = (found.ssh.named as NSString).lastPathComponent == "op-ssh-sign"
         let agent = await agentKeys(programs: programs, socket: nil)
         let inAgent = Set(agent.map(\.fingerprint))
         var keys: [SigningKey] = []
@@ -77,19 +91,19 @@ public enum SigningKeys {
             keys.append(fileKey(key, shown: "~/.ssh/" + file))
         }
         for key in agent where seen.insert(key.fingerprint).inserted {
-            keys.append(agentKey(key, place: "in the agent"))
+            keys.append(agentKey(key, place: "in the agent", source: found.source))
         }
 
         let config = try? String(contentsOfFile: (folder as NSString).appendingPathComponent("config"), encoding: .utf8)
         let identityAgent = config.flatMap { SSHConfigParser.identityAgent(in: $0, home: home) }
         if usesOnePassword, let identityAgent {
             for key in await agentKeys(programs: programs, socket: identityAgent) where seen.insert(key.fingerprint).inserted {
-                keys.append(agentKey(key, place: "in 1Password"))
+                keys.append(agentKey(key, place: "in 1Password", source: found.source))
             }
         }
 
         let reason = if identityAgent != nil, !usesOnePassword {
-            "No keys in ~/.ssh or the agent. The agent ~/.ssh/config names signs only when gpg.ssh.program is its own program, as 1Password's op-ssh-sign is."
+            "No keys in ~/.ssh or the agent. The agent ~/.ssh/config names signs only when \(setting) is its own program, as 1Password's op-ssh-sign is."
         } else {
             "No keys in ~/.ssh or the agent. Make one, or type a key's path."
         }
@@ -108,9 +122,9 @@ public enum SigningKeys {
         )
     }
 
-    private static func agentKey(_ key: SSHPublicKey, place: String) -> SigningKey {
+    private static func agentKey(_ key: SSHPublicKey, place: String, source: SigningPrograms.Source) -> SigningKey {
         SigningKey(
-            value: key.literal,
+            value: source == .jj ? key.line : key.literal,
             title: key.comment.isEmpty ? "\(key.typeName) key" : key.comment,
             details: [key.typeName, place] + touch(key),
             fingerprint: key.fingerprint,
@@ -141,11 +155,11 @@ public enum SigningKeys {
     // MARK: OpenPGP
 
     /// The OpenPGP keys `gpg` can sign with, written as their fingerprints.
-    /// It runs the program `gpg.program` names, or `gpg` from git's `PATH`
-    /// and where installers put it.
-    static func openPGP(git: Git, programs: Programs, in directory: String) async -> Listing {
-        let named = await configValue("gpg.program", git: git, in: directory) ?? "gpg"
-        guard let gpg = program(named, programs: programs) else {
+    /// It runs the program git's or jj's settings name, or `gpg` from git's
+    /// `PATH` and where installers put it.
+    static func openPGP(_ found: SigningPrograms.Program, programs: Programs) async -> Listing {
+        let named = found.named
+        guard let gpg = found.path else {
             return Listing(keys: [], emptyReason: "Couldn't find \(named) to list your keys. Type a key ID or fingerprint.")
         }
         var command = ProgramCommand(gpg, OpenPGPKeyParser.arguments)
@@ -191,16 +205,6 @@ public enum SigningKeys {
     static func find(_ name: String, programs: Programs, wellKnown: [String]) -> String? {
         ExecutableSearch.candidates(named: [name], searchPath: programs.environment["PATH"] ?? "", wellKnown: wellKnown).first
     }
-
-    /// A setting's value as git reads it in `directory`, or nil when it isn't
-    /// set or git can't say.
-    static func configValue(_ key: String, git: Git, in directory: String) async -> String? {
-        var command = GitCommand(["config", "--get", key], in: directory)
-        command.successStatuses = [0, 1]
-        guard let output = try? await git.run(command).output else { return nil }
-        let value = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? nil : value
-    }
 }
 
 extension RepositorySession {
@@ -208,6 +212,10 @@ extension RepositorySession {
     /// the programs its config says git signs with (decision 106).
     @concurrent
     public nonisolated func signingKeys(_ format: CommitIdentity.SigningFormat) async -> SigningKeys.Listing {
-        await SigningKeys.list(format, git: git, programs: Programs(sharingWith: git), in: location.commonDirectory)
+        let programs = Programs(sharingWith: git)
+        if location.jjRepository != nil {
+            return await SigningKeys.list(format, found: await signingPrograms(), programs: programs)
+        }
+        return await SigningKeys.list(format, git: git, programs: programs, in: location.commonDirectory)
     }
 }

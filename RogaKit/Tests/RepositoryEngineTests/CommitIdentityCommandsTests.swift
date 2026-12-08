@@ -131,4 +131,36 @@ struct CommitIdentityCommandsTests {
         #expect(Change.unset(.email, in: .repository).arguments == ["config", "--local", "--unset", "user.email"])
         #expect(Change.set(.signsCommits, "false", in: .everyRepository).arguments == ["config", "--global", "commit.gpgsign", "false"])
     }
+
+    /// In a jj repository the same changes run `jj config`, in jj's keys and
+    /// values (decision 162).
+    @Test func saysWhatSavingRunsInJJ() {
+        typealias Change = CommitIdentityCommands.Change
+        #expect(Change.set(.email, "sam@acme.com", in: .repository, tool: .jj).arguments == ["config", "set", "--repo", "user.email", "sam@acme.com"])
+        #expect(Change.set(.name, "Sam Rivera", in: .everyRepository, tool: .jj).arguments == ["config", "set", "--user", "user.name", "Sam Rivera"])
+        #expect(Change.unset(.email, in: .repository, tool: .jj).arguments == ["config", "unset", "--repo", "user.email"])
+        // On signs your own changes, and off signs none.
+        #expect(Change.set(.signsCommits, "true", in: .repository, tool: .jj).arguments == ["config", "set", "--repo", "signing.behavior", "own"])
+        #expect(Change.set(.signsCommits, "false", in: .repository, tool: .jj).arguments == ["config", "set", "--repo", "signing.behavior", "drop"])
+        // The format is the program that signs it.
+        #expect(Change.set(.signingFormat, "openpgp", in: .repository, tool: .jj).arguments == ["config", "set", "--repo", "signing.backend", "gpg"])
+        #expect(Change.set(.signingFormat, "x509", in: .repository, tool: .jj).arguments.last == "gpgsm")
+        #expect(Change.set(.signingFormat, "ssh", in: .repository, tool: .jj).arguments.last == "ssh")
+        // An agent's key goes without git's `key::`, and a path as it is.
+        #expect(Change.set(.signingKey, "key::ssh-ed25519 AAAAC3Nz sam@laptop", in: .repository, tool: .jj).arguments == ["config", "set", "--repo", "signing.key", "ssh-ed25519 AAAAC3Nz sam@laptop"])
+        #expect(Change.set(.signingKey, "~/.ssh/id_ed25519.pub", in: .repository, tool: .jj).arguments.last == "~/.ssh/id_ed25519.pub")
+    }
+
+    /// jj reads a value as TOML when it can, so what TOML would read as
+    /// something other than a string is quoted.
+    @Test func quotesWhatTOMLWouldReadAsSomethingElse() {
+        #expect(CommitIdentityCommands.tomlValue("sam@acme.com") == "sam@acme.com")
+        #expect(CommitIdentityCommands.tomlValue("Sam Rivera") == "Sam Rivera")
+        #expect(CommitIdentityCommands.tomlValue("C9D234AD603D77DE") == "C9D234AD603D77DE")
+        #expect(CommitIdentityCommands.tomlValue("0x4ED556E9729E000F") == #""0x4ED556E9729E000F""#)
+        #expect(CommitIdentityCommands.tomlValue("4ED556E9729E000F") == #""4ED556E9729E000F""#)
+        #expect(CommitIdentityCommands.tomlValue("true") == #""true""#)
+        #expect(CommitIdentityCommands.tomlValue(#""Q" Doe"#) == #""\"Q\" Doe""#)
+        #expect(CommitIdentityCommands.tomlValue(#"[x]\y"#) == #""[x]\\y""#)
+    }
 }

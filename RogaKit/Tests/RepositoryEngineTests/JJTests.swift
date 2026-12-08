@@ -124,7 +124,9 @@ struct JJParsingTests {
 
             """#
         let identity = try JJStateParser.identity(text, userConfig: "/h/.config/jj/config.toml", command: command)
-        #expect(identity.maker == .jj(userConfig: "/h/.config/jj/config.toml"))
+        #expect(identity.isJJ)
+        #expect(identity.jjUser?.shownName == #"Pat "Q" Doe"#)
+        #expect(identity.jjUser?.shownEmail == nil)
         #expect(identity.shownName == #"Pat "Q" Doe"#)
         #expect(identity.shownEmail == "pat@work.example")
         #expect(identity.name?.origin == ConfigOrigin(scope: .global, file: "/h/.config/jj/config.toml"))
@@ -142,6 +144,64 @@ struct JJParsingTests {
         // jj won't push a change without both.
         #expect(odd.problem == .noJJUser)
         #expect(try JJStateParser.identity("", userConfig: nil, command: command).problem == .noJJUser)
+    }
+
+    /// How jj signs comes from its own `signing.*`, and what the user config
+    /// says on its own comes too, for Use Global (decision 162).
+    @Test func readsHowJJSignsAndWhatItsUserConfigSays() throws {
+        let user = "/h/.config/jj/config.toml"
+        let repo = "/h/.config/jj/repos/c79d/config.toml"
+        let text = #"""
+            {"name":"user.name","value":"Pat Doe","source":"user","path":"/h/.config/jj/config.toml","overridden":false}
+            {"name":"user.email","value":"pat@example.com","source":"user","path":"/h/.config/jj/config.toml","overridden":true}
+            {"name":"signing.behavior","value":"own","source":"user","path":"/h/.config/jj/config.toml","overridden":false}
+            {"name":"user.email","value":"pat@work.example","source":"repo","path":"/h/.config/jj/repos/c79d/config.toml","overridden":false}
+            {"name":"signing.backend","value":"ssh","source":"repo","path":"/h/.config/jj/repos/c79d/config.toml","overridden":false}
+            {"name":"signing.key","value":"ssh-ed25519 AAAAC3Nz","source":"repo","path":"/h/.config/jj/repos/c79d/config.toml","overridden":false}
+            {"name":"operation.hostname","value":"laptop","source":"env","path":null,"overridden":false}
+
+            """#
+        let identity = try JJStateParser.identity(text, userConfig: user, command: command)
+        #expect(identity.shownEmail == "pat@work.example")
+        #expect(identity.email?.origin == ConfigOrigin(scope: .local, file: repo))
+        #expect(identity.signs)
+        #expect(identity.format == .ssh)
+        #expect(identity.key == "ssh-ed25519 AAAAC3Nz")
+        #expect(identity.problem == nil)
+        // The user config alone has the email the repository's hides, and
+        // no backend, so it doesn't sign.
+        let alone = try #require(identity.jjUser)
+        #expect(alone.shownEmail == "pat@example.com")
+        #expect(alone.email?.origin == ConfigOrigin(scope: .global, file: user))
+        #expect(alone.configuredFormat == nil)
+        #expect(!alone.signs)
+    }
+
+    /// jj signs new changes only with a backend and `own` or `force`. Its
+    /// default, `keep`, and `drop` don't, and `none` turns signing off.
+    @Test func jjSignsWithABackendAndOwnOrForce() {
+        func identity(backend: String?, behavior: String?, key: String? = nil) -> CommitIdentity {
+            let origin = ConfigOrigin(scope: .global)
+            return CommitIdentity(
+                name: .init("Pat", origin: origin),
+                email: .init("pat@example.com", origin: origin),
+                signingKey: key.map { .init($0, origin: origin) },
+                signsCommits: behavior.map { .init($0, origin: origin) },
+                signingFormat: backend.map { .init($0, origin: origin) },
+                maker: .jj(userConfig: nil)
+            )
+        }
+        #expect(identity(backend: "gpg", behavior: "own").signs)
+        #expect(identity(backend: "gpgsm", behavior: "force").format == .x509)
+        #expect(!identity(backend: "gpg", behavior: "keep").signs)
+        #expect(!identity(backend: "gpg", behavior: "drop").signs)
+        #expect(!identity(backend: "none", behavior: "own").signs)
+        #expect(!identity(backend: nil, behavior: "own").signs)
+        #expect(identity(backend: nil, behavior: nil).configuredFormat == nil)
+        // jj has no command that picks an SSH key, so one is needed.
+        #expect(identity(backend: "ssh", behavior: "own").problem == .noJJSigningKey)
+        #expect(identity(backend: "ssh", behavior: "own", key: "~/.ssh/id.pub").problem == nil)
+        #expect(identity(backend: "ssh", behavior: "drop").problem == nil)
     }
 
     @Test func historyLeavesOutOnlyItsOwnWorkingCopy() {
@@ -450,11 +510,86 @@ struct JJReadingTests {
         environment["JJ_CONFIG"] = empty
         let noUser = Git(installation: try await TestGit.installation(), log: CommandLog(), environment: environment)
         let missing = try await RepositorySession.open(containing: repository.main, git: noUser).identity()
-        #expect(missing.maker == .jj(userConfig: empty))
+        guard case .jj(let userConfig, _) = missing.maker else {
+            Issue.record("Expected jj's identity, got \(missing.maker)")
+            return
+        }
+        #expect(userConfig == empty)
         #expect(missing.shownEmail == nil)
         #expect(missing.problem == .noJJUser)
         // Reading it adds nothing to jj's operation log.
         #expect(try repository.operationCount() == before)
+    }
+
+    /// The identity popover writes jj's config in a jj repository, with a
+    /// user config and a folder for repositories' configs of the test's own
+    /// (decision 162).
+    @Test func changesTheIdentityInJJsConfig() async throws {
+        let repository = try await JJRepository.make()
+        let userConfig = repository.root + "/jj-user.toml"
+        try "[user]\nname = \"Sam Lee\"\nemail = \"sam.lee@example.com\"\n".write(toFile: userConfig, atomically: true, encoding: .utf8)
+        var environment = TestGit.isolatedEnvironment
+        environment["JJ_CONFIG"] = userConfig
+        // jj keeps a repository's config in a folder of its own under here.
+        environment["XDG_CONFIG_HOME"] = repository.root + "/xdg"
+        let git = Git(installation: try await TestGit.installation(), log: CommandLog(), environment: environment)
+        let session = try await RepositorySession.open(containing: repository.agent, git: git)
+        let before = try repository.operationCount()
+
+        try await session.changeIdentity([
+            .set(.email, "sam@oss.example", in: .repository, tool: .jj),
+            .set(.signsCommits, "true", in: .repository, tool: .jj),
+            .set(.signingFormat, "openpgp", in: .repository, tool: .jj),
+            // A key ID that TOML would read as a number unless it's quoted.
+            .set(.signingKey, "0x4ED556E9729E000F", in: .repository, tool: .jj),
+            // Removing what isn't set does nothing.
+            .unset(.name, in: .repository, tool: .jj),
+        ])
+        let identity = try await session.identity()
+        #expect(identity.shownName == "Sam Lee")
+        #expect(identity.shownEmail == "sam@oss.example")
+        #expect(identity.email?.origin.scope == .local)
+        #expect(identity.signs)
+        #expect(identity.format == .openPGP)
+        #expect(identity.key == "0x4ED556E9729E000F")
+        #expect(identity.jjUser?.shownEmail == "sam.lee@example.com")
+        // Writing jj's config adds nothing to its operation log.
+        #expect(try repository.operationCount() == before)
+
+        // Off is `drop`, and Use Global removes the repository's email.
+        try await session.changeIdentity([
+            .set(.signsCommits, "false", in: .repository, tool: .jj),
+            .unset(.email, in: .repository, tool: .jj),
+        ])
+        let after = try await session.identity()
+        #expect(!after.signs)
+        #expect(after.signsCommits?.value == "drop")
+        #expect(after.format == .openPGP)
+        #expect(after.shownEmail == "sam.lee@example.com")
+        #expect(try String(contentsOfFile: userConfig, encoding: .utf8).contains("sam.lee@example.com"))
+    }
+
+    /// The signing programs are jj's own in a jj repository, whatever git's
+    /// config names.
+    @Test func namesTheProgramsJJSignsWith() async throws {
+        let repository = try await JJRepository.make()
+        let userConfig = repository.root + "/jj-user.toml"
+        try "[signing.backends.ssh]\nprogram = \"/nowhere/op-ssh-sign\"\n".write(toFile: userConfig, atomically: true, encoding: .utf8)
+        var environment = TestGit.isolatedEnvironment
+        environment["JJ_CONFIG"] = userConfig
+        environment["XDG_CONFIG_HOME"] = repository.root + "/xdg"
+        let git = Git(installation: try await TestGit.installation(), log: CommandLog(), environment: environment)
+        _ = try await git.run(GitCommand(["config", "gpg.ssh.program", "/nowhere/git-signer"], in: repository.main))
+        let session = try await RepositorySession.open(containing: repository.main, git: git)
+
+        let found = await session.signingPrograms()
+        #expect(found.source == .jj)
+        #expect(found.ssh.named == "/nowhere/op-ssh-sign")
+        #expect(found.ssh.setting == "signing.backends.ssh.program")
+        #expect(found.ssh.hint == "Can't find /nowhere/op-ssh-sign (set by signing.backends.ssh.program)")
+        #expect(found.openPGP.named == "gpg")
+        let planned = await session.newKeyPlan(.ssh, name: "Sam", email: "sam@example.com")
+        #expect(planned == .unavailable("signing.backends.ssh.program is 1Password's op-ssh-sign, which signs only with keys in 1Password, so make the key there."))
     }
 
     @Test func aRepositoryJJDoesntShareHasNoJJState() async throws {

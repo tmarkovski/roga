@@ -41,7 +41,7 @@ roga/
 │   │   │   ├── Worktree.swift          a worktree's folder, HEAD and branch
 │   │   │   ├── CommitInfo.swift        a commit's parents, author, committer and message, and its jj change, decision 141
 │   │   │   ├── ChangeID.swift          a jj change ID, and the one jj derives from a commit git made, decision 141
-│   │   │   ├── CommitIdentity.swift    who a repository's commits go out as and how they're signed, with where git found each setting, decision 103, or jj's user in a jj repository, decision 142
+│   │   │   ├── CommitIdentity.swift    who a repository's commits go out as and how they're signed, with where git found each setting, decision 103, or jj's user and how jj signs in a jj repository, decisions 142 and 162
 │   │   │   ├── SignatureCheck.swift    what git found when it checked a commit's signature, and reading log --format=%G?, decision 104, and the key that made it, decision 117
 │   │   │   ├── SigningKey.swift        a key on this Mac that can sign commits, which the Key field offers, decision 106
 │   │   │   ├── KeyHost.swift           GitHub or GitLab, from a remote's host, and the page for adding a key there, decision 108
@@ -110,7 +110,7 @@ roga/
 │   │   │   ├── Stashes.swift           stashing, and putting back, deleting and branching from a stash, decision 81
 │   │   │   ├── StagedChanges.swift     what's staged, cut down to what an agent can read quickly
 │   │   │   ├── SubmoduleLoader.swift   listing a worktree's submodules, reading a checkout for its rows and its panel, and updating it, decision 75
-│   │   │   ├── CommitIdentityCommands.swift reading who commits go out as, in a repository and outside any, and changing it with git config, decision 103, and in a jj repository reading jj's user, decision 142
+│   │   │   ├── CommitIdentityCommands.swift reading who commits go out as, in a repository and outside any, and changing it with git config, decision 103, and in a jj repository with jj config, decisions 142 and 162
 │   │   │   ├── SigningKeys.swift       listing the SSH and OpenPGP keys git can sign with, with ssh-add and gpg, decision 106
 │   │   │   ├── AllowedSigners.swift    trusting your own SSH key for checking signatures, in gpg.ssh.allowedSignersFile, decision 107
 │   │   │   ├── SigningPrograms.swift   whether the program git signs with for each format is on this Mac, decision 108
@@ -179,7 +179,7 @@ roga/
 │   │   │   ├── Agents/                 finding agents, the marks, and what each worktree's agents are doing
 │   │   │   ├── Workspace/              windows, finding git, the sidebar, the saved list of repositories and the update notice
 │   │   │   ├── Repository/             the repository model, panels, the refs panel, commit details
-│   │   │   ├── Identity/               who commits go out as: the title row's person, the message box's line and warnings, and the popover (decisions 103 and 105), its Key field's keys as cards (decision 106) with New SSH Key… and New OpenPGP Key… and the faded formats (decision 108), and the commit panel's Signature line (decision 104) with Trust This Key… (decision 107) and the chevron that copies the key or adds it to GitHub (decision 117), and jj's user in a jj repository with the commands that set it (decision 142)
+│   │   │   ├── Identity/               who commits go out as: the title row's person, the message box's line and warnings, and the popover (decisions 103 and 105), its Key field's keys as cards (decision 106) with New SSH Key… and New OpenPGP Key… and the faded formats (decision 108), and the commit panel's Signature line (decision 104) with Trust This Key… (decision 107) and the chevron that copies the key or adds it to GitHub (decision 117), and the same popover in a jj repository, which writes jj's config and starts from git's where jj sets nothing (decision 162)
 │   │   │   ├── Dialogs/                the sheet for everything Roga asks or reports, with its command (decision 29)
 │   │   │   ├── House/                  the house's joints, its animations and drawing them (decision 21), and the wordmark
 │   │   │   ├── Commands/               menus and keyboard shortcuts

@@ -3,7 +3,8 @@ import Foundation
 /// Who a repository's commits go out as, and whether they're signed, as git's
 /// config says for it (decision 103). Roga reads it with one `git config` and
 /// changes it with `git config`, so it keeps no profiles of its own. In a jj
-/// repository it's jj's user, which jj's config says (decision 142).
+/// repository it's jj's user and how jj signs, which jj's config says and
+/// `jj config set` changes (decisions 142 and 162).
 public struct CommitIdentity: Sendable, Hashable {
     /// A setting's value, and where git found it.
     public struct Setting: Sendable, Hashable {
@@ -38,6 +39,23 @@ public struct CommitIdentity: Sendable, Hashable {
             case .x509: "X.509"
             }
         }
+
+        /// jj's `signing.backend` for the format, which names the program
+        /// rather than the format: gpg signs OpenPGP and gpgsm signs X.509.
+        public var jjBackend: String {
+            switch self {
+            case .openPGP: "gpg"
+            case .ssh: "ssh"
+            case .x509: "gpgsm"
+            }
+        }
+
+        /// The format a `signing.backend` signs in, or nil for `none` and
+        /// anything jj doesn't know.
+        public init?(jjBackend: String) {
+            guard let format = Self.allCases.first(where: { $0.jjBackend == jjBackend.lowercased() }) else { return nil }
+            self = format
+        }
     }
 
     /// What would go wrong with a commit made now.
@@ -52,17 +70,20 @@ public struct CommitIdentity: Sendable, Hashable {
         /// jj has no `user.name` or no `user.email`, so the changes it makes
         /// have none, and it won't push them.
         case noJJUser
+        /// jj signs with SSH, but `signing.key` names no key, so every jj
+        /// command that records the files or writes a change fails.
+        case noJJSigningKey
     }
 
     /// `user.name`
     public var name: Setting?
     /// `user.email`
     public var email: Setting?
-    /// `user.signingkey`
+    /// `user.signingkey`, or jj's `signing.key`.
     public var signingKey: Setting?
-    /// `commit.gpgsign`
+    /// `commit.gpgsign`, or jj's `signing.behavior`, which says when jj signs.
     public var signsCommits: Setting?
-    /// `gpg.format`
+    /// `gpg.format`, or jj's `signing.backend`, which names the program.
     public var signingFormat: Setting?
     /// `gpg.ssh.defaultKeyCommand`, which picks an SSH key when no key is set.
     public var defaultKeyCommand: Setting?
@@ -70,12 +91,18 @@ public struct CommitIdentity: Sendable, Hashable {
     public var maker: Maker
 
     /// What makes a repository's commits.
-    public enum Maker: Sendable, Hashable {
+    public indirect enum Maker: Sendable, Hashable {
         case git
         /// jj, which reads its own `user.name` and `user.email` rather than
-        /// git's, and signs as its own config says (decision 142). It's the
-        /// file `jj config set --user` writes to, when jj says.
-        case jj(userConfig: String?)
+        /// git's, and signs as its own config says (decisions 142 and 162).
+        ///
+        /// - Parameters:
+        ///   - userConfig: The file `jj config set --user` writes to, when
+        ///     jj says.
+        ///   - user: What jj's user config alone says, which a repository
+        ///     gets when it sets nothing of its own, as git's global config
+        ///     is for git. Nil when it wasn't read.
+        case jj(userConfig: String?, user: CommitIdentity? = nil)
     }
 
     public init(
@@ -101,6 +128,11 @@ public struct CommitIdentity: Sendable, Hashable {
         if case .jj = maker { true } else { false }
     }
 
+    /// What jj's user config alone says, in a jj repository.
+    public var jjUser: CommitIdentity? {
+        if case .jj(_, let user) = maker { user } else { nil }
+    }
+
     /// The name commits carry, when one is set.
     public var shownName: String? { name?.text }
     /// The email commits carry, when one is set.
@@ -110,22 +142,44 @@ public struct CommitIdentity: Sendable, Hashable {
     /// Whether `gpg.ssh.defaultKeyCommand` picks an SSH key when none is set.
     public var hasDefaultKeyCommand: Bool { defaultKeyCommand?.text != nil }
 
-    /// Whether commits are signed, as git reads `commit.gpgsign`.
+    /// Whether commits are signed, as git reads `commit.gpgsign`. jj signs
+    /// the changes it makes when `signing.backend` names a program and
+    /// `signing.behavior` is `own`, which signs your own, or `force`, which
+    /// signs every one. Its default, `keep`, only signs again what was
+    /// signed, and `drop` signs nothing.
     public var signs: Bool {
         guard let signsCommits else { return false }
+        if isJJ {
+            guard configuredFormat != nil, let behavior = signsCommits.text?.lowercased() else { return false }
+            return behavior == "own" || behavior == "force"
+        }
         return Self.isTrue(signsCommits.value)
     }
 
-    /// How commits would be signed, which is OpenPGP unless `gpg.format`
-    /// says otherwise.
+    /// The format a config names: `gpg.format`, which is OpenPGP when it's
+    /// not set, or jj's `signing.backend`, which is nil until it names a
+    /// program, since jj's default is `none`.
+    public var configuredFormat: SigningFormat? {
+        let text = signingFormat?.text
+        if isJJ { return text.flatMap(SigningFormat.init(jjBackend:)) }
+        return text.flatMap { SigningFormat(rawValue: $0.lowercased()) } ?? .openPGP
+    }
+
+    /// How commits would be signed, which is OpenPGP unless the config says
+    /// otherwise.
     public var format: SigningFormat {
-        signingFormat?.text.flatMap { SigningFormat(rawValue: $0.lowercased()) } ?? .openPGP
+        configuredFormat ?? .openPGP
     }
 
     /// What would go wrong with a commit made now, or nil when nothing would.
     public var problem: Problem? {
-        // jj needs both, and Roga doesn't read how jj signs.
-        if isJJ { return shownName == nil || shownEmail == nil ? .noJJUser : nil }
+        // jj needs both. It has no command that picks an SSH key, as
+        // gpg.ssh.defaultKeyCommand does for git.
+        if isJJ {
+            if shownName == nil || shownEmail == nil { return .noJJUser }
+            if signs, format == .ssh, key == nil { return .noJJSigningKey }
+            return nil
+        }
         if shownEmail == nil { return .noEmail }
         if signs, format == .ssh, key == nil, !hasDefaultKeyCommand { return .noSigningKey }
         return nil
@@ -139,7 +193,7 @@ public struct CommitIdentity: Sendable, Hashable {
 
     /// How git reads a boolean: a key with no `=` is true, and so are `true`,
     /// `yes`, `on` and any number but 0.
-    static func isTrue(_ value: String?) -> Bool {
+    public static func isTrue(_ value: String?) -> Bool {
         guard let value else { return true }
         switch value.trimmingCharacters(in: .whitespaces).lowercased() {
         case "true", "yes", "on": return true

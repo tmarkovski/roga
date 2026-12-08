@@ -3,31 +3,79 @@ import GitCore
 import GitRunner
 
 /// Reads who a repository's commits go out as, and changes it, with `git
-/// config` alone (decision 103). Roga keeps no profiles, so the command line
-/// and Roga always agree.
+/// config` alone (decision 103), or in a jj repository with `jj config set`
+/// (decision 162). Roga keeps no profiles, so the command line and Roga
+/// always agree.
 public enum CommitIdentityCommands {
-    /// Where a change is written: the repository's own config, which is
-    /// shared by all its worktrees, or the user's global config, which every
-    /// repository that doesn't set its own reads.
-    public enum Place: Sendable, Hashable {
-        case repository
-        case everyRepository
+    /// What a change is written with: `git config`, or `jj config` in a jj
+    /// repository, since jj reads none of git's settings.
+    public enum Tool: Sendable, Hashable {
+        case git
+        case jj
 
-        var option: String {
+        /// The tool that writes an identity's settings.
+        public init(_ identity: CommitIdentity) {
+            self = identity.isJJ ? .jj : .git
+        }
+
+        /// The command's name, as it's typed.
+        public var name: String {
             switch self {
-            case .repository: "--local"
-            case .everyRepository: "--global"
+            case .git: "git"
+            case .jj: "jj"
             }
         }
     }
 
-    /// The settings the identity popover changes, by their keys.
+    /// Where a change is written: the repository's own config, which is
+    /// shared by all its worktrees or workspaces, or the user's config,
+    /// which every repository that doesn't set its own reads.
+    public enum Place: Sendable, Hashable {
+        case repository
+        case everyRepository
+
+        func option(for tool: Tool) -> String {
+            switch (self, tool) {
+            case (.repository, .git): "--local"
+            case (.everyRepository, .git): "--global"
+            case (.repository, .jj): "--repo"
+            case (.everyRepository, .jj): "--user"
+            }
+        }
+    }
+
+    /// The settings the identity popover changes, by git's keys.
     public enum Key: String, Sendable, Hashable, CaseIterable {
         case name = "user.name"
         case email = "user.email"
         case signsCommits = "commit.gpgsign"
         case signingFormat = "gpg.format"
         case signingKey = "user.signingkey"
+
+        /// The key in a tool's config.
+        public func name(for tool: Tool) -> String {
+            guard tool == .jj else { return rawValue }
+            return switch self {
+            case .name, .email: rawValue
+            case .signsCommits: "signing.behavior"
+            case .signingFormat: "signing.backend"
+            case .signingKey: "signing.key"
+            }
+        }
+
+        /// A value as git writes it, as jj writes it: signing on is `own`,
+        /// which signs the changes you make, and off is `drop`, which signs
+        /// none, as git doesn't sign a commit it rebases while signing is
+        /// off. A format is the program that signs it, and an SSH key that's
+        /// only in an agent is the key alone, without git's `key::`.
+        public func jjValue(_ value: String) -> String {
+            switch self {
+            case .name, .email: value
+            case .signsCommits: CommitIdentity.isTrue(value) ? "own" : "drop"
+            case .signingFormat: CommitIdentity.SigningFormat(rawValue: value.lowercased())?.jjBackend ?? value
+            case .signingKey: value.hasPrefix("key::") ? String(value.dropFirst("key::".count)) : value
+            }
+        }
     }
 
     /// One change to a setting, in one place.
@@ -41,24 +89,60 @@ public enum CommitIdentityCommands {
         }
 
         public var key: Key
+        /// The value as git writes it, whatever the tool.
         public var action: Action
         public var place: Place
+        public var tool: Tool
 
-        public static func set(_ key: Key, _ value: String, in place: Place) -> Change {
-            Change(key: key, action: .set(value), place: place)
+        public static func set(_ key: Key, _ value: String, in place: Place, tool: Tool = .git) -> Change {
+            Change(key: key, action: .set(value), place: place, tool: tool)
         }
 
-        public static func unset(_ key: Key, in place: Place) -> Change {
-            Change(key: key, action: .unset, place: place)
+        public static func unset(_ key: Key, in place: Place, tool: Tool = .git) -> Change {
+            Change(key: key, action: .unset, place: place, tool: tool)
         }
 
-        /// What it runs, by its arguments after `git`.
+        /// What it runs, by its arguments after `git` or `jj`.
         public var arguments: [String] {
-            switch action {
-            case .set(let value): ["config", place.option, key.rawValue, value]
-            case .unset: ["config", place.option, "--unset", key.rawValue]
+            let option = place.option(for: tool)
+            let name = key.name(for: tool)
+            switch (action, tool) {
+            case (.set(let value), .git): return ["config", option, name, value]
+            case (.unset, .git): return ["config", option, "--unset", name]
+            case (.set(let value), .jj): return ["config", "set", option, name, CommitIdentityCommands.tomlValue(key.jjValue(value))]
+            case (.unset, .jj): return ["config", "unset", option, name]
             }
         }
+    }
+
+    /// A value as `jj config set` needs it. jj reads a value as TOML when it
+    /// can, and as a string when it can't, so a key ID such as `0x4ED5`
+    /// would be a number and `true` a boolean. Those are quoted as a TOML
+    /// string. The rest, such as a name, an email, a path or a backend, stay
+    /// as they are, since TOML can't read them.
+    static func tomlValue(_ value: String) -> String {
+        guard let first = value.unicodeScalars.first else { return #""""# }
+        let readsAsTOML = "\"'[{+-0123456789".unicodeScalars.contains(first)
+            || CharacterSet.whitespacesAndNewlines.contains(first)
+            || ["true", "false", "inf", "nan"].contains(value)
+        guard readsAsTOML else { return value }
+        var quoted = "\""
+        for scalar in value.unicodeScalars {
+            switch scalar {
+            case "\"": quoted += "\\\""
+            case "\\": quoted += "\\\\"
+            case "\n": quoted += "\\n"
+            case "\t": quoted += "\\t"
+            case "\r": quoted += "\\r"
+            default:
+                if scalar.value < 0x20 || scalar.value == 0x7F {
+                    quoted += String(format: "\\u%04X", scalar.value)
+                } else {
+                    quoted.unicodeScalars.append(scalar)
+                }
+            }
+        }
+        return quoted + "\""
     }
 
     /// Reads the identity of the repository in `directory`, which takes about
@@ -115,13 +199,20 @@ extension RepositorySession {
     /// - Throws: `JJUnavailable` in a jj repository without a jj Roga can run.
     @concurrent
     public nonisolated func identity() async throws -> CommitIdentity {
-        if let jjRepository = location.jjRepository {
-            // `<folder>/.jj/repo`
-            let folder = ((jjRepository as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
-            guard let reader = await jjAccess?.reader(in: folder) else { throw JJUnavailable.notFound }
-            return try await reader.identity()
-        }
+        if let reader = try await jjConfigReader() { return try await reader.identity() }
         return try await CommitIdentityCommands.read(git: git, in: location.commonDirectory)
+    }
+
+    /// A reader in jj's first workspace, whose config every workspace reads,
+    /// or nil in a repository jj doesn't share.
+    ///
+    /// - Throws: `JJUnavailable` in a jj repository without a jj Roga can run.
+    nonisolated func jjConfigReader() async throws -> JJReader? {
+        guard let jjRepository = location.jjRepository else { return nil }
+        // `<folder>/.jj/repo`
+        let folder = ((jjRepository as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
+        guard let reader = await jjAccess?.reader(in: folder) else { throw JJUnavailable.notFound }
+        return reader
     }
 
     /// Checks a commit's signature with gpg or ssh-keygen, as git's config
@@ -151,11 +242,14 @@ extension RepositorySession {
     }
 
     /// Changes who the repository's commits go out as, in its own config or
-    /// in the user's global config, in order.
+    /// in the user's global config, in order, with jj's config in a jj
+    /// repository (decision 162).
     ///
-    /// - Throws: `GitError` when git refuses, which says why.
+    /// - Throws: `GitError` or `JJError` when git or jj refuses, which says
+    ///   why.
     @concurrent
     public nonisolated func changeIdentity(_ changes: [CommitIdentityCommands.Change]) async throws {
+        if let reader = try await jjConfigReader() { return try await reader.changeConfig(changes) }
         try await CommitIdentityCommands.write(changes, git: git, directory: location.commonDirectory)
     }
 }

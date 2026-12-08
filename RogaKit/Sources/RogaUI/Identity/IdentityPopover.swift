@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import GitCore
+import GitRunner
 import IconUI
 import Observation
 import RepositoryEngine
@@ -8,7 +9,7 @@ import SwiftUI
 
 /// What the identity popover holds while someone changes it: the fields,
 /// where Save writes, and the exact `git config` commands that Save runs
-/// (decision 103).
+/// (decision 103), or `jj config` commands in a jj repository (decision 162).
 @Observable
 final class IdentityEditor {
     typealias Key = CommitIdentityCommands.Key
@@ -18,9 +19,15 @@ final class IdentityEditor {
     /// The identity as it was read when the popover opened.
     let identity: CommitIdentity
     /// What a repository gets when it sets nothing of its own, which Use
-    /// Global goes back to.
+    /// Global goes back to: git's global config, or in a jj repository,
+    /// jj's user config.
     let defaultIdentity: CommitIdentity?
     let globalFiles: GlobalConfigFiles
+    /// What writes the settings: git, or jj in a jj repository.
+    let tool: CommitIdentityCommands.Tool
+    /// The fields that start from git's global config, because jj sets none
+    /// of them and doesn't read git's.
+    private(set) var filledFromGit: Set<Key> = []
 
     var name: String { didSet { keepUsingGlobal(.name) } }
     var email: String { didSet { keepUsingGlobal(.email) } }
@@ -45,15 +52,51 @@ final class IdentityEditor {
     /// global one counts again.
     private(set) var usingGlobal: Set<Key> = []
 
+    /// - Parameter defaultIdentity: What git's global config says. In a jj
+    ///   repository, jj's user config is what Use Global goes back to, and
+    ///   the fields jj sets nothing for start from git's.
     init(identity: CommitIdentity, defaultIdentity: CommitIdentity?, globalFiles: GlobalConfigFiles = GlobalConfigFiles()) {
         self.identity = identity
-        self.defaultIdentity = defaultIdentity
+        self.defaultIdentity = identity.isJJ ? identity.jjUser : defaultIdentity
         self.globalFiles = globalFiles
+        tool = CommitIdentityCommands.Tool(identity)
         name = identity.shownName ?? ""
         email = identity.shownEmail ?? ""
         signs = identity.signs
         format = identity.format
         key = identity.key ?? ""
+        if identity.isJJ, let git = defaultIdentity { fill(from: git) }
+    }
+
+    /// Starts the fields jj sets nothing for from git's global config, so
+    /// that one Save makes jj commit as git does. Signing comes only when jj
+    /// sets neither how nor when it signs, and only with a key when it's
+    /// SSH, since jj has no command that picks one.
+    private func fill(from git: CommitIdentity) {
+        if identity.name == nil, let gitName = git.shownName {
+            name = gitName
+            filledFromGit.insert(.name)
+        }
+        if identity.email == nil, let gitEmail = git.shownEmail {
+            email = gitEmail
+            filledFromGit.insert(.email)
+        }
+        let key = identity.key ?? git.key
+        guard identity.signsCommits == nil, identity.signingFormat == nil, git.signs, git.format != .ssh || key != nil else { return }
+        signs = true
+        format = git.format
+        filledFromGit.formUnion([.signsCommits, .signingFormat])
+        if identity.key == nil, let key {
+            self.key = Key.signingKey.jjValue(key)
+            filledFromGit.insert(.signingKey)
+        }
+    }
+
+    /// What the popover says while fields that started from git's config
+    /// would be saved, or nil.
+    var filledNote: String? {
+        guard filledFromGit.contains(where: { isChanged($0) && shownKeys.contains($0) }) else { return nil }
+        return "Filled in from your git config, which jj doesn't read. Save to give jj the same settings."
     }
 
     /// The setting as it was read.
@@ -76,6 +119,7 @@ final class IdentityEditor {
     /// Removes the repository's own value when Save runs, and shows the
     /// global one in the meantime.
     func useGlobal(_ key: Key) {
+        filledFromGit.remove(key)
         usingGlobal.insert(key)
         let global = defaultIdentity ?? CommitIdentity()
         switch key {
@@ -90,7 +134,12 @@ final class IdentityEditor {
     /// Stops removing the repository's own value once the field says
     /// something other than the global value.
     private func keepUsingGlobal(_ key: Key) {
-        guard usingGlobal.contains(key), value(key, in: defaultIdentity ?? CommitIdentity()) != value(key) else { return }
+        guard usingGlobal.contains(key) else { return }
+        let global = defaultIdentity ?? CommitIdentity()
+        // The format the field shows, which is OpenPGP when jj's user config
+        // names no backend, as `useGlobal` puts in it.
+        let globalValue = key == .signingFormat ? global.format.rawValue : value(key, in: global)
+        guard globalValue != value(key) else { return }
         usingGlobal.remove(key)
     }
 
@@ -105,13 +154,15 @@ final class IdentityEditor {
         }
     }
 
-    /// What an identity says for a field, as git would write it.
+    /// What an identity says for a field, as git would write it. A jj
+    /// repository has no format until `signing.backend` names one, so
+    /// signing there always writes it.
     private func value(_ key: Key, in identity: CommitIdentity) -> String {
         switch key {
         case .name: identity.shownName ?? ""
         case .email: identity.shownEmail ?? ""
         case .signsCommits: identity.signs ? "true" : "false"
-        case .signingFormat: identity.format.rawValue
+        case .signingFormat: identity.configuredFormat?.rawValue ?? ""
         case .signingKey: identity.key ?? ""
         }
     }
@@ -139,17 +190,25 @@ final class IdentityEditor {
     var changes: [Change] {
         let shown = shownKeys
         return Key.allCases.compactMap { key in
-            if usingGlobal.contains(key) { return .unset(key, in: .repository) }
+            if usingGlobal.contains(key) { return .unset(key, in: .repository, tool: tool) }
             guard shown.contains(key), isChanged(key) else { return nil }
             let value = value(key)
-            return value.isEmpty ? .unset(key, in: place) : .set(key, value, in: place)
+            return value.isEmpty ? .unset(key, in: place, tool: tool) : .set(key, value, in: place, tool: tool)
         }
+    }
+
+    /// What Use Global runs for a field.
+    func useGlobalChange(_ key: Key) -> Change {
+        .unset(key, in: .repository, tool: tool)
     }
 
     /// Where a field's value comes from, as it was read.
     func originWords(_ key: Key) -> String {
-        guard let setting = setting(key) else { return key == .signingFormat ? "git's default" : "not set" }
-        return IdentityWords.origin(setting.origin, globalFiles: globalFiles)
+        guard let setting = setting(key) else {
+            guard key == .signingFormat else { return "not set" }
+            return tool == .jj ? "jj's default" : "git's default"
+        }
+        return IdentityWords.origin(setting.origin, globalFiles: globalFiles, isJJ: tool == .jj)
     }
 
     /// What a field's label says after its name: where its value comes from,
@@ -165,9 +224,11 @@ final class IdentityEditor {
     }
 
     /// Whether a field's value was read from the file `git config --global`
-    /// writes to.
+    /// writes to, or from jj's user config.
     private func isFromGlobalFile(_ key: Key) -> Bool {
-        guard let origin = setting(key)?.origin, origin.scope == .global, let file = origin.file else { return false }
+        guard let origin = setting(key)?.origin, origin.scope == .global else { return false }
+        if tool == .jj { return true }
+        guard let file = origin.file else { return false }
         return globalFiles.abbreviated(file) == globalFiles.shownFile
     }
 
@@ -182,11 +243,13 @@ final class IdentityEditor {
             case .local:
                 return "This repository sets its own \(what), so saving it for every repository won't change it here."
             case .worktree:
-                return "This worktree sets its own \(what), so saving it for every repository won't change it here."
+                let place = tool == .jj ? "workspace" : "worktree"
+                return "This \(place) sets its own \(what), so saving it for every repository won't change it here."
             case .command:
-                return "git's environment sets the \(what), so saving it for every repository won't change it here."
+                return "\(tool.name)'s environment sets the \(what), so saving it for every repository won't change it here."
             case .global:
-                if let file = origin.file, !globalFiles.paths.contains(file) {
+                // jj's user config is the one Every Repository writes.
+                if tool == .git, let file = origin.file, !globalFiles.paths.contains(file) {
                     return "\(globalFiles.abbreviated(file)) sets the \(what) for this repository, so saving it for every repository won't change it here."
                 }
             case .system, .unknown:
@@ -208,7 +271,8 @@ final class IdentityEditor {
 }
 
 /// Changes who a repository's commits go out as, with `git config`
-/// (decision 103). It has three parts with room between them: Name and
+/// (decision 103), or with `jj config` in a jj repository, which looks the
+/// same and writes jj's settings instead (decision 162). It has three parts with room between them: Name and
 /// Email; Sign commits, one choice of Off or a format, with the key under it
 /// while commits are signed; and Save to beside the buttons, which chooses
 /// the repository's own
@@ -261,10 +325,7 @@ struct IdentityPopover: View {
 
     var body: some View {
         Group {
-            if let identity = repository.identity, identity.isJJ {
-                // git's settings would change nothing in a jj repository.
-                JJIdentityPopover(repository: repository, identity: identity, defaultIdentity: list.defaultIdentity, close: close)
-            } else if let editor {
+            if let editor {
                 content(editor)
             } else {
                 Color.clear.frame(width: Self.width, height: 1)
@@ -285,8 +346,9 @@ struct IdentityPopover: View {
                     .font(.system(size: 13, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 // Which repository, since Settings opens it from a list of
-                // them as well as from the repository's own window.
-                Text("For \(repository.name) and its worktrees")
+                // them as well as from the repository's own window, and in a
+                // jj repository, that the settings are jj's.
+                Text(editor.tool == .jj ? "jj's config for \(repository.name) and its workspaces" : "For \(repository.name) and its worktrees")
                     .font(.system(size: 12))
                     .foregroundStyle(DialogColors.note)
                     .lineLimit(1)
@@ -355,6 +417,12 @@ struct IdentityPopover: View {
             partGap
             // Where Save writes, and what's in the way.
             VStack(alignment: .leading, spacing: 12) {
+                if let note = editor.filledNote {
+                    Text(note)
+                        .font(.system(size: 12))
+                        .foregroundStyle(DialogColors.note)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let note = editor.shadowNote {
                     Text(note)
                         .font(.system(size: 12))
@@ -385,7 +453,7 @@ struct IdentityPopover: View {
                 }
             }
             .padding(EdgeInsets(top: 0, leading: Self.inset, bottom: 14, trailing: Self.inset))
-            CommandBlock(lines: changes.isEmpty ? [.comment("Nothing to save yet")] : changes.map { .command($0.arguments) }, isCompact: true)
+            CommandBlock(lines: changes.isEmpty ? [.comment("Nothing to save yet")] : changes.map(TerminalLine.init), isCompact: true)
         }
         .frame(width: Self.width)
         .font(.system(size: 13))
@@ -467,7 +535,7 @@ struct IdentityPopover: View {
                 Button("Use Global") { own.forEach(editor.useGlobal) }
                     .buttonStyle(.contextual)
                     .fixedSize()
-                    .help(own.map { BranchModel.command(IdentityEditor.Change.unset($0, in: .repository).arguments) }.joined(separator: "\n"))
+                    .help(own.map { editor.useGlobalChange($0).shown }.joined(separator: "\n"))
             }
         }
     }
@@ -519,4 +587,24 @@ private struct NoFirstField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Holder { Holder() }
     func updateNSView(_ view: Holder, context: Context) {}
+}
+
+extension CommitIdentityCommands.Change {
+    /// The command as it's typed, for a tooltip.
+    var shown: String {
+        switch tool {
+        case .git: BranchModel.command(arguments)
+        case .jj: ShellCommand.text(ProgramCommand(tool.name, arguments))
+        }
+    }
+}
+
+extension TerminalLine {
+    /// A command that Save runs, with git's or jj's name in front.
+    init(_ change: CommitIdentityCommands.Change) {
+        switch change.tool {
+        case .git: self = .command(change.arguments)
+        case .jj: self = .program(ProgramCommand(change.tool.name, change.arguments))
+        }
+    }
 }

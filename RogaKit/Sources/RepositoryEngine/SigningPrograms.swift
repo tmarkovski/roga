@@ -4,7 +4,9 @@ import GitRunner
 
 /// The program git signs with for each format, and whether it's on this Mac
 /// (decision 108): `ssh-keygen` for SSH, `gpg` for OpenPGP and `gpgsm` for
-/// X.509, or whatever git config names instead. The identity popover and
+/// X.509, or whatever git config names instead. jj signs with the same
+/// programs, and its own `signing.backends` settings name others
+/// (decision 162). The identity popover and
 /// Settings › Git look each time they show the format, so that a format
 /// whose program isn't here can't be chosen, and a program installed later
 /// counts at once. Setup's Look Around shows the same with versions.
@@ -13,6 +15,26 @@ import GitRunner
 /// `git config`, so it's quick. It doesn't run the programs to see whether
 /// they work.
 public enum SigningPrograms {
+    /// Whose settings name the programs: git's, or jj's in a jj repository.
+    public enum Source: Sendable, Hashable {
+        case git
+        case jj
+
+        /// The settings that name a format's program, by the keys they're
+        /// listed under, the first that's set winning.
+        public func keys(_ format: CommitIdentity.SigningFormat) -> [String] {
+            switch (self, format) {
+            case (.git, .ssh): ["gpg.ssh.program"]
+            // git reads gpg.openpgp.program, and gpg.program for the same.
+            case (.git, .openPGP): ["gpg.openpgp.program", "gpg.program"]
+            case (.git, .x509): ["gpg.x509.program"]
+            case (.jj, .ssh): ["signing.backends.ssh.program"]
+            case (.jj, .openPGP): ["signing.backends.gpg.program"]
+            case (.jj, .x509): ["signing.backends.gpgsm.program"]
+            }
+        }
+    }
+
     /// One format's program.
     public struct Program: Sendable, Hashable {
         public var format: CommitIdentity.SigningFormat
@@ -58,11 +80,14 @@ public enum SigningPrograms {
         public var ssh: Program
         public var openPGP: Program
         public var x509: Program
+        /// Whose settings named them.
+        public var source: Source
 
-        public init(ssh: Program, openPGP: Program, x509: Program) {
+        public init(ssh: Program, openPGP: Program, x509: Program, source: Source = .git) {
             self.ssh = ssh
             self.openPGP = openPGP
             self.x509 = x509
+            self.source = source
         }
 
         public subscript(format: CommitIdentity.SigningFormat) -> Program {
@@ -88,20 +113,22 @@ public enum SigningPrograms {
     /// - Parameter programs: Has git's `PATH`, which git looks in too.
     @concurrent
     public static func find(git: Git, programs: Programs, in directory: String) async -> Found {
-        let settings = await gpgSettings(git: git, in: directory)
-        func program(_ format: CommitIdentity.SigningFormat, _ keys: [String]) -> Program {
-            let setting = keys.first { settings[$0] != nil }
+        find(settings: await gpgSettings(git: git, in: directory), source: .git, programs: programs)
+    }
+
+    /// Each format's program, as settings from git or jj name it, by their
+    /// keys in lowercase.
+    ///
+    /// - Parameter programs: Has git's `PATH`, which git and jj look in too.
+    public static func find(settings: [String: String], source: Source, programs: Programs) -> Found {
+        func program(_ format: CommitIdentity.SigningFormat) -> Program {
+            let setting = source.keys(format).first { settings[$0] != nil }
             let named = setting.flatMap { settings[$0] } ?? defaultName(format)
             let wellKnown = format == .ssh ? ["/usr/bin/" + named] : []
             let path = SigningKeys.program(named, programs: programs) ?? wellKnown.first(where: ExecutableSearch.isExecutableFile)
             return Program(format: format, named: named, setting: setting, path: path)
         }
-        return Found(
-            ssh: program(.ssh, ["gpg.ssh.program"]),
-            // git reads gpg.openpgp.program, and gpg.program for the same.
-            openPGP: program(.openPGP, ["gpg.openpgp.program", "gpg.program"]),
-            x509: program(.x509, ["gpg.x509.program"])
-        )
+        return Found(ssh: program(.ssh), openPGP: program(.openPGP), x509: program(.x509), source: source)
     }
 
     /// The version setup's Look Around shows for SSH, from the `ssh` beside
@@ -152,6 +179,12 @@ extension RepositorySession {
     /// and whether it's on this Mac (decision 108).
     @concurrent
     public nonisolated func signingPrograms() async -> SigningPrograms.Found {
-        await SigningPrograms.find(git: git, programs: Programs(sharingWith: git), in: location.commonDirectory)
+        let programs = Programs(sharingWith: git)
+        if location.jjRepository != nil {
+            // Without jj to ask, jj's defaults.
+            let settings = (try? await jjConfigReader()?.programSettings()) ?? [:]
+            return SigningPrograms.find(settings: settings, source: .jj, programs: programs)
+        }
+        return await SigningPrograms.find(git: git, programs: programs, in: location.commonDirectory)
     }
 }
