@@ -218,7 +218,8 @@ struct JJWorkspaceTests {
         // that checks out, merges, resets or deletes through git (decision 143).
         // The working copy is on it, so it has no new change, but it can be
         // edited (decision 149), and the bookmark can be deleted through jj
-        // (decision 151).
+        // (decision 151). Abandoning the change deletes feature too, so it
+        // asks first (decision 155).
         #expect(titles(model.menuEntries(forRow: row, badge: nil, showWorktree: { _, _ in })) == [
             "# feature",
             "Edit this change",
@@ -232,6 +233,7 @@ struct JJWorkspaceTests {
             "—",
             "Replay history",
             "—",
+            "Abandon this change…",
             "Delete bookmark…",
         ])
         // Copying the change ID copies the letters the row shows.

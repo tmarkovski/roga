@@ -193,7 +193,7 @@ final class JJEdits {
                 .cancel(cancel),
                 DialogButton(
                     title: pending.words.confirm,
-                    kind: [.discarding, .deletingBookmark, .deletingFromRemote].contains(pending.words.action) ? .destructive : .primary,
+                    kind: [.discarding, .deletingBookmark, .deletingFromRemote, .abandoning].contains(pending.words.action) ? .destructive : .primary,
                     pressesWithReturn: names.isEmpty
                 ) { [weak self] in self?.confirm() },
             ],
@@ -276,6 +276,22 @@ extension JJEdits.Words {
             undo: Undo(help: "Stop editing \(change)", done: "Stopped editing \(change)", failure: "Can't stop editing \(change)")
         )
     }
+
+    /// What abandoning a change from history says, about it by its change
+    /// ID, and what it asks first when jj deletes bookmarks with it, by
+    /// their names (decision 155).
+    static func abandon(_ change: String, bookmarks: [String]) -> Self {
+        let deleted = bookmarks.count == 1 ? "its bookmark \(bookmarks[0])" : "its bookmarks \(JJEdits.listed(bookmarks))"
+        return Self(
+            action: .abandoning,
+            failure: "Can't abandon \(change)",
+            done: "Abandoned \(change)",
+            confirm: "Abandon",
+            question: bookmarks.isEmpty ? nil : (title: "Abandon \(change)?", message: "jj deletes \(deleted) too."),
+            undo: Undo(help: "Restore \(change)", done: "Restored \(change)", failure: "Can't restore \(change)")
+        )
+    }
+
     static let discardEverything = Self(
         action: .discarding,
         failure: "Can't discard",

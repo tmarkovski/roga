@@ -540,6 +540,67 @@ struct JJEditingTests {
         #expect(try await repository.log("@", "description", in: repository.agent) == "agent, later\n")
     }
 
+    /// A change's menu abandons it where jj lets it be rewritten, but not a
+    /// workspace's working copy. It asks first only when jj deletes the
+    /// change's bookmarks too, or another workspace is on it, and Undo
+    /// brings it back (decisions 154 and 155).
+    @Test func aChangesMenuAbandonsItAndUndoBringsItBack() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("new", "main", "--no-edit", "--message=side idea")
+        let sideIdea = #"description(exact:"side idea\n")"#
+        let side = try await repository.log(sideIdea, "commit_id")
+        let model = try await model(in: repository.main)
+        func abandonRow(_ commit: String?) throws -> (title: String, action: () -> Void)? {
+            let entries = model.menuEntries(forRow: try row(of: commit, in: model), badge: nil) { _, _ in }
+            return enabledCommands(entries).first { $0.title.hasPrefix("Abandon") }
+        }
+        #expect(try abandonRow(repository.commits["base"]) == nil)
+        #expect(try abandonRow(repository.commits["agent work"]) == nil)
+
+        let abandonSide = try #require(try abandonRow(side))
+        #expect(abandonSide.title == "Abandon this change")
+        abandonSide.action()
+        await settled(model)
+        #expect(model.jjEdits.pending == nil)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished?.hasPrefix("Abandoned ") == true)
+        #expect(try await repository.log(sideIdea, "commit_id") == "")
+        let undo = try #require(model.branch.undoFinished)
+        #expect(undo.help.hasPrefix("Restore "))
+        undo.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished?.hasPrefix("Restored ") == true)
+        #expect(try await repository.log(sideIdea, "commit_id") == side)
+
+        let parent = try #require(repository.commits["parent"])
+        let abandonParent = try #require(try abandonRow(parent))
+        #expect(abandonParent.title == "Abandon this change…")
+        abandonParent.action()
+        await model.branch.running?.value
+        let pending = try #require(model.jjEdits.pending)
+        #expect(pending.edits == [.abandon(parent)])
+        #expect(pending.words.question?.title.hasPrefix("Abandon ") == true)
+        #expect(pending.workspaces == ["agent"])
+        #expect(model.jjEdits.dialog(for: pending).buttons.last?.kind == .destructive)
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(try await repository.log("@-", "commit_id") == repository.commits["base"])
+        #expect(!(try await repository.jj("bookmark", "list")).contains("feature"))
+        #expect(!FileManager.default.fileExists(atPath: repository.main + "/p.txt"))
+        // The working copy's own files move with it.
+        #expect(try String(contentsOfFile: repository.main + "/new.txt", encoding: .utf8) == "brand new\n")
+    }
+
+    /// What Abandon asks names the bookmarks jj deletes with the change.
+    @Test func abandoningSaysWhichBookmarksGoToo() {
+        #expect(JJEdits.Words.abandon("qtrsvwtz", bookmarks: []).question == nil)
+        #expect(JJEdits.Words.abandon("qtrsvwtz", bookmarks: ["feature"]).question?.message.plain == "jj deletes its bookmark feature too.")
+        #expect(JJEdits.Words.abandon("qtrsvwtz", bookmarks: ["a", "b"]).question?.message.plain == "jj deletes its bookmarks a and b too.")
+        #expect(JJEdits.Words.abandon("qtrsvwtz", bookmarks: []).undo?.done == "Restored qtrsvwtz")
+    }
+
     @Test func anEmptyWorkingCopyKeepsItsRowToBeDescribed() async throws {
         let repository = try await JJRepository.makeForEditing()
         let model = try await model(in: repository.main)

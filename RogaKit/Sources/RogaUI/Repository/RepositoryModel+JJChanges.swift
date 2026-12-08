@@ -88,6 +88,28 @@ extension RepositoryModel {
         jjEdits.run(.rebase(onto: commit.hex), .rebase(onto: name ?? shortName(of: commit), action: .rebasing))
     }
 
+    /// Whether `commit`'s change can be abandoned from its row or a badge on
+    /// it (decision 155): only where jj lets it be rewritten, not a
+    /// workspace's working copy, as Edit this change isn't, and not while a
+    /// conflict is being resolved, as a rebase isn't.
+    func canAbandonChange(_ commit: ObjectID) -> Bool {
+        canEditChange(commit) && resolving == nil
+    }
+
+    /// The bookmarks here that jj deletes with `commit`'s change, by name.
+    func bookmarksAbandoned(with commit: ObjectID) -> [String] {
+        history?.jj?.bookmarks.filter { $0.targets.contains(commit) }.map(\.name) ?? []
+    }
+
+    /// Abandons `commit`'s change with `jj abandon`, which moves the changes
+    /// on top onto its parent and deletes its bookmarks. It asks first only
+    /// when it has bookmarks, or when it would leave another workspace
+    /// stale, since Undo brings it back (decisions 154 and 155).
+    func abandonChange(_ commit: ObjectID) {
+        guard canAbandonChange(commit), !workspaceIsStale else { return }
+        jjEdits.run(.abandon(commit.hex), .abandon(shortName(of: commit), bookmarks: bookmarksAbandoned(with: commit)))
+    }
+
     /// Whether a bookmark can be deleted from its badge or its row in the
     /// refs panel, by its name, as in `main`: any bookmark here but the
     /// trunk's, which every workspace rebases onto (decision 151).

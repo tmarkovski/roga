@@ -55,6 +55,8 @@ final class BranchModel {
         /// Deleting one that a remote has too is `deletingFromRemote`, since
         /// it pushes (decision 151).
         case deletingBookmark
+        /// Abandoning a jj change from history (decision 155).
+        case abandoning
 
         /// Whether this sends commits to a remote or brings them from one, as
         /// a push, a force push and deleting from a remote, which pushes too,
@@ -96,6 +98,7 @@ final class BranchModel {
             case .tracking: "Tracking…"
             case .editingChange: "Switching…"
             case .deletingBookmark: "Deleting…"
+            case .abandoning: "Abandoning…"
             }
         }
     }

@@ -128,8 +128,12 @@ enum HistoryMenu {
         /// Asks to delete the target's bookmark in a jj workspace, here and
         /// on the remotes that have a copy jj tracks (decision 151).
         var deleteBookmark: (() -> Void)?
-        /// Whether jj's rows can run now: Track, New change, Edit, Rebase
-        /// and Delete.
+        /// Abandons the target's change in a jj workspace, when jj lets it
+        /// be rewritten, and whether it asks first, which it does when jj
+        /// deletes bookmarks with it (decision 155).
+        var abandonChange: (asks: Bool, action: () -> Void)?
+        /// Whether jj's rows can run now: Track, New change, Edit, Rebase,
+        /// Abandon and Delete.
         var canRunJJ = false
     }
 
@@ -208,6 +212,14 @@ enum HistoryMenu {
         if let reviewBase = situation.reviewBase {
             more.append(.command("Review against \(branch: reviewBase)", action: actions.review))
         }
+        var removing: [RefMenu.Entry] = []
+        if let abandon = actions.abandonChange {
+            // It asks only when jj deletes bookmarks with the change.
+            removing.append(.command(abandon.asks ? "Abandon this change…" : "Abandon this change", isDestructive: true, isEnabled: actions.canRunJJ, action: abandon.action))
+        }
+        if let deleteBookmark = actions.deleteBookmark {
+            removing.append(.command("Delete bookmark…", isDestructive: true, isEnabled: actions.canRunJJ, action: deleteBookmark))
+        }
         let sections: [[RefMenu.Entry]] = [
             // Where git's menu has Check out.
             working,
@@ -215,7 +227,7 @@ enum HistoryMenu {
             more,
             actions.replay.map { [.command("Replay history", action: $0)] } ?? [],
             // At the end, as git's Delete is.
-            actions.deleteBookmark.map { [.command("Delete bookmark…", isDestructive: true, isEnabled: actions.canRunJJ, action: $0)] } ?? [],
+            removing,
         ]
         let heading: RefMenu.Title = target.refIsBranch ? .branch(name ?? target.shortID) : RefMenu.Title(name ?? target.shortID)
         var entries: [RefMenu.Entry] = [.header(heading)]
@@ -563,6 +575,9 @@ extension RepositoryModel {
             }
             if target.refIsLocalBranch, let name, canDeleteBookmark(name) {
                 actions.deleteBookmark = { [weak self] in self?.deleteBookmark(name) }
+            }
+            if canAbandonChange(commit) {
+                actions.abandonChange = (!bookmarksAbandoned(with: commit).isEmpty, { [weak self] in self?.abandonChange(commit) })
             }
         }
         actions.checkOut = { [weak self] in
