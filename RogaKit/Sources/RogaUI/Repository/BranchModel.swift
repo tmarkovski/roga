@@ -355,6 +355,9 @@ final class BranchModel {
     /// How long it stays when it comes with a button for undoing it, which takes
     /// a moment to get to.
     private static let undoableDuration = Duration.seconds(8)
+    /// What a refusal says above jj's own words when jj won't run because
+    /// the workspace is stale (decision 152).
+    static let staleSummary: DialogText = "Another workspace changed this working copy, so jj won't run here until its files are updated. Click Update Working Copy at the top of the message box."
 
     /// What kind of note says what just happened, which decides how long it
     /// stays in the title row.
@@ -542,6 +545,9 @@ final class BranchModel {
     /// under jj, so none of them start (decision 141). Fetching and pushing
     /// work as they do anywhere.
     @ObservationIgnored var isJJWorkspace = false
+    /// Says that jj refused to run here because the workspace is stale,
+    /// which Roga can't always tell ahead of time (decision 152).
+    @ObservationIgnored var heardWorkingCopyIsStale: () -> Void = {}
     /// The pushes `↑` offers in a jj workspace, which go through jj, since
     /// there's no branch checked out for git to push (decision 142).
     @ObservationIgnored var jjPushes: () -> [JJPushChoice] = { [] }
@@ -1649,6 +1655,10 @@ final class BranchModel {
                 // Someone who cancelled git's question knows why it stopped.
                 if !promptWasCancelled {
                     failure = Failure(title: title, error: error, changedNothing: changesNothing)
+                }
+                if (error as? JJError)?.saysWorkingCopyIsStale == true {
+                    heardWorkingCopyIsStale()
+                    failure?.summary = Self.staleSummary
                 }
                 if fetchesAfterFailing, fetchesByItself(), let remote = fetchRemote {
                     fetchRecord = await session.fetchQuietly(from: remote, minimumInterval: .zero)

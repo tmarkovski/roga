@@ -98,14 +98,20 @@ public struct WorktreeDeletion: Sendable, Hashable {
         /// first, as it does in any folder it runs in, or in the repository's
         /// first workspace when its folder is gone.
         public var runsIn: String
-        /// Whether another workspace left it stale, where jj won't record its
-        /// files until it's updated.
-        public var isStale: Bool
+        /// Whether jj updates its working copy before removing it, which it
+        /// does whenever it runs in the workspace itself. Another workspace
+        /// may have left it stale, where jj won't record its files, and Roga
+        /// can't always tell: it can when that workspace rewrote the change
+        /// the working copy is on, but not when it put another working copy
+        /// on the same parent, as `jj abandon` and `jj op restore` can.
+        /// Updating keeps the edits made there, and does nothing when it
+        /// isn't stale (decision 152).
+        public var updatesFirst: Bool
 
-        public init(name: String, runsIn: String, isStale: Bool = false) {
+        public init(name: String, runsIn: String, updatesFirst: Bool = false) {
             self.name = name
             self.runsIn = runsIn
-            self.isStale = isStale
+            self.updatesFirst = updatesFirst
         }
     }
 
@@ -190,14 +196,14 @@ public struct WorktreeDeletion: Sendable, Hashable {
         ["worktree", "remove", "--force", "--force", worktree]
     }
 
-    /// Everything it runs, in order, which the dialog shows. jj updates a
-    /// stale workspace first, since it won't record the files there
-    /// otherwise, then removes it, recording its files in the working copy's
-    /// change and deleting its folder (decision 146).
+    /// Everything it runs, in order, which the dialog shows. jj updates the
+    /// workspace first, in case it's stale, since it won't record the files
+    /// there otherwise (decision 152), then removes it, recording its files
+    /// in the working copy's change and deleting its folder (decision 146).
     public var steps: [Step] {
         guard let jjWorkspace else { return commands.map(Step.git) }
         var steps: [Step] = []
-        if jjWorkspace.isStale { steps.append(.jj(["workspace", "update-stale"])) }
+        if jjWorkspace.updatesFirst { steps.append(.jj(["workspace", "update-stale"])) }
         steps.append(.jj(["workspace", "remove", jjWorkspace.name]))
         if isLocked { steps.append(.git(lockedWorktreeArguments)) }
         return steps

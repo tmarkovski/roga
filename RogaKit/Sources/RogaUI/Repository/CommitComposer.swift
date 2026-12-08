@@ -141,6 +141,8 @@ final class CommitComposer {
     /// Whether the jj workspace is stale, so that jj refuses to run until its
     /// files are updated.
     @ObservationIgnored var workspaceIsStale: () -> Bool = { false }
+    /// Says that Update brought the working copy's files up to date.
+    @ObservationIgnored var workingCopyWasUpdated: () -> Void = {}
     /// Whether the jj workspace's working copy changes any files, without
     /// which Commit would only make an empty change.
     @ObservationIgnored var workingCopyChangesFiles: () -> Bool = { true }
@@ -527,18 +529,18 @@ final class CommitComposer {
         isJJWorkspace && jjEdits?.canRun == true && !workspaceIsStale()
     }
 
-    /// Whether another workspace rewrote what this jj workspace's working copy
-    /// is on top of, which the top of the box says, with Update beside it.
+    /// Whether another workspace left this jj workspace stale, which the top
+    /// of the box says, with Update beside it.
     var isStale: Bool { isJJWorkspace && workspaceIsStale() }
 
     /// Whether Update can run now.
     var canUpdateStale: Bool { isStale && jjEdits?.canRun == true }
 
-    /// Brings a stale working copy's files up to date, leaving what's been
-    /// edited on top: `jj workspace update-stale`.
+    /// Brings a stale working copy's files up to date, keeping what's been
+    /// edited here: `jj workspace update-stale`.
     func updateStaleWorkingCopy() {
         guard canUpdateStale else { return }
-        jjEdits?.run(.updateStale, .updateStale)
+        jjEdits?.run(.updateStale, .updateStale) { [weak self] in self?.workingCopyWasUpdated() }
     }
 
     /// Whether Describe can run, which writes what's in the box as the working
