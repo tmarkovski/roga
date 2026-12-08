@@ -728,7 +728,11 @@ struct JJEditingTests {
         #expect(!command.contains("--no-pager"))
         #expect(!command.contains("--color"))
         #expect(model.canRevert(latest))
-        #expect(!model.canRevert(try #require(operations.last)))
+        // jj's first operation isn't listed, and has nothing to go back to.
+        #expect(!operations.contains { $0.isRoot })
+        let root = JJOperation(id: String(repeating: "0", count: 128), started: Date(timeIntervalSince1970: 0), ended: Date(timeIntervalSince1970: 0), description: "", command: nil, workspace: nil, isSnapshot: false)
+        #expect(root.isRoot)
+        #expect(!model.canRevert(root))
 
         model.revert(latest)
         #expect(model.operationLog == nil)

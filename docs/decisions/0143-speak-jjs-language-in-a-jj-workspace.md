@@ -27,7 +27,7 @@ After decision 142, a jj workspace showed change IDs in history and ran jj for e
 **git's commands that a jj workspace never runs are hidden, not dimmed.** Decision 142 has Roga run no git command that changes a jj workspace, so these would be dimmed forever, and a dimmed item says the command is there for later. In a jj workspace:
 
 - The Changes menu has no Stage File, Stage All, Unstage All, Undo Discard, Ignore…, Stash Changes, Generate Message or Generate With. The Operation Log takes back a discard.
-- The Workspace menu has no New Branch…, Switch Branch…, Rename Branch… or Review Branch, and the title row has no New Branch button. A jj workspace is never on a branch.
+- The Workspace menu has no New Branch…, Switch Branch…, Rename Branch… or Review Branch, and the title row has no New Branch button, with the Operation Log's button in its place (decision 141). A jj workspace is never on a branch.
 - The branch row's popover has no Switch Branch, Rename or New Branch Here.
 - The refs panel has no Delete Merged…, and a folder or a set of picked bookmarks has no menu, since all it had was deleting them through git.
 - History's right-click menu has a heading, Copy (Change ID, Commit ID, Subject, and Bookmark name or Tag name), Review against main for a bookmark, and Replay history. Checkout, cherry-pick, merge, rebase, reset, revert, new branch and new tag go until jj has its own.

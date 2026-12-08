@@ -5,8 +5,9 @@ import SwiftUI
 /// worktree's branch stands and acts on it (decision 95). It holds what the
 /// title row held before the tabs took that row: the branch, and after its name
 /// how far it is from its upstream (decision 133), then at the right end the
-/// counts, which pull and push (decisions 19 and 124), Fetch and New Branch, a
-/// thin line, and the order of history. It's as tall as a panel's header and
+/// counts, which pull and push (decisions 19 and 124), Fetch and New Branch, or
+/// in a jj workspace the Operation Log (decision 141), a thin line, and the
+/// order of history. It's as tall as a panel's header and
 /// lines up with the refs panel's. Who the commits go out as isn't here, since
 /// it's the whole repository's, and the title row has it (decision 105).
 ///
@@ -22,7 +23,7 @@ import SwiftUI
 /// (decision 138). When the row is short of room, the agent's words get
 /// narrower first, and then its name gives way to a shorter one, then the
 /// upstream after the branch's name is cut short, and then the name. The
-/// counts, Fetch and New Branch stay.
+/// counts and the buttons stay.
 struct BranchBar: View {
     let model: RepositoryModel
     let worktree: Worktree
@@ -117,7 +118,7 @@ struct BranchBar: View {
                     HStack(spacing: 2) {
                         counts
                             .fixedSize()
-                        BranchButtons(branch: model.branch, worktree: worktree, showWorktree: showWorktree)
+                        BranchButtons(branch: model.branch, worktree: worktree, showWorktree: showWorktree, showOperationLog: model.showOperationLog)
                     }
                 }
                 // A line between them and history's commands, which they don't
