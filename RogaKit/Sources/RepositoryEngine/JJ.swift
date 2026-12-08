@@ -238,10 +238,11 @@ struct JJReader: Sendable {
     }
 
     /// The files a change has conflicts in, by their paths from the top of
-    /// the workspace (decision 145).
+    /// the workspace (decision 145). The revision is a commit's hash, or `@`
+    /// for the working copy.
     @concurrent
-    func conflictedFiles(in commit: ObjectID) async throws -> [String] {
-        let result = try await run(["file", "list", "-r", commit.hex, "-T", #"if(conflict, json(path) ++ "\n")"#])
+    func conflictedFiles(at revision: String) async throws -> [String] {
+        let result = try await run(["file", "list", "-r", revision, "-T", #"if(conflict, json(path) ++ "\n")"#])
         return try result.text.split(separator: "\n").map { line in
             guard let path = try? JSONDecoder().decode(String.self, from: Data(line.utf8)) else {
                 throw JJError.unexpectedOutput(result.command, String(line))
@@ -266,12 +267,15 @@ struct JJReader: Sendable {
     /// between `<<<<<<<`, `|||||||`, `=======` and `>>>>>>>`, each followed
     /// by jj's name for that side, as in `ypkrswqy 65f14849 "Main changes c"
     /// (rebase destination)`. That's the style the diff panel reads.
+    ///
+    /// Without git's markers, it's in the style jj is set to write, as jj
+    /// writes the file on disk.
     @concurrent
-    func conflictedFile(_ path: String, in commit: ObjectID, limit: Int) async throws -> [UInt8] {
+    func conflictedFile(_ path: String, at revision: String, limit: Int, gitMarkers: Bool = true) async throws -> [UInt8] {
         var command = ProgramCommand(
             jj.executable,
-            Self.readOnlyArguments + ["--repository", workspace, "file", "show", "-r", commit.hex]
-                + Self.gitConflictMarkers + ["--", JJWriter.fileset(path)],
+            Self.readOnlyArguments + ["--repository", workspace, "file", "show", "-r", revision]
+                + (gitMarkers ? Self.gitConflictMarkers : []) + ["--", JJWriter.fileset(path)],
             in: workspace
         )
         command.timeout = .seconds(20)

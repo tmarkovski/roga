@@ -59,6 +59,9 @@ final class SelectedChanges {
     /// in the working copy's change (decision 141). The lists only show what
     /// changed.
     @ObservationIgnored var isJJWorkspace = false
+    /// The change a fix for a jj conflict goes into, as history shows its
+    /// change ID, while the working copy is one (decision 145).
+    @ObservationIgnored var jjFixTarget: () -> String? = { nil }
     /// Asks the worktree's model to look at what changed, for when the row isn't selected.
     @ObservationIgnored var lookAgain: () -> Void = {}
     /// Asks the worktree's model to select the row for uncommitted changes.
@@ -355,12 +358,25 @@ final class SelectedChanges {
     /// How many lines on each side of a conflict go to the agent with it.
     static let agentContextLines = 8
 
+    /// Whether a conflicted file can go to an agent. In a jj workspace that's
+    /// only while the working copy is a fix for the conflict, since otherwise
+    /// the file is in a change that carries the conflict, which isn't where
+    /// it gets resolved (decision 153).
+    var canAskAgentAboutConflicts: Bool {
+        !isJJWorkspace || jjFixTarget() != nil
+    }
+
+    /// The agent resolving a file's conflicts, by its name, while one is.
+    var agentAtWork: String? {
+        agentWork.values.first(where: \.isWorking)?.agent.name
+    }
+
     /// Asks the agent Generate runs to resolve the selected file's conflicts that
     /// are left, and writes what it sends back in their place, for someone to
     /// read over. It's the default agent from Settings › Agents (decision 89),
     /// and it runs as Generate does (decision 41).
     func askAgent(_ setup: GenerationSetup?) {
-        guard let setup, let file = selectedFile.file, selectedFile.group == .conflicted, agentRuns[file.path] == nil,
+        guard let setup, canAskAgentAboutConflicts, let file = selectedFile.file, selectedFile.group == .conflicted, agentRuns[file.path] == nil,
               let sides = selectedFile.shown?.conflicts?.sides, let progress = conflicts.progress(of: file.path), progress.left > 0
         else { return }
         let path = file.path
@@ -415,6 +431,15 @@ final class SelectedChanges {
         agentWork[path] = nil
     }
 
+    /// Stops every agent resolving conflicts here and lets go of what they
+    /// said, as when a jj fix is squashed or abandoned, which takes away the
+    /// files they wrote to or would write to (decision 153).
+    func forgetAgents() {
+        for run in agentRuns.values { run.cancel() }
+        agentRuns = [:]
+        agentWork = [:]
+    }
+
     /// Lets go of what an agent said about a file, once it's been read.
     func forgetAgentWork(for path: String) {
         guard agentRuns[path] == nil else { return }
@@ -464,6 +489,9 @@ final class SelectedChanges {
             }
             return
         }
+        // git writes the conflicts again from its index, which nothing here
+        // writes to in a jj workspace (decision 141).
+        guard !isJJWorkspace else { return }
         conflicts.forget(file.path)
         let previous = resolving
         resolving = Task {

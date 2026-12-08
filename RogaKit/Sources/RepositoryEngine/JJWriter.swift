@@ -49,7 +49,7 @@ public enum JJEdit: Sendable, Hashable {
     /// Starts a new change on a conflicted one, by its change ID, with the
     /// conflicts written into the files as git writes them, which the diff
     /// panel reads, so that they can be resolved there and squashed into it
-    /// (decision 145).
+    /// (decisions 145 and 153).
     case resolve(String)
     /// Abandons a change, by its change ID. jj moves what's on top of it onto
     /// its parent.
@@ -196,6 +196,30 @@ struct JJWriter: Sendable {
             let editor = try JJDiffEditor(patch: hunk.bytes, mode: edit.editorMode, git: git)
             defer { editor.remove() }
             try await run(arguments + editor.arguments)
+        }
+        if case .resolve = edit {
+            await writeGitConflictMarkers()
+        }
+    }
+
+    /// Writes git's markers over jj's own in the working copy's conflicted
+    /// files (decision 153). Told to use git's markers, `jj new` still only
+    /// writes the files that differ from the change it left, so a working
+    /// copy that already carried the conflict keeps jj's markers, which
+    /// the diff panel can't read. jj reads git's markers back as the same
+    /// conflict, so this records no change.
+    ///
+    /// A file that isn't as jj wrote it stays as it is, and so does one this
+    /// fails for: the fix has started either way.
+    private func writeGitConflictMarkers() async {
+        let reader = JJReader(jj: jj, programs: programs, workspace: workspace)
+        guard let paths = try? await reader.conflictedFiles(at: "@") else { return }
+        for path in paths {
+            guard let jjStyle = try? await reader.conflictedFile(path, at: "@", limit: ConflictCommands.fileLimit, gitMarkers: false),
+                  let gitStyle = try? await reader.conflictedFile(path, at: "@", limit: ConflictCommands.fileLimit),
+                  gitStyle != jjStyle
+            else { continue }
+            try? ConflictCommands.write(gitStyle, replacing: jjStyle, at: path, in: workspace)
         }
     }
 

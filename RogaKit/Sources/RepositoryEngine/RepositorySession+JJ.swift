@@ -118,7 +118,7 @@ extension RepositorySession {
     @concurrent
     public nonisolated func jjConflictedFiles(in commit: ObjectID, worktree: String) async throws -> [String]? {
         guard let reader = await jjAccess?.reader(in: worktree) else { return nil }
-        return try await reader.conflictedFiles(in: commit)
+        return try await reader.conflictedFiles(at: commit.hex)
     }
 
     /// How many changes conflict under a jj workspace's working copy, for the
@@ -136,7 +136,7 @@ extension RepositorySession {
     @concurrent
     public nonisolated func jjConflictedFile(_ path: String, in commit: ObjectID, worktree: String) async throws -> [UInt8] {
         guard let reader = await jjAccess?.reader(in: worktree) else { throw JJUnavailable.notFound }
-        return try await reader.conflictedFile(path, in: commit, limit: ConflictCommands.fileLimit)
+        return try await reader.conflictedFile(path, at: commit.hex, limit: ConflictCommands.fileLimit)
     }
 
     /// Makes a jj workspace next to the workspace jj runs in for a command

@@ -84,9 +84,14 @@ struct DiffPanel: View {
                 // and its buttons are the ones it would have under Unstaged.
                 let file = selection.shownSubmodule ?? file
                 SubmoduleButtons(file: file, group: .unstaged, stage: { commands.stage(file) }, update: { commands.update(file) })
-            } else if changes?.isJJWorkspace == true {
-                // Git doesn't stage or discard in a jj workspace (decision 141).
-                EmptyView()
+            } else if let changes, changes.isJJWorkspace {
+                // Git doesn't stage or discard in a jj workspace (decision 141),
+                // and keeping a whole side or putting the conflicts back runs
+                // git, so a conflicted file only has the agent, while the
+                // working copy is a fix for its conflict (decision 153).
+                if changes.canAskAgentAboutConflicts, let file = selection.file, let agent = agentSetup(changes, file: file) {
+                    agentButton(changes, setup: agent.setup, left: agent.left)
+                }
             } else if let changes, let file = selection.file, let group = selection.group, file.isSubmodule {
                 // Once the panel has read the submodule, the buttons go by the
                 // same reading as the words under them.
@@ -94,22 +99,15 @@ struct DiffPanel: View {
                 SubmoduleButtons(file: file, group: group, stage: { changes.toggle(file, in: group) }, update: { changes.updateSubmodule(file) })
             } else if let changes, let file = selection.file, let group = selection.group {
                 if group == .conflicted, let conflicts = selection.shown?.conflicts, selection.shown?.file.path == file.path {
-                    let setup = conflicts.left > 0 && changes.agentWork[file.path]?.isWorking != true ? agents?.generation() : nil
-                    if let setup, let worktree {
-                        AgentSplitButton(
-                            title: "Resolve with \(setup.agent.shortName)",
-                            look: .header,
-                            choice: AgentChoice(job: .resolve, worktree: worktree),
-                            help: Self.agentHelp(setup, worktree: worktree, left: conflicts.left)
-                        ) {
-                            changes.askAgent(setup)
-                        }
+                    let agent = agentSetup(changes, file: file)
+                    if let agent {
+                        agentButton(changes, setup: agent.setup, left: agent.left)
                     }
                     ConflictFileMenu(
                         file: file,
                         sides: conflicts.sides,
                         worktree: worktree,
-                        agent: setup.map { setup in ("Resolve with \(setup.agent.name)", { changes.askAgent(setup) }) },
+                        agent: agent.map { agent in ("Resolve with \(agent.setup.agent.name)", { changes.askAgent(agent.setup) }) },
                         keep: { changes.keep($0, of: file) },
                         putBack: { changes.putConflictsBack(in: file) }
                     )
@@ -163,6 +161,7 @@ struct DiffPanel: View {
             if let changes, selection.group == .conflicted, let path = selection.file?.path, let work = changes.agentWork[path] {
                 AgentNote(
                     work: work,
+                    squashesInto: changes.isJJWorkspace ? changes.jjFixTarget() : nil,
                     stop: { changes.stopAgent(for: path) },
                     putBack: { if let file = selection.file { changes.putConflictsBack(in: file) } },
                     close: { changes.forgetAgentWork(for: path) },
@@ -230,11 +229,38 @@ struct DiffPanel: View {
         return file.status != .deleted && file.status != .untracked
     }
 
+    /// The agent that can be asked to resolve the selected file's conflicts,
+    /// and how many are left, when there are some and no agent is at work on
+    /// them.
+    private func agentSetup(_ changes: SelectedChanges, file: DiffFile) -> (setup: GenerationSetup, left: Int)? {
+        guard selection.group == .conflicted, let conflicts = selection.shown?.conflicts, selection.shown?.file.path == file.path,
+              conflicts.left > 0, changes.agentWork[file.path]?.isWorking != true, let setup = agents?.generation()
+        else { return nil }
+        return (setup, conflicts.left)
+    }
+
+    /// Resolve with Claude, or whichever agent Generate runs (decision 60).
+    @ViewBuilder private func agentButton(_ changes: SelectedChanges, setup: GenerationSetup, left: Int) -> some View {
+        if let worktree {
+            AgentSplitButton(
+                title: "Resolve with \(setup.agent.shortName)",
+                look: .header,
+                choice: AgentChoice(job: .resolve, worktree: worktree),
+                help: Self.agentHelp(setup, worktree: worktree, left: left, squashingInto: changes.isJJWorkspace ? changes.jjFixTarget() : nil)
+            ) {
+                changes.askAgent(setup)
+            }
+        }
+    }
+
     /// What asking an agent does, and the exact command, as decision 29 asks.
-    private static func agentHelp(_ setup: GenerationSetup, worktree: String, left: Int) -> String {
+    /// What comes after the agent has answered is a squash in a jj
+    /// workspace's fix (decision 153).
+    private static func agentHelp(_ setup: GenerationSetup, worktree: String, left: Int, squashingInto change: String?) -> String {
         let conflicts = left == 1 ? "the conflict" : "the \(left) conflicts"
         let command = CommandBlock.copied([.program(ConflictResolutionWriter.command(for: setup.agent, worktree: worktree), showsPath: setup.showsPath)])
-        return "Resolve \(conflicts) with \(setup.label). Conflicts are supplied via standard input. Review the result before marking the file resolved.\n\n" + command
+        let review = change.map { "Review the result, then squash the fix into \($0)." } ?? "Review the result before marking the file resolved."
+        return "Resolve \(conflicts) with \(setup.label). Conflicts are supplied via standard input. \(review)\n\n" + command
     }
 
     /// The worktree the uncommitted changes are in, for opening a file there.
@@ -552,6 +578,9 @@ private struct ConflictFileMenu: View {
 /// in a strip above the file (decision 60).
 private struct AgentNote: View {
     let work: SelectedChanges.AgentWork
+    /// The change a jj fix goes into, which is where the agent's lines go
+    /// next, in place of marking the file resolved (decision 153).
+    let squashesInto: String?
     let stop: () -> Void
     let putBack: () -> Void
     let close: () -> Void
@@ -609,7 +638,7 @@ private struct AgentNote: View {
         case .done(_, let resolved, let duration):
             let seconds = max(1, Int(Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18 + 0.5))
             let which = resolved == work.asked ? conflicts : "\(resolved) of \(work.asked) conflicts"
-            Text("\(work.label) resolved \(which) in \(seconds) s. Review the changes before marking the file resolved.")
+            Text("\(work.label) resolved \(which) in \(seconds) s. " + SelectedChanges.AgentWork.nextStep(squashingInto: squashesInto))
         case .failed:
             Text("\(work.agent.name) didn't resolve them")
         }
@@ -655,5 +684,12 @@ private struct AgentNote: View {
 extension SelectedChanges.AgentWork {
     var isWorking: Bool {
         if case .working = phase { true } else { false }
+    }
+
+    /// What the strip says to do once the agent has answered: mark the file
+    /// resolved, or in a jj workspace's fix, squash the fix into the change
+    /// where the conflict starts (decision 153).
+    nonisolated static func nextStep(squashingInto change: String?) -> String {
+        change.map { "Review the changes, then squash the fix into \($0)." } ?? "Review the changes before marking the file resolved."
     }
 }

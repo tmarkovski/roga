@@ -484,6 +484,9 @@ private struct JJFixBox: View {
                     .disabled(!canRun)
                     .help("Go back to where the working copy was and abandon the fix")
                 Spacer(minLength: 12)
+                // It waits for an agent resolving conflicts in the fix
+                // (decision 153).
+                let canSquash = canRun && fix.agentAtWork == nil
                 Button(action: squash) {
                     Text("Squash into \(fix.start.letters)")
                         .lineLimit(1)
@@ -493,14 +496,14 @@ private struct JJFixBox: View {
                 }
                 .buttonStyle(CommitButtonPartStyle())
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(canRun ? Color.white : Color.secondary)
+                .foregroundStyle(canSquash ? Color.white : Color.secondary)
                 .background {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(canRun ? Palette.actionFill : Palette.selection)
+                        .fill(canSquash ? Palette.actionFill : Palette.selection)
                 }
                 .fixedSize()
-                .disabled(!canRun)
-                .help("jj squash, then back to where the working copy was")
+                .disabled(!canSquash)
+                .help(fix.squashHelp)
             }
             .padding(.leading, 14)
             .padding(.trailing, 8)

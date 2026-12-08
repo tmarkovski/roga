@@ -515,6 +515,7 @@ final class RepositoryModel {
         composer.squashFix = { [weak self] in self?.squashFix() }
         composer.cancelResolving = { [weak self] in self?.cancelResolving() }
         selectedChanges.jjWorkspaceIsStale = { [weak self] in self?.workspaceIsStale ?? false }
+        selectedChanges.jjFixTarget = { [weak self] in self?.resolvingChange?.letters }
         selectedChanges.jjMessage = { [weak composer] in
             guard let composer else { return "" }
             return composer.hasMessage ? composer.message : composer.workingCopyDescription()

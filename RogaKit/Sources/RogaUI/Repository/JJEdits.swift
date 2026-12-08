@@ -37,6 +37,7 @@ final class JJEdits {
         var workspaces: [String]
         var then: () async -> Void
         var finally: () -> Void
+        var starting: () -> Void = {}
     }
 
     /// The edit that's waiting for a yes.
@@ -72,9 +73,13 @@ final class JJEdits {
     /// to the change the working copy was before a conflict was resolved
     /// (decision 145). It asks first as one edit does, for any of them, and
     /// stops at the first jj refuses.
-    func run(_ edits: [JJEdit], _ words: Words, then: @escaping () async -> Void = {}, finally: @escaping () -> Void = {}) {
+    ///
+    /// - Parameter starting: What to do once it's been asked about, just
+    ///   before jj runs, as stopping an agent whose files the edits take
+    ///   away (decision 153).
+    func run(_ edits: [JJEdit], _ words: Words, then: @escaping () async -> Void = {}, finally: @escaping () -> Void = {}, starting: @escaping () -> Void = {}) {
         guard canRun, !edits.isEmpty else { return finally() }
-        start(edits, words, asking: true, then: then, finally: finally)
+        start(edits, words, asking: true, then: then, finally: finally, starting: starting)
     }
 
     /// Goes ahead with the edit that's waiting.
@@ -82,7 +87,7 @@ final class JJEdits {
         guard let pending else { return }
         self.pending = nil
         guard canRun else { return pending.finally() }
-        start(pending.edits, pending.words, asking: false, then: pending.then, finally: pending.finally)
+        start(pending.edits, pending.words, asking: false, then: pending.then, finally: pending.finally, starting: pending.starting)
     }
 
     func cancel() {
@@ -91,7 +96,7 @@ final class JJEdits {
         finally?()
     }
 
-    private func start(_ edits: [JJEdit], _ words: Words, asking: Bool, then: @escaping () async -> Void, finally: @escaping () -> Void) {
+    private func start(_ edits: [JJEdit], _ words: Words, asking: Bool, then: @escaping () async -> Void, finally: @escaping () -> Void, starting: @escaping () -> Void) {
         branch.run(words.action, failure: words.failure, changesNothing: true) { [self, session, worktree] in
             var waits = false
             defer { if !waits { finally() } }
@@ -105,11 +110,12 @@ final class JJEdits {
                     }
                 }
                 if !stale.isEmpty || words.question != nil {
-                    pending = Pending(edits: edits, words: words, workspaces: stale, then: then, finally: finally)
+                    pending = Pending(edits: edits, words: words, workspaces: stale, then: then, finally: finally, starting: starting)
                     waits = true
                     return nil
                 }
             }
+            starting()
             for edit in edits {
                 try await session.run(edit, in: worktree)
             }
