@@ -1,8 +1,8 @@
 # Dragging changes in a jj workspace
 
-A clickable prototype of the history list in a jj workspace, where you select changes and drag them to rearrange the graph. It's [`prototype.html`](prototype.html), one file with nothing to install, and it's also at [Dragging jj changes](https://claude.ai/artifact/HQAEhDD7NGhbLNk58SWHs7). The repository, its changes and the agent in it are made up, and a small model of jj inside the page stands in for jj itself.
+Boards for picking changes up in a jj workspace's history and dropping them somewhere else. They're on the Dragging changes in jj page of the design canvas [yaga layout options](https://claude.ai/artifact/4WQVua6gwKqSBoiRdf2FhX#page-jjdrag), and [`boards.py`](boards.py) draws every board. Five boards each show one moment of a drag, and Try it is the whole window working. They all run the same component, with a small model of jj standing in for jj itself, and each static board opens it at its moment. The repository, its changes and the agent in it are made up.
 
-Today a jj workspace in Roga can rebase a change and everything on it onto another ([decision 151](../../decisions/0151-rebase-onto-a-change-and-delete-a-bookmark-in-a-jj-workspace.md)), abandon a change ([decision 155](../../decisions/0155-abandon-a-change-from-history-in-a-jj-workspace.md)) and take an edit back from the branch row ([decision 154](../../decisions/0154-undo-a-jj-edit-from-the-branch-row.md)). Selecting several rows only shows their combined diff ([decision 56](../../decisions/0056-the-panels-show-a-run-of-commits-two-commits-a-branch-or-a-stash.md)). The prototype tries making the selection something you act on: pick up one change or several, drop them somewhere, and the graph rearranges.
+Today a jj workspace in Roga can rebase a change and everything on it onto another ([decision 151](../../decisions/0151-rebase-onto-a-change-and-delete-a-bookmark-in-a-jj-workspace.md)), abandon a change ([decision 155](../../decisions/0155-abandon-a-change-from-history-in-a-jj-workspace.md)) and take an edit back from the branch row ([decision 154](../../decisions/0154-undo-a-jj-edit-from-the-branch-row.md)). Selecting several rows only shows their combined diff ([decision 56](../../decisions/0056-the-panels-show-a-run-of-commits-two-commits-a-branch-or-a-stash.md)). These boards try making the selection something you act on: pick up one change or several, drop them somewhere, and the graph rearranges.
 
 ## What jj does with it
 
@@ -50,7 +50,7 @@ A drop on the middle of a row could mean five different things: move the selecti
 
 A choice that can't work on that row is dimmed, with the reason in its tooltip. Holding its key shows the reason by the pointer, and letting go then does nothing. While you're over a row, the label by the pointer lists what letting go offers and the keys under it. Holding a key changes the label to what that key will do.
 
-Two other ways of choosing were tried and dropped, and commit `e4b0270` has the prototype with all three:
+Two other ways of choosing were tried and dropped, and commit `e4b0270` has a standalone page with all three:
 
 - Moving on a plain drop, with ⌥, ⇧ and ⌘ for the rest. It's quicker, but squash and merge would hide behind keys people won't find, and only ⌥, which copies in Finder, means anything on the Mac already.
 - A small target for each choice at the row's right end while you hover it. They're easy to find, but small to hit while dragging, and they cover the end of the row you're aiming at.
@@ -73,12 +73,12 @@ The Operation Log can also take back one operation from the middle of the histor
 
 ## What testing against jj turned up
 
-- A reorder that makes a conflict goes through anyway. jj records the conflict, and moving the change back clears it. The prototype marks a conflicted change with an × and counts conflicts in the branch row.
+- A reorder that makes a conflict goes through anyway. jj records the conflict, and moving the change back clears it. The boards mark a conflicted change with an × and counts conflicts in the branch row.
 - jj refuses to rewrite the changes it won't touch, which Roga draws as diamonds ([decision 159](../../decisions/0159-draw-changes-jj-wont-rewrite-as-diamonds.md)), and records nothing.
-- Rewriting a change that another workspace's working copy is on leaves that workspace stale until it updates, or until the edit is taken back. The prototype's agent workspace shows ↻ on its tab when that happens.
+- Rewriting a change that another workspace's working copy is on leaves that workspace stale until it updates, or until the edit is taken back. The boards' agent workspace shows ↻ on its tab when that happens.
 - `jj squash` without `-m` or `-u` opens an editor for the combined description, so Roga has to pass one. Squashing also moves the source's bookmarks to the target.
 - Making exactly the same rewrite twice within a second, as in a drag, ⌘Z and the same drag again, fails with `Newly-created commit … already exists`, because the new commit comes out identical down to its timestamp. Running it again a second later works, so JJEdits could wait and retry once.
-- `jj new` makes a merge even when one parent is already an ancestor of the other. The prototype turns New merge change off then.
+- `jj new` makes a merge even when one parent is already an ancestor of the other. The boards turn New merge change off then.
 - `jj undo` and `jj redo` refuse operations from another workspace without `--allow-cross-workspace`. Roga's own Undo ([decision 154](../../decisions/0154-undo-a-jj-edit-from-the-branch-row.md)) reverts exactly the edit's operations, so it doesn't run into that.
 - `jj arrange`, added in jj 0.39, rearranges changes in a terminal screen. It has no form Roga could run, so there's nothing in it to reuse.
 
@@ -91,8 +91,8 @@ The Operation Log can also take back one operation from the middle of the histor
 ## Open questions
 
 - Roga's Operation Log calls this Revert today, which is jj's word, as [decision 143](../../decisions/0143-speak-jjs-language-in-a-jj-workspace.md) asks for. Delete reads more plainly in a list, but jj doesn't call it that.
-- When both changes in a squash have descriptions, the prototype keeps the target's, which is `-u`, and drops the others. Roga could offer to combine them instead, but that needs somewhere to edit the result.
-- The prototype's list fits without scrolling. The app's history doesn't, so a drag needs to scroll the list near its top and bottom edges, and the preview has to stay readable while it does.
+- When both changes in a squash have descriptions, the boards keep the target's, which is `-u`, and drops the others. Roga could offer to combine them instead, but that needs somewhere to edit the result.
+- The boards' history fits without scrolling. The app's history doesn't, so a drag needs to scroll the list near its top and bottom edges, and the preview has to stay readable while it does.
 - There's no way to reorder from the keyboard. Something like ⌥⌘↑ and ⌥⌘↓ to move the selection one row could cover the edges, and the right-click menu already covers most of the rest.
-- An NSMenu item's key equivalent needs a key, not just a modifier, so the menu can't show ⇧, ⌘ and ⌥ the way the prototype does without drawing them itself.
-- Whether a drop that rewrites an agent's working copy should ask first. The prototype says so in the panel and goes ahead, as decision 154's Undo does.
+- An NSMenu item's key equivalent needs a key, not just a modifier, so the menu can't show ⇧, ⌘ and ⌥ the way the boards do without drawing them itself.
+- Whether a drop that rewrites an agent's working copy should ask first. The boards say so in the panel and go ahead, as decision 154's Undo does.
