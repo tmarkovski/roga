@@ -520,5 +520,38 @@ struct HistoryMenuTests {
         let all = entries(target(), jjSituation, actions: actions)
         #expect(isEnabled("New change here", in: all) == false)
         #expect(isEnabled("Edit this change", in: all) == false)
+        actions.rebaseOnto = {}
+        actions.deleteBookmark = {}
+        let bookmark = entries(target(ref: "refs/heads/feature"), jjSituation, actions: actions)
+        #expect(isEnabled("Rebase onto feature", in: bookmark) == false)
+        #expect(isEnabled("Delete bookmark…", in: bookmark) == false)
+    }
+
+    /// Rebasing onto a change goes with the rows that move the working copy,
+    /// named by the bookmark it's on, and deleting the bookmark is last, as
+    /// git's Delete is (decision 151).
+    @Test func aJJBookmarkRebasesOntoItOrIsDeleted() throws {
+        var ran: [String] = []
+        var actions = HistoryMenu.Actions()
+        actions.newChange = { ran.append("new") }
+        actions.rebaseOnto = { ran.append("rebase") }
+        actions.deleteBookmark = { ran.append("delete") }
+        actions.replay = {}
+        actions.canRunJJ = true
+        let all = entries(target(ref: "refs/heads/feature"), jjSituation, actions: actions)
+        #expect(titles(all) == ["# feature", "New change on feature", "Rebase onto feature", "-", "Copy ▸", "-", "Replay history", "-", "Delete bookmark…"])
+        let rebase = try #require(all.compactMap { entry -> RefMenu.Title? in
+            if case let .command(title, _, _, _, _) = entry, title.plain.hasPrefix("Rebase") { title } else { nil }
+        }.first)
+        #expect(rebase.parts.contains(.branch("feature")))
+        for case let .command(title, isDestructive, _, _, action) in all where title.plain != "Replay history" {
+            #expect(isDestructive == (title.plain == "Delete bookmark…"))
+            action()
+        }
+        #expect(ran == ["new", "rebase", "delete"])
+
+        // A change with no bookmark is rebased onto by itself.
+        actions.deleteBookmark = nil
+        #expect(titles(entries(target(), jjSituation, actions: actions)).contains("Rebase onto this change"))
     }
 }

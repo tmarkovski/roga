@@ -31,7 +31,7 @@ extension BranchModel.Action {
         case .pulling, .rebasingOntoTrunk: .heave
         case .undoing, .aborting, .continuingRebase: .waddle
         case .fetching, .committing, .reverting, .merging, .fastForwarding, .rebasing, .cherryPicking, .updatingSubmodule: nil
-        case .squashing, .splitting, .discarding, .describing, .startingChange, .updatingWorkspace, .revertingOperation, .cancellingResolve, .tracking, .editingChange: nil
+        case .squashing, .splitting, .discarding, .describing, .startingChange, .updatingWorkspace, .revertingOperation, .cancellingResolve, .tracking, .editingChange, .deletingBookmark: nil
         }
     }
 

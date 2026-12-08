@@ -56,9 +56,19 @@ struct JJTrunkTests {
         // A name jj would read as a glob matches only itself.
         #expect(JJEdit.track(bookmark: "odd{one}", remote: "origin").shownArguments == ["bookmark", "track", "exact:odd{one}", "--remote", "origin"])
         #expect(JJEdit.track(bookmark: "main", remote: "origin").rewritten == nil)
-        let rebase = JJEdit.rebaseOntoTrunk("main@origin")
+        let rebase = JJEdit.rebase(onto: "main@origin")
         #expect(rebase.shownArguments == ["rebase", "--branch", "@", "--destination", "main@origin"])
         #expect(rebase.rewritten == "roots(main@origin..@)")
+    }
+
+    /// Deleting a bookmark and pushing it rewrite no change, and each names
+    /// only the bookmark it's about (decision 151).
+    @Test func deletingAndPushingABookmarkSayWhatTheyRun() {
+        #expect(JJEdit.deleteBookmark("feature").shownCommand == "jj bookmark delete feature")
+        #expect(JJEdit.deleteBookmark("odd{one}").shownArguments == ["bookmark", "delete", "exact:odd{one}"])
+        #expect(JJEdit.push(bookmark: "feature", remote: "origin").shownCommand == "jj git push --remote origin --bookmark exact:feature")
+        #expect(JJEdit.deleteBookmark("feature").rewritten == nil)
+        #expect(JJEdit.push(bookmark: "feature", remote: "origin").rewritten == nil)
     }
 
     @Test func aFetchNamesItsRemoteAsJJReadsOne() {
@@ -400,7 +410,7 @@ struct JJWriterTests {
         #expect(trunk.name == "main@origin")
         #expect(trunk.revision == "main@origin")
         #expect(trunk.missing == [ObjectID(hex: pushed)!])
-        let edit = JJEdit.rebaseOntoTrunk(trunk.revision)
+        let edit = JJEdit.rebase(onto: trunk.revision)
         // The agent's working copy is on the parent, which moves too.
         #expect(try await session.workspacesLeftStale(by: edit, in: repository.main) == ["agent"])
 

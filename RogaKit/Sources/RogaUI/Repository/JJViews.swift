@@ -294,7 +294,7 @@ nonisolated struct JJPullChoice: Equatable, Sendable {
     /// What it calls the trunk, as in `main@origin`.
     var name: String { trunk.name ?? "the trunk" }
 
-    var edit: JJEdit { .rebaseOntoTrunk(trunk.revision) }
+    var edit: JJEdit { .rebase(onto: trunk.revision) }
 
     /// How many changes come in, which `↓` shows.
     var count: Int { trunk.missing.count }

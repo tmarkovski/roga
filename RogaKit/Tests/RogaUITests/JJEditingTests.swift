@@ -372,6 +372,111 @@ struct JJEditingTests {
         #expect(try await repository.log(edited, "empty") == "false")
     }
 
+    /// A change's menu rebases what the working copy is on onto it, but not
+    /// onto a change the working copy's parent has, the parent itself, or a
+    /// workspace's working copy. It asks first when it moves another
+    /// workspace's working copy (decision 151).
+    @Test func aChangesMenuRebasesTheWorkingCopyOntoIt() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("new", "--no-edit", "main", "--message=other")
+        let other = try await repository.log("description(exact:\"other\\n\")", "commit_id")
+        try await repository.jj("bookmark", "create", "side", "--revision=" + other)
+        let model = try await model(in: repository.main)
+        func rebaseTitles(_ commit: String?) throws -> [String] {
+            let entries = model.menuEntries(forRow: try row(of: commit, in: model), badge: nil) { _, _ in }
+            return enabledCommands(entries).map(\.title).filter { $0.hasPrefix("Rebase") }
+        }
+        // main is under the parent, and the agent's working copy is on it.
+        #expect(try rebaseTitles(repository.commits["base"]).isEmpty)
+        #expect(try rebaseTitles(repository.commits["parent"]).isEmpty)
+        #expect(try rebaseTitles(repository.commits["agent work"]).isEmpty)
+        #expect(try rebaseTitles(other) == ["Rebase onto side"])
+
+        // From the bookmark's row in the refs panel.
+        let otherID = try #require(ObjectID(hex: other))
+        let side = model.menuEntries(forBranch: "refs/heads/side", tip: otherID, delete: nil) { _, _ in }
+        try #require(enabledCommands(side).first { $0.title == "Rebase onto side" }).action()
+        await model.branch.running?.value
+        // The agent's working copy is on the parent, which this moves.
+        let pending = try #require(model.jjEdits.pending)
+        #expect(pending.workspaces == ["agent"])
+        #expect(pending.edits == [.rebase(onto: other)])
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Rebased onto side")
+        #expect(try await repository.log("feature-", "commit_id") == other)
+        // The working copy's files came along.
+        #expect(try String(contentsOfFile: repository.main + "/new.txt", encoding: .utf8) == "brand new\n")
+        #expect(try rebaseTitles(other).isEmpty)
+    }
+
+    /// With the working copy on the trunk's change, which jj won't rewrite,
+    /// a rebase is only offered onto a change on top of it, which moves only
+    /// the working copy (decision 151).
+    @Test func aRebaseLeavesTheTrunkWhereItIs() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("bookmark", "track", "main", "--remote", "origin")
+        let pushed = try #require(ObjectID(hex: try await repository.pushToOrigin("from elsewhere")))
+        try await repository.jj("git", "fetch")
+        try await repository.jj("new", "main")
+        try await repository.jj("new", "--no-edit", "main", "--message=on top")
+        let model = try await model(in: repository.main)
+        #expect(model.history?.jj?.workspace(at: repository.main)?.immutableParents == [pushed])
+        let onTop = try #require(ObjectID(hex: try await repository.log("description(exact:\"on top\\n\")", "commit_id")))
+        let parent = try #require(repository.commits["parent"].flatMap { ObjectID(hex: $0) })
+        // The parent is beside the trunk, so jj would have to move the trunk.
+        #expect(!model.canRebase(onto: parent))
+        #expect(model.canRebase(onto: onTop))
+    }
+
+    /// A bookmark's menu deletes it, after asking, and pushes the deletion to
+    /// the remote whose copy jj tracks. Its change stays, and the trunk's
+    /// bookmark has no Delete (decision 151).
+    @Test func deletingABookmarkDeletesItOnItsRemoteToo() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("git", "push", "--remote", "origin", "--bookmark", "exact:feature")
+        try await repository.jj("bookmark", "create", "scratch", "--revision=main")
+        let model = try await model(in: repository.main)
+        let parent = try #require(repository.commits["parent"].flatMap { ObjectID(hex: $0) })
+        let base = try #require(repository.commits["base"].flatMap { ObjectID(hex: $0) })
+        func deleteRow(_ name: String, at tip: ObjectID) -> (() -> Void)? {
+            let entries = model.menuEntries(forBranch: "refs/heads/" + name, tip: tip, delete: nil) { _, _ in }
+            return enabledCommands(entries).first { $0.title == "Delete bookmark…" }?.action
+        }
+        #expect(deleteRow("main", at: base) == nil)
+
+        let deleteFeature = try #require(deleteRow("feature", at: parent))
+        deleteFeature()
+        await model.branch.running?.value
+        let pending = try #require(model.jjEdits.pending)
+        #expect(pending.edits == [.deleteBookmark("feature"), .push(bookmark: "feature", remote: "origin")])
+        #expect(pending.words.question?.title == "Delete feature?")
+        #expect(pending.words.action == .deletingFromRemote)
+        #expect(model.jjEdits.dialog(for: pending).buttons.last?.kind == .destructive)
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Deleted feature")
+        let onOrigin = try await TestGit.make().text(GitCommand("for-each-ref", "refs/heads/feature", in: repository.origin))
+        #expect(onOrigin.isEmpty)
+        #expect(!(try await repository.jj("bookmark", "list", "--all-remotes")).contains("feature"))
+        // Its change stays.
+        #expect(try await repository.log(parent.hex, "description") == "parent\n")
+
+        // One no remote has is only deleted here.
+        let deleteScratch = try #require(deleteRow("scratch", at: base))
+        deleteScratch()
+        await model.branch.running?.value
+        let local = try #require(model.jjEdits.pending)
+        #expect(local.edits == [.deleteBookmark("scratch")])
+        #expect(local.words.action == .deletingBookmark)
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(!(try await repository.jj("bookmark", "list")).contains("scratch"))
+    }
+
     @Test func anEmptyWorkingCopyKeepsItsRowToBeDescribed() async throws {
         let repository = try await JJRepository.makeForEditing()
         let model = try await model(in: repository.main)

@@ -1,3 +1,4 @@
+import CommitGraph
 import GitCore
 import RepositoryEngine
 
@@ -43,6 +44,73 @@ extension RepositoryModel {
         guard canEditChange(commit), !workspaceIsStale else { return }
         jjEdits.run(.edit(commit.hex), .edit(shortName(of: commit)))
     }
+
+    /// Whether what the working copy is on can be rebased onto `commit`,
+    /// which is everything between the two that `commit` doesn't have, as
+    /// `↓` does onto the trunk (decision 151). It's only offered where jj
+    /// would move something, and where it doesn't refuse for a reason Roga
+    /// can tell ahead of time:
+    ///
+    /// - Not onto a change the working copy's parent already has, where jj
+    ///   moves nothing. In a jj workspace, git's `HEAD` is that parent.
+    /// - Not onto a change on top of the working copy's own, which would put
+    ///   it on top of itself.
+    /// - Not onto a workspace's working copy, as New change isn't.
+    /// - Not when the parent is a change jj won't rewrite, such as the
+    ///   trunk's, unless `commit` is on top of it, which moves only the
+    ///   working copy.
+    func canRebase(onto commit: ObjectID) -> Bool {
+        guard canStartChange(on: commit), resolving == nil, let history, let jj = history.jj,
+              let head = history.head, let parent = history.refs.head, let destination = history.graph.position(of: commit),
+              history.graph.reaches(destination, from: head, visitLimit: Self.ancestrySearchLimit) == false
+        else { return false }
+        let own = jj.workspace(at: worktree)
+        // The working copy has a row of its own only when something's on top
+        // of it, which a later workspace's change can be.
+        if let workingCopy = own.flatMap({ history.graph.position(of: $0.workingCopy) }),
+           history.graph.reaches(workingCopy, from: destination, visitLimit: Self.ancestrySearchLimit) != false {
+            return false
+        }
+        if own?.immutableParents.contains(parent) == true {
+            return history.graph.reaches(head, from: destination, visitLimit: Self.ancestrySearchLimit) == true
+        }
+        return true
+    }
+
+    /// Rebases what the working copy is on onto `commit`, with
+    /// `jj rebase -b @`, asking first when that would leave another
+    /// workspace stale (decision 151).
+    ///
+    /// - Parameter name: The bookmark it was started from, as in `main`, for
+    ///   what the branch row says, or nil to say the change ID.
+    func rebase(onto commit: ObjectID, named name: String? = nil) {
+        guard canRebase(onto: commit), !workspaceIsStale else { return }
+        jjEdits.run(.rebase(onto: commit.hex), .rebase(onto: name ?? shortName(of: commit), action: .rebasing))
+    }
+
+    /// Whether a bookmark can be deleted from its badge or its row in the
+    /// refs panel, by its name, as in `main`: any bookmark here but the
+    /// trunk's, which every workspace rebases onto (decision 151).
+    func canDeleteBookmark(_ name: String) -> Bool {
+        guard isJJWorkspace, let jj = history?.jj, jj.bookmarks.contains(where: { $0.name == name && !$0.targets.isEmpty }) else { return false }
+        if let trunk = jj.trunk?.name, let at = trunk.lastIndex(of: "@"), trunk[..<at] == name { return false }
+        return true
+    }
+
+    /// Asks, then deletes a bookmark here and pushes its deletion to each
+    /// remote that has a copy jj tracks, so that it's gone there too
+    /// (decision 151). jj marks those copies to be deleted when the bookmark
+    /// is, and deletes them with its next push.
+    func deleteBookmark(_ name: String) {
+        guard canDeleteBookmark(name), !workspaceIsStale, let bookmark = history?.jj?.bookmarks.first(where: { $0.name == name }) else { return }
+        let remotes = bookmark.remotes.filter { $0.isTracked && !$0.targets.isEmpty }.map(\.name)
+        let edits: [JJEdit] = [.deleteBookmark(name)] + remotes.map { .push(bookmark: name, remote: $0) }
+        jjEdits.run(edits, .deleteBookmark(name, remotes: remotes))
+    }
+
+    /// How far back to look from a commit while a menu opens, as for `HEAD`
+    /// in git's menu.
+    private static let ancestrySearchLimit = 20_000
 
     /// What double-clicking a bookmark does in a jj workspace, on its badge
     /// or its row in the refs panel: a new change where it is, by its full

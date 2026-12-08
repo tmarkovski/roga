@@ -51,6 +51,10 @@ final class BranchModel {
         /// Moving a jj workspace's working copy to a change from history, to
         /// work in it (decision 149).
         case editingChange
+        /// Deleting a jj bookmark that no remote has a copy of that jj tracks.
+        /// Deleting one that a remote has too is `deletingFromRemote`, since
+        /// it pushes (decision 151).
+        case deletingBookmark
 
         /// Whether this sends commits to a remote or brings them from one, as
         /// a push, a force push and deleting from a remote, which pushes too,
@@ -91,6 +95,7 @@ final class BranchModel {
             case .rebasingOntoTrunk: "Rebasing…"
             case .tracking: "Tracking…"
             case .editingChange: "Switching…"
+            case .deletingBookmark: "Deleting…"
             }
         }
     }

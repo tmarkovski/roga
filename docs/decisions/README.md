@@ -158,3 +158,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [148](0148-fetch-through-jj-and-rebase-onto-the-trunk.md) | Fetch through jj, and rebase onto the trunk | Its note that the refs panel counts by git's upstream setting made obsolete by [150](0150-relate-a-bookmark-to-the-remote-copies-jj-tracks.md) |
 | [149](0149-start-a-new-change-or-edit-one-from-history-in-a-jj-workspace.md) | Start a new change or edit one from history in a jj workspace | Accepted |
 | [150](0150-relate-a-bookmark-to-the-remote-copies-jj-tracks.md) | Relate a bookmark to the remote copies jj tracks | Accepted |
+| [151](0151-rebase-onto-a-change-and-delete-a-bookmark-in-a-jj-workspace.md) | Rebase onto a change, and delete a bookmark, in a jj workspace | Accepted |

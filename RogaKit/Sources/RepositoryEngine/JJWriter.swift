@@ -59,14 +59,24 @@ public enum JJEdit: Sendable, Hashable {
     /// Updates the files of a workspace that another workspace's rewrite left
     /// behind, which jj calls stale.
     case updateStale
-    /// Moves every change between the trunk and the working copy onto the
-    /// trunk, with the bookmarks on them, as `jj rebase -b @` does. The trunk
-    /// is named as jj reads a revision (decision 148).
-    case rebaseOntoTrunk(String)
+    /// Moves every change between a destination and the working copy onto
+    /// the destination, with the bookmarks on them, as `jj rebase -b @` does:
+    /// onto the trunk from `↓` (decision 148), or onto a change from history
+    /// (decision 151). The destination is named as jj reads a revision.
+    case rebase(onto: String)
     /// Makes a bookmark here follow its copy on a remote, by their names, so
     /// that every later fetch moves it. jj makes the bookmark here when
     /// there's none, and moves it up when it's behind (decision 148).
     case track(bookmark: String, remote: String)
+    /// Deletes a bookmark here, by its name, and leaves its changes where
+    /// they are. jj marks the remotes' copies it tracks to be deleted by the
+    /// bookmark's next push (decision 151).
+    case deleteBookmark(String)
+    /// Pushes a bookmark to a remote, by their names, or its deletion once
+    /// it's deleted here (decision 151). jj checks that the remote's copy is
+    /// where it last saw it, and refuses a change with no description or
+    /// with a conflict.
+    case push(bookmark: String, remote: String)
 
     /// jj's arguments, before the selection's.
     var arguments: [String] {
@@ -87,8 +97,10 @@ public enum JJEdit: Sendable, Hashable {
         case .abandon(let change): ["abandon", change]
         case .revert(let operation): ["operation", "revert", operation]
         case .updateStale: ["workspace", "update-stale"]
-        case .rebaseOntoTrunk(let trunk): ["rebase", "--branch", "@", "--destination", trunk]
+        case .rebase(let destination): ["rebase", "--branch", "@", "--destination", destination]
         case .track(let bookmark, let remote): ["bookmark", "track", Self.pattern(bookmark), "--remote", Self.pattern(remote)]
+        case .deleteBookmark(let bookmark): ["bookmark", "delete", Self.pattern(bookmark)]
+        case .push(let bookmark, let remote): ["git", "push", "--remote", remote, "--bookmark", "exact:" + bookmark]
         }
     }
 
@@ -119,10 +131,10 @@ public enum JJEdit: Sendable, Hashable {
         case .squash, .squashEverything: "@-"
         case .split, .discard, .discardEverything, .describe, .commit: "@"
         case .abandon(let change): change
-        // What `--branch` moves: the oldest changes the trunk doesn't have,
-        // and everything on top of them.
-        case .rebaseOntoTrunk(let trunk): "roots(\(trunk)..@)"
-        case .new, .newOn, .edit, .resolve, .revert, .updateStale, .track: nil
+        // What `--branch` moves: the oldest changes the destination doesn't
+        // have, and everything on top of them.
+        case .rebase(let destination): "roots(\(destination)..@)"
+        case .new, .newOn, .edit, .resolve, .revert, .updateStale, .track, .deleteBookmark, .push: nil
         }
     }
 
@@ -159,6 +171,11 @@ struct JJWriter: Sendable {
     /// Makes one change through jj.
     func run(_ edit: JJEdit) async throws {
         var arguments = edit.arguments
+        if case .push = edit {
+            // jj runs git to push, so it's told the one Roga runs, as `push`
+            // explains.
+            arguments = Self.gitArguments(git) + arguments
+        }
         if case .squashEverything = edit {
             // A squash that empties a change with a description into one with
             // its own asks how to combine them, unless it's told.
@@ -244,7 +261,7 @@ struct JJWriter: Sendable {
     /// workspace jj adds makes git's worktrees relative, which git before 2.48
     /// refuses.
     func push(bookmark: String, to remote: String) async throws {
-        try await run(Self.gitArguments(git) + ["git", "push", "--remote", remote, "--bookmark", "exact:" + bookmark])
+        try await run(.push(bookmark: bookmark, remote: remote))
     }
 
     /// What tells jj to run a particular git.

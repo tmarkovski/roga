@@ -126,7 +126,7 @@ final class JJEdits {
             sentences.append(question.message)
         }
         if !names.isEmpty {
-            let listed = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+            let listed = Self.listed(names)
             let whose = names.count == 1 ? "\(listed)'s working copy is" : "The working copies of \(listed) are"
             let there = names.count == 1 ? "in that workspace" : "in those workspaces"
             sentences.append("\(whose) on top of the change this rewrites, so jj will move \(names.count == 1 ? "it" : "them") onto the new one.")
@@ -144,12 +144,17 @@ final class JJEdits {
                 .cancel(cancel),
                 DialogButton(
                     title: pending.words.confirm,
-                    kind: pending.words.action == .discarding ? .destructive : .primary,
+                    kind: [.discarding, .deletingBookmark, .deletingFromRemote].contains(pending.words.action) ? .destructive : .primary,
                     pressesWithReturn: names.isEmpty
                 ) { [weak self] in self?.confirm() },
             ],
             dismiss: cancel
         )
+    }
+
+    /// Names in a sentence, as in `origin and backup`.
+    nonisolated static func listed(_ names: [String]) -> String {
+        names.count < 2 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
     }
 }
 
@@ -164,9 +169,29 @@ extension JJEdits.Words {
     static let revert = Self(action: .revertingOperation, failure: "Can't revert the operation", done: "Reverted the operation", confirm: "Revert")
 
     /// What `↓` says in a jj workspace, about the trunk by its name, as in
-    /// `main@origin` (decision 148).
-    static func rebase(onto trunk: String) -> Self {
-        Self(action: .rebasingOntoTrunk, failure: "Can't rebase onto \(trunk)", done: "Rebased onto \(trunk)", confirm: "Rebase")
+    /// `main@origin` (decision 148), and what rebasing onto a change from
+    /// history says, about it by its bookmark or its change ID, as a rebase
+    /// that isn't a pull (decision 151).
+    static func rebase(onto destination: String, action: BranchModel.Action = .rebasingOntoTrunk) -> Self {
+        Self(action: action, failure: "Can't rebase onto \(destination)", done: "Rebased onto \(destination)", confirm: "Rebase")
+    }
+
+    /// What deleting a bookmark says, by its name, and what it asks first,
+    /// naming the remotes it's deleted from too (decision 151). Deleting
+    /// from a remote pushes, so the branch row shows it as a push.
+    static func deleteBookmark(_ bookmark: String, remotes: [String]) -> Self {
+        let message: DialogText = if remotes.isEmpty {
+            "Its changes stay in history."
+        } else {
+            "jj deletes it here and on \(JJEdits.listed(remotes)). Its changes stay in history."
+        }
+        return Self(
+            action: remotes.isEmpty ? .deletingBookmark : .deletingFromRemote,
+            failure: "Can't delete \(bookmark)",
+            done: "Deleted \(bookmark)",
+            confirm: "Delete",
+            question: (title: "Delete \(bookmark)?", message: message)
+        )
     }
 
     /// What tracking a remote's bookmark says, by its name, as in
