@@ -576,6 +576,11 @@ struct CommitTableBadgeTests {
         #expect(here.colors.clouds == [0, 2])
         #expect(here.isCloudFilled(0))
         #expect(!here.isCloudFilled(1))
+        // A jj bookmark that tracks its copy on another remote too fills
+        // that cloud as well (decision 150).
+        var both = here
+        both.tracked = ["refs/remotes/upstream/main"]
+        #expect(both.isCloudFilled(0) && both.isCloudFilled(1))
 
         let tracked = Badge(title: "backup/fix", kind: .remoteBranch, refName: "refs/remotes/backup/fix", tracked: ["refs/remotes/backup/fix"]).colored(by: order)
         #expect(tracked.colors.slot == 1)

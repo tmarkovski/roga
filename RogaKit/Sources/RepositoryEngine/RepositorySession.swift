@@ -116,7 +116,9 @@ public actor RepositorySession {
     ///   to read.
     @concurrent
     public nonisolated func refDetails(in worktree: String) async throws -> RefDetails {
+        async let bookmarks = Self.jjBookmarks(jjAccess, in: worktree)
         var details = try await RefDetailsLoader.load(git: git, in: worktree, commonDirectory: location.commonDirectory, worktrees: try await worktrees())
+        if let bookmarks = await bookmarks { details.followJJ(bookmarks) }
         // Reading them in pieces leaves room for the commit list to read the
         // text of its rows in between, in a repository with very many tags.
         let tagged = details.tags.indices.filter { details.tags[$0].commit != nil }
@@ -128,6 +130,15 @@ public actor RepositorySession {
             }
         }
         return details
+    }
+
+    /// jj's bookmarks, for a jj workspace's refs panel, or nil for any other
+    /// worktree. It's nil too when jj can't be read, which leaves git's
+    /// upstreams in the panel rather than no panel.
+    @concurrent
+    private static func jjBookmarks(_ jj: JJAccess?, in worktree: String) async -> [JJBookmark]? {
+        guard RepositoryLocation.isJJWorkspace(worktree), let reader = await jj?.reader(in: worktree) else { return nil }
+        return try? await reader.bookmarks()
     }
 
     /// Lists the main worktree first, then the linked ones in the order of

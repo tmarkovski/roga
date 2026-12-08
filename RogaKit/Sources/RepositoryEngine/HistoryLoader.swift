@@ -85,8 +85,11 @@ struct HistoryLoader: Sendable {
         let files = location.isShallow
             ? nil
             : try? CommitGraph(objectsFolder: location.objectsFolder, format: location.format)
-        let refs = try await listedRefs
         let jj = await jjState
+        var refs = try await listedRefs
+        // A jj workspace's badges show the remotes' copies jj tracks, not the
+        // ones git's upstream setting names (decision 150).
+        if let jj, RepositoryLocation.isJJWorkspace(directory) { refs = refs.followingJJ(jj.bookmarks) }
         guard try await !turnedOff, let files, CommitGraphUpdate.Reason.gitIgnoresFiles(in: location, refs: refs) == nil else {
             return try await load(sort: sort, refs: refs, jj: jj, files: nil, yield: yield)
         }

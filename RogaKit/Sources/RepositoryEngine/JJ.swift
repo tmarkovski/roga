@@ -176,7 +176,7 @@ struct JJReader: Sendable {
     func state() async throws -> JJState {
         async let workspaces = run(["workspace", "list", "-T", JJStateParser.workspaceTemplate])
         async let heads = run(["log", "--no-graph", "-r", "visible_heads()", "-T", #"commit_id ++ "\n""#])
-        async let bookmarks = run(["bookmark", "list", "--all-remotes", "-T", #"json(self) ++ "\n""#])
+        async let bookmarks = self.bookmarks()
         // The changes `jj log` shows by default, which are the ones people work
         // on, with the part of each change ID that's enough to name it, and
         // whether jj lets it be rewritten. These take in every change it does,
@@ -197,12 +197,20 @@ struct JJReader: Sendable {
         return JJState(
             workspaces: listed,
             visibleHeads: JJStateParser.commitIDs(try await heads.text),
-            bookmarks: try JJStateParser.bookmarks(try await bookmarks.text, command: try await bookmarks.command),
+            bookmarks: try await bookmarks,
             shortestPrefixes: JJStateParser.prefixLengths(try await changes.text),
             mutable: JJStateParser.mutable(try await changes.text),
             conflicts: JJConflictStacks(try JJStateParser.conflicts(try await conflicts.text, command: try await conflicts.command)),
             trunk: await trunk
         )
+    }
+
+    /// Every bookmark, with each remote's copy of it and, for the copies it
+    /// tracks, how far apart the two are (decision 150).
+    @concurrent
+    func bookmarks() async throws -> [JJBookmark] {
+        let result = try await run(["bookmark", "list", "--all-remotes", "-T", JJStateParser.bookmarkTemplate])
+        return try JJStateParser.bookmarks(result.text, command: result.command)
     }
 
     /// The most changes ↓ counts (decision 148).

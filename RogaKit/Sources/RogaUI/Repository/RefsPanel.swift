@@ -307,7 +307,7 @@ struct RefsPanel: View {
         let otherWorktree = isCurrent ? nil : branch.worktree
         let isPicked = refs.picked.contains(branch.name)
         let icon: Icon = if otherWorktree == nil { .branch(isJJ: model.isJJWorkspace) } else if branch.isWorktreeLocked { .lock } else { .worktree }
-        let details = branch.details(isCurrent: isCurrent) + line.untrackedCopiesDetails
+        let details = branch.details(isCurrent: isCurrent, isJJ: model.isJJWorkspace) + line.untrackedCopiesDetails
         let slot = refs.slot(of: branch)
         return RefRow(
             icon: icon,
@@ -432,7 +432,7 @@ struct RefsPanel: View {
     /// double-clicking checks that copy out. Its menu asks which remote to check
     /// out from when there's more than one.
     private func onlyOnRemotesRow(_ line: BranchLine, title: String, depth: Int) -> some View {
-        let details = line.detailsOnlyOnRemotes()
+        let details = line.detailsOnlyOnRemotes(isJJ: model.isJJWorkspace)
         let first = line.copies[0]
         return RefRow(
             icon: .branch(isJJ: model.isJJWorkspace),
@@ -1329,18 +1329,19 @@ private struct CopyClouds: View {
     let line: BranchLine
     let order: RemoteOrder
     let select: (RemoteCopy) -> Void
+    @Environment(\.isJJWorkspace) private var isJJ
 
     var body: some View {
         if !line.copies.isEmpty {
             HStack(spacing: 1) {
                 ForEach(line.copies, id: \.name) { copy in
-                    CloudMark(isFilled: copy.kind == .upstream, isDashed: copy.kind == .gone)
+                    CloudMark(isFilled: copy.kind == .upstream || copy.kind == .alsoTracked, isDashed: copy.kind == .gone)
                         .foregroundStyle(Palette.remote(order.slot(of: copy.remote)).mark)
                         .frame(width: 14, height: 14)
                         .frame(width: 15)
                         .contentShape(Rectangle())
                         .onTapGesture { select(copy) }
-                        .help(([Ref.shortName(copy.name)] + copy.details(of: line.local)).joined(separator: "\n"))
+                        .help(([isJJ ? Ref.jjName(copy.name) : Ref.shortName(copy.name)] + copy.details(of: line.local, isJJ: isJJ)).joined(separator: "\n"))
                 }
                 if let upstreamName = line.upstreamName {
                     Text(upstreamName)

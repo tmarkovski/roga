@@ -212,11 +212,19 @@ public struct JJBookmark: Sendable, Hashable {
         /// Whether the bookmark here follows this copy, so that a fetch moves it
         /// and a push updates it. An untracked copy was fetched, and that's all.
         public var isTracked: Bool
+        /// For a tracked copy, how many commits the bookmark here has that
+        /// the copy doesn't, as jj counts them, or nil for an untracked one.
+        public var ahead: Int?
+        /// For a tracked copy, how many commits it has that the bookmark here
+        /// doesn't, or nil for an untracked one.
+        public var behind: Int?
 
-        public init(name: String, targets: [ObjectID], isTracked: Bool) {
+        public init(name: String, targets: [ObjectID], isTracked: Bool, ahead: Int? = nil, behind: Int? = nil) {
             self.name = name
             self.targets = targets
             self.isTracked = isTracked
+            self.ahead = ahead
+            self.behind = behind
         }
     }
 
@@ -336,6 +344,21 @@ enum JJStateParser {
         var target: [String?]
         var tracking_target: [String?]?
     }
+
+    /// A line of `bookmarkTemplate`: the bookmark as jj writes it in JSON,
+    /// and for a remote's copy it tracks, how far apart the two are.
+    private struct BookmarkListLine: Decodable {
+        var ref: BookmarkLine
+        var ahead: Int?
+        var behind: Int?
+    }
+
+    /// Lists each bookmark, then each remote's copy of it, with jj's counts
+    /// for the copies it tracks (decision 150). jj counts from the copy's
+    /// side, so its `tracking_behind_count` is what the bookmark here has
+    /// that the copy doesn't. Only a tracked copy has counts, since jj fails
+    /// on an untracked one and on a bookmark here.
+    static let bookmarkTemplate = #""{\"ref\":" ++ json(self) ++ if(remote && tracked, ",\"ahead\":" ++ tracking_behind_count.lower() ++ ",\"behind\":" ++ tracking_ahead_count.lower()) ++ "}\n""#
 
     private struct OperationLine: Decodable {
         struct Time: Decodable {
@@ -469,7 +492,8 @@ enum JJStateParser {
     static func bookmarks(_ text: String, command: ProgramCommand) throws -> [JJBookmark] {
         var order: [String] = []
         var byName: [String: JJBookmark] = [:]
-        for line in try lines(text, as: BookmarkLine.self, command: command) {
+        for listed in try lines(text, as: BookmarkListLine.self, command: command) {
+            let line = listed.ref
             if byName[line.name] == nil {
                 order.append(line.name)
                 byName[line.name] = JJBookmark(name: line.name, targets: [], remotes: [])
@@ -486,7 +510,13 @@ enum JJStateParser {
                 // The colocated repository's own branch, which git lists.
                 continue
             case let remote?:
-                byName[line.name]!.remotes.append(.init(name: remote, targets: targets, isTracked: line.tracking_target != nil))
+                byName[line.name]!.remotes.append(.init(
+                    name: remote,
+                    targets: targets,
+                    isTracked: line.tracking_target != nil,
+                    ahead: listed.ahead,
+                    behind: listed.behind
+                ))
             }
         }
         return order.map { byName[$0]! }

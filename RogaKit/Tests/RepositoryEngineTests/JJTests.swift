@@ -48,16 +48,16 @@ struct JJParsingTests {
         let two = "40be5e3494a49d683d904043d6081524e736704a"
         let was = "052b3fab592c035c22a361f2174f0cd8afd63849"
         // A conflicted bookmark's target is where it moved to and from in
-        // turn, as jj 0.48 writes it.
+        // turn, as jj 0.48 writes it. A tracked copy has jj's counts.
         let text = """
-            {"name":"clash","target":["\(one)","\(was)","\(two)"]}
-            {"name":"gone","target":[null],"tracking_target":null}
-            {"name":"gone","remote":"origin","target":["\(one)"],"tracking_target":[null]}
-            {"name":"main","target":["\(one)"]}
-            {"name":"main","remote":"git","target":["\(one)"],"tracking_target":["\(one)"]}
-            {"name":"main","remote":"origin","target":["\(one)"],"tracking_target":["\(one)"]}
-            {"name":"main","remote":"upstream","target":["\(two)"]}
-            {"name":"other","remote":"origin","target":["\(one)"]}
+            {"ref":{"name":"clash","target":["\(one)","\(was)","\(two)"]}}
+            {"ref":{"name":"gone","target":[null],"tracking_target":null}}
+            {"ref":{"name":"gone","remote":"origin","target":["\(one)"],"tracking_target":[null]},"ahead":0,"behind":1}
+            {"ref":{"name":"main","target":["\(one)"]}}
+            {"ref":{"name":"main","remote":"git","target":["\(one)"],"tracking_target":["\(one)"]},"ahead":0,"behind":0}
+            {"ref":{"name":"main","remote":"origin","target":["\(one)"],"tracking_target":["\(one)"]},"ahead":2,"behind":3}
+            {"ref":{"name":"main","remote":"upstream","target":["\(two)"]}}
+            {"ref":{"name":"other","remote":"origin","target":["\(one)"]}}
 
             """
         let bookmarks = try JJStateParser.bookmarks(text, command: command)
@@ -69,7 +69,7 @@ struct JJParsingTests {
         let main = bookmarks[2]
         #expect(main.targets == [ObjectID(hex: one)!])
         #expect(main.remotes == [
-            .init(name: "origin", targets: [ObjectID(hex: one)!], isTracked: true),
+            .init(name: "origin", targets: [ObjectID(hex: one)!], isTracked: true, ahead: 2, behind: 3),
             .init(name: "upstream", targets: [ObjectID(hex: two)!], isTracked: false),
         ])
         #expect(!main.isConflicted && !main.isDeletedHere)

@@ -1346,7 +1346,7 @@ final class RepositoryModel {
                     firstSnapshot = false
                     graphGeneration += 1
                     texts = texts.filter { !$0.value.isMissing }
-                    badges = Self.badges(history, showsHead: !isJJWorkspace)
+                    badges = Self.badges(history, isJJ: isJJWorkspace)
                     remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
                     previewedCommits = []
                     reviewMain = Self.reviewMain(history.refs)
@@ -1944,16 +1944,20 @@ final class RepositoryModel {
         commits.map { commit in commit.map { ($0.subject, $0.bodyLine) } ?? ("", "") }
     }
 
-    /// - Parameter showsHead: Whether a detached `HEAD` has a badge, which it
-    ///   doesn't in a jj workspace, where it's always detached, at the working
-    ///   copy's parent, and the working copy's row has the workspace's badge.
-    private static func badges(_ history: History, showsHead: Bool = true) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
+    /// - Parameter isJJ: Whether it's a jj workspace. A detached `HEAD` has no
+    ///   badge there, since it's always detached, at the working copy's parent,
+    ///   and the working copy's row has the workspace's badge. A remote's
+    ///   branch that nothing tracks has a badge of its own there, as jj lists
+    ///   it, and so does one a bookmark tracks besides its upstream, with a
+    ///   filled cloud (decision 150).
+    private static func badges(_ history: History, isJJ: Bool = false) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
         let remoteBranches = Set(history.refs.refs.lazy.filter { $0.kind == .remoteBranch }.map(\.name))
-        let tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
+        var tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
+        if isJJ, let jj = history.jj { tracked.formUnion(jj.trackedRemoteBranches) }
         var badges = history.refsByCommit.mapValues {
-            Self.badges(for: $0, currentBranch: history.refs.currentBranch, remoteBranches: remoteBranches, tracked: tracked)
+            Self.badges(for: $0, currentBranch: history.refs.currentBranch, remoteBranches: remoteBranches, tracked: tracked, joinsUntrackedCopies: !isJJ)
         }
-        if showsHead, history.refs.currentBranch == nil, let head = history.head {
+        if !isJJ, history.refs.currentBranch == nil, let head = history.head {
             badges[head, default: []].insert(CommitRowContent.Badge(title: "HEAD", kind: .detachedHead), at: 0)
         }
         return badges
@@ -2049,11 +2053,18 @@ final class RepositoryModel {
     /// tracks, wherever that is, so `remoteBranches` says which ones exist,
     /// and a remote's branch fills its cloud when one of the branches here
     /// tracks it, which `tracked` says (decision 134).
+    ///
+    /// - Parameter joinsUntrackedCopies: Whether a remote's branch that
+    ///   nothing tracks joins the badge of the branch here of its name. In a
+    ///   jj workspace it doesn't, and only the copies `tracked` has join, each
+    ///   with a filled cloud, since jj tracks a bookmark's copy by its name
+    ///   (decision 150).
     static func badges(
         for refs: [Ref],
         currentBranch: String?,
         remoteBranches: Set<String> = [],
-        tracked: Set<String> = []
+        tracked: Set<String> = [],
+        joinsUntrackedCopies: Bool = true
     ) -> [CommitRowContent.Badge] {
         var upstreams: Set<String> = []
         if refs.contains(where: { $0.upstream != nil }) {
@@ -2064,7 +2075,7 @@ final class RepositoryModel {
         var others: [String: [String]] = [:]
         let sharing = Set(refs.lazy.filter { $0.kind == .branch }.map(\.shortName))
         if !sharing.isEmpty {
-            for ref in refs where ref.kind == .remoteBranch && !upstreams.contains(ref.name) {
+            for ref in refs where ref.kind == .remoteBranch && !upstreams.contains(ref.name) && (joinsUntrackedCopies || tracked.contains(ref.name)) {
                 if let name = Ref.nameOnItsRemote(ref.name), sharing.contains(name) {
                     others[name, default: []].append(ref.name)
                 }
@@ -2096,6 +2107,11 @@ final class RepositoryModel {
             case .branch: others[ref.shortName] ?? []
             case .tag, .other: []
             }
+            let trackedCopies: Set<String> = switch ref.kind {
+            case .remoteBranch: tracked.intersection([ref.name] + otherRemoteBranches)
+            case .branch where !joinsUntrackedCopies: tracked.intersection(otherRemoteBranches)
+            case .branch, .tag, .other: []
+            }
             return CommitRowContent.Badge(
                 title: ref.shortName,
                 kind: kind,
@@ -2103,7 +2119,7 @@ final class RepositoryModel {
                 upstream: upstream,
                 otherRemoteBranches: otherRemoteBranches,
                 tracks: ref.kind == .branch ? ref.upstream.flatMap { remoteBranches.contains($0) ? $0 : nil } : nil,
-                tracked: ref.kind == .remoteBranch ? tracked.intersection([ref.name] + otherRemoteBranches) : []
+                tracked: trackedCopies
             )
         }
     }
