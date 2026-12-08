@@ -93,11 +93,14 @@ struct AgentLineTests {
         #expect(line.row().shown == ("[codex] Waiting for you", "[codex]", "· [claude] Working"))
     }
 
-    @Test func aFinishedAgentShowsItsReplyAfterACheck() throws {
+    /// The light in the words stops, which says that it finished, so the
+    /// line has no mark. Its section in the popover still has the check.
+    @Test func aFinishedAgentShowsItsReplyWithoutAMark() throws {
         let line = try #require(AgentLine([agent("a", .finished(failed: false), "Added the line to the tooltip")]))
         #expect(line.row().shown == ("[claude]", "[claude]", "Added the line to the tooltip"))
-        #expect(line.mark == .finished)
+        #expect(line.mark == nil)
         #expect(!line.shimmers)
+        #expect(AgentLine.mark(of: .finished(failed: false)) == .finished)
     }
 
     @Test func aTurnThatFailedSaysSo() throws {
@@ -110,7 +113,7 @@ struct AgentLineTests {
         // One that failed among others that finished is counted with them.
         let both = try #require(AgentLine([agent("a", .finished(failed: true)), agent("b", .finished(failed: false), host: .codex, "Done")]))
         #expect(!both.hasFailed)
-        #expect(both.mark == .finished)
+        #expect(both.mark == nil)
     }
 
     @Test func thePopoverListsTheMostUrgentFirstAndTheLongestAmongThem() throws {
