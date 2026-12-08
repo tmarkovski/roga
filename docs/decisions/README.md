@@ -163,3 +163,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [153](0153-resolve-a-jj-conflict-with-an-agent.md) | Resolve a jj conflict with an agent | Accepted |
 | [154](0154-undo-a-jj-edit-from-the-branch-row.md) | Undo a jj edit from the branch row | Accepted |
 | [155](0155-abandon-a-change-from-history-in-a-jj-workspace.md) | Abandon a change from history in a jj workspace | Accepted |
+| [156](0156-mark-a-jj-repository-in-the-sidebar-with-its-workspaces-names.md) | Mark a jj repository in the sidebar with its workspaces' names | Accepted |

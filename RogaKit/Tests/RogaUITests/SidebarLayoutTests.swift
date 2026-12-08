@@ -34,7 +34,7 @@ struct SidebarLayoutTests {
             switch item {
             case .group(_, let title, let isCollapsed, _): (isCollapsed ? "<\(title) ›>" : "<\(title)>")
             case .repository(_, let title, let detail): title + (detail.map { " (\($0))" } ?? "")
-            case .worktree(_, let worktree, let isLast): (isLast ? "└ " : "│ ") + worktree.title
+            case .worktree(_, let worktree, let isLast): (isLast ? "└ " : "│ ") + worktree.sidebarTitle
             case .hiddenWorktrees(_, let title, _, let uncommittedFiles, _, _): "└ " + title + (uncommittedFiles > 0 ? " (\(uncommittedFiles))" : "")
             }
         }
@@ -202,6 +202,28 @@ struct SidebarLayoutTests {
         let first = ListedRepository(path: "/git/one/api/.git", worktrees: [Worktree(path: "/git/one/api", branch: "refs/heads/feature", isMain: true)])
         let second = ListedRepository(path: "/git/two/api/.git", worktrees: [Worktree(path: "/git/two/api", branch: "refs/heads/main", isMain: true)])
         #expect(rows([second, first]) == ["api (/git/one)", "api (/git/two)"])
+    }
+
+    /// A repository jj shares says so with its workspaces' names followed by
+    /// `@`, as history's badges name their working copies, whatever the
+    /// name, and after the folder when two have the same name (decision 156).
+    @Test func aJJRepositorysRowsEndInTheirWorkspacesNames() {
+        /// A repository at `/git/<name>` whose main workspace is `main` and
+        /// whose others are in folders named after them, as jj names them.
+        func jj(_ name: String, main: String = "default", others: [String] = [], folder: String = "/git", isExpanded: Bool = false) -> ListedRepository {
+            var worktrees = [Worktree(path: "\(folder)/\(name)", isMain: true)] + others.map { Worktree(path: "\(folder)/\($0)") }
+            for (index, workspace) in ([main] + others).enumerated() { worktrees[index].jjWorkspace = workspace }
+            return ListedRepository(path: "\(folder)/\(name)/.git", isExpanded: isExpanded, worktrees: worktrees)
+        }
+        let roga = jj("roga", others: ["agent", "review"], isExpanded: true)
+        let tools = jj("tools", main: "main", others: ["fix"])
+        #expect(rows([roga, tools, repository("web")]) == ["roga (default@)", "│ agent@", "└ review@", "tools (main@)", "└ 1 workspace", "web"])
+        let selected = rows([jj("tools", main: "main", others: ["fix", "docs", "spike"])], selection: WorktreeSelection(repository: "/git/tools/.git", worktree: "/git/fix"))
+        #expect(selected == ["tools (main@)", "│ fix@", "└ 2 more workspaces"])
+
+        let first = jj("api", folder: "/git/one")
+        let second = ListedRepository(path: "/git/two/api/.git", worktrees: [Worktree(path: "/git/two/api", branch: "refs/heads/main", isMain: true)])
+        #expect(rows([second, first]) == ["api (/git/one · default@)", "api (/git/two)"])
     }
 
     // MARK: Worktrees
