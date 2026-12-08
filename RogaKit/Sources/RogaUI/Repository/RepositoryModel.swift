@@ -1921,6 +1921,8 @@ final class RepositoryModel {
             isPreviewed: previewedCommits.contains(position),
             isFaded: fadedCommits.contains(position),
             isLit: litCommit == .some(id),
+            // As `jj log` draws ◆ (decision 159).
+            isImmutable: showsChangeIDs && history.immutable.contains(position),
             conflict: conflictMark(for: id, isConflicted: text?.isConflicted ?? false),
             stackLine: stackLine(atRow: row + rowOffset),
             isUndescribed: isUndescribed

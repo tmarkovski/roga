@@ -49,6 +49,16 @@ struct JJWorkspaceTests {
         #expect(agentWork.shortID == String(try await changeID("agent work", in: repository).prefix(8)))
         #expect(agentWork.shortIDStress > 0)
         #expect(try #require(row("base")).shortID == String(try await changeID("base", in: repository).prefix(8)))
+        // Every change ID's prefix is stressed, whether jj log shows the
+        // change by default or not, and what jj won't rewrite is a diamond,
+        // as jj log draws ◆ (decision 159).
+        for (id, content) in rows where id != nil {
+            #expect(content.shortIDStress > 0)
+        }
+        #expect(row("base")?.isImmutable == true)
+        #expect(row("left")?.isImmutable == false)
+        #expect(row("agent work")?.isImmutable == false)
+        #expect(rows[nil]?.isImmutable == false)
 
         #expect(row("above right")?.isConflicted == true)
         #expect(row("right")?.isConflicted == true)
@@ -271,6 +281,7 @@ struct JJWorkspaceTests {
         let base = try #require(rows(model)[ObjectID(hex: repository.commits["base"]!)])
         #expect(base.shortID == String(repository.commits["base"]!.prefix(8)))
         #expect(base.shortIDStress == 0)
+        #expect(!base.isImmutable)
         #expect(model.noMessage == "This commit has no message.")
         // Git's writes stay on there.
         #expect(model.canChangeHistory)

@@ -298,6 +298,9 @@ public struct CommitRowContent: Hashable {
     /// something of the commit's elsewhere, such as a block of its lines in a
     /// blame, as pointing at a branch lights its tab (decision 119).
     public var isLit: Bool
+    /// Whether the row is a jj change jj won't rewrite, which a diamond in
+    /// place of its dot says, as `jj log` draws ◆ (decision 159).
+    public var isImmutable: Bool
     /// How the row shows that jj recorded the commit as a conflicted change,
     /// or nil when it didn't (decisions 141 and 145).
     public var conflict: ConflictMark?
@@ -324,6 +327,7 @@ public struct CommitRowContent: Hashable {
         isPreviewed: Bool = false,
         isFaded: Bool = false,
         isLit: Bool = false,
+        isImmutable: Bool = false,
         conflict: ConflictMark? = nil,
         stackLine: StackLine? = nil,
         isUndescribed: Bool = false
@@ -342,6 +346,7 @@ public struct CommitRowContent: Hashable {
         self.isPreviewed = isPreviewed
         self.isFaded = isFaded
         self.isLit = isLit
+        self.isImmutable = isImmutable
         self.conflict = conflict
         self.stackLine = stackLine
         self.isUndescribed = isUndescribed
@@ -398,6 +403,7 @@ public struct CommitRowContent: Hashable {
         if let date { parts.append(date) }
         if !shortID.isEmpty { parts.append(shortID) }
         if isSigned { parts.append("signed") }
+        if isImmutable { parts.append("immutable") }
         if let body, !body.isEmpty { parts.append(body) }
         return parts.joined(separator: ", ")
     }

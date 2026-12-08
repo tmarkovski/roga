@@ -11,6 +11,10 @@ enum LaneRenderer {
     /// The most columns a row's graph shows.
     static let maxColumns = 10
     private static let dotRadius: CGFloat = 4
+    /// How far a diamond's corners are from its middle. It's a little wider
+    /// than the dot, which makes them look the same size, and its corners
+    /// leave a gap inside the ring, as the dot does (decision 159).
+    static let diamondRadius: CGFloat = 4.5
     /// The ring of a change that carries a conflict (decision 145).
     private static let carriedRadius: CGFloat = 5.4
     /// How far from the middle of a conflict's mark lines stop.
@@ -50,6 +54,8 @@ enum LaneRenderer {
     ///   - isFaded: Whether the dot is faded, for a commit the checked-out branch
     ///     is missing. Lines that aren't faded stop at its edge, so that they
     ///     don't show through it. Each line says whether it's faded itself.
+    ///   - isImmutable: Whether the dot is a diamond, for a jj change jj won't
+    ///     rewrite, as `jj log` draws ◆ (decision 159).
     static func draw(
         _ row: LaneLayout.Row,
         at x: CGFloat,
@@ -58,6 +64,7 @@ enum LaneRenderer {
         isCurrent: Bool = false,
         ringColor: NSColor = GitColors.remote(nil).mark,
         isFaded: Bool = false,
+        isImmutable: Bool = false,
         conflict: ConflictMark? = nil
     ) {
         let isConflicted = conflict != nil
@@ -73,6 +80,9 @@ enum LaneRenderer {
 
         let graph = NSRect(x: x, y: 0, width: width(columns: columns), height: height)
         let circle = NSRect(x: dot.x - dotRadius, y: dot.y - dotRadius, width: dotRadius * 2, height: dotRadius * 2)
+        let isDiamond = isImmutable && !isHollow
+        // The dot's own shape, which lines stop at when it's faded.
+        let mark = isDiamond ? diamond(around: dot) : NSBezierPath(ovalIn: circle)
 
         func drawLine(_ line: LaneLayout.Line) {
             let path = NSBezierPath()
@@ -124,12 +134,12 @@ enum LaneRenderer {
 
         /// Draws some of the lines. Only the lines are clipped to the graph,
         /// because a ring in the first or last column reaches a little past it.
-        func drawLines(_ lines: [LaneLayout.Line], clearOf hole: NSRect?) {
+        func drawLines(_ lines: [LaneLayout.Line], clearOf hole: NSBezierPath?) {
             context.saveGraphicsState()
             graph.clip()
             if let hole {
                 let outside = NSBezierPath(rect: graph)
-                outside.appendOval(in: hole)
+                outside.append(hole)
                 outside.windingRule = .evenOdd
                 outside.addClip()
             }
@@ -166,7 +176,7 @@ enum LaneRenderer {
                 stroke(circle.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), color: color(row.color))
             } else {
                 color(row.color).setFill()
-                NSBezierPath(ovalIn: circle).fill()
+                mark.fill()
             }
         }
 
@@ -178,18 +188,38 @@ enum LaneRenderer {
             context.saveGraphicsState()
             context.cgContext.setAlpha(fadedOpacity)
             context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
-            drawLines(fadedLines, clearOf: isCurrent ? ring : nil)
+            drawLines(fadedLines, clearOf: isCurrent ? NSBezierPath(ovalIn: ring) : nil)
             if isFaded { drawDot() }
             context.cgContext.endTransparencyLayer()
             context.restoreGraphicsState()
         }
         // A conflict's mark clears the lines around it, as a ring does.
-        let mark = NSRect(x: dot.x - conflictClearance, y: dot.y - conflictClearance, width: conflictClearance * 2, height: conflictClearance * 2)
-        drawLines(row.lines.filter { !$0.isFaded }, clearOf: isCurrent ? ring : isConflicted ? mark : isFaded ? circle : nil)
+        let clearance = NSRect(x: dot.x - conflictClearance, y: dot.y - conflictClearance, width: conflictClearance * 2, height: conflictClearance * 2)
+        let hole: NSBezierPath? = if isCurrent {
+            NSBezierPath(ovalIn: ring)
+        } else if isConflicted {
+            NSBezierPath(ovalIn: clearance)
+        } else if isFaded {
+            mark
+        } else {
+            nil
+        }
+        drawLines(row.lines.filter { !$0.isFaded }, clearOf: hole)
         if !isFaded { drawDot() }
         if isCurrent {
             stroke(ring, color: ringColor)
         }
+    }
+
+    /// A square on its corner, as `jj log`'s ◆.
+    private static func diamond(around middle: NSPoint) -> NSBezierPath {
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: middle.x, y: middle.y - diamondRadius))
+        path.line(to: NSPoint(x: middle.x + diamondRadius, y: middle.y))
+        path.line(to: NSPoint(x: middle.x, y: middle.y + diamondRadius))
+        path.line(to: NSPoint(x: middle.x - diamondRadius, y: middle.y))
+        path.close()
+        return path
     }
 
     private static func stroke(_ oval: NSRect, color: NSColor) {

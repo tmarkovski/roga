@@ -13,14 +13,21 @@ public struct JJState: Sendable, Hashable {
     /// Every bookmark, by name, with its copies on each remote.
     public var bookmarks: [JJBookmark]
     /// How many letters of each change ID are enough to name it, as jj works
-    /// it out, for the changes `jj log` shows by default, by their commits.
-    /// jj counts within those first, so the prefixes stay short.
+    /// it out, by their commits: for the changes `jj log` shows by default,
+    /// which jj counts within first, so their prefixes stay short, and for
+    /// the newest of the rest, whose prefixes are a little longer (decision
+    /// 159).
     public var shortestPrefixes: [ObjectID: Int]
     /// The changes jj lets be rewritten, by their commits, which are the ones
     /// history's menu offers to edit (decision 149). They're read with
     /// `shortestPrefixes`, since the changes `jj log` shows by default hold
     /// every one of them.
     public var mutable: Set<ObjectID>
+    /// The commits whose ancestors jj won't rewrite, with them, as its
+    /// `immutable_heads()` names them: the trunk, tags, and remotes'
+    /// bookmarks nothing tracks, unless the user's config says otherwise.
+    /// History draws those changes as diamonds (decision 159).
+    public var immutableHeads: [ObjectID]
     /// jj's newest operations when this was read, by ID, as its op heads
     /// folder lists them, which every operation changes. An operation that
     /// moves no ref git has, such as describing the working copy, says it
@@ -40,6 +47,7 @@ public struct JJState: Sendable, Hashable {
         bookmarks: [JJBookmark] = [],
         shortestPrefixes: [ObjectID: Int] = [:],
         mutable: Set<ObjectID> = [],
+        immutableHeads: [ObjectID] = [],
         operationHeads: [String] = [],
         conflicts: JJConflictStacks = JJConflictStacks(),
         trunk: JJTrunk? = nil
@@ -49,6 +57,7 @@ public struct JJState: Sendable, Hashable {
         self.bookmarks = bookmarks
         self.shortestPrefixes = shortestPrefixes
         self.mutable = mutable
+        self.immutableHeads = immutableHeads
         self.operationHeads = operationHeads
         self.conflicts = conflicts
         self.trunk = trunk

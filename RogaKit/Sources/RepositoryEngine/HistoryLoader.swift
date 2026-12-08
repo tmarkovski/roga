@@ -27,6 +27,10 @@ public struct History: Sendable {
     /// What jj knew when history was read, in a repository jj shares, or nil
     /// in any other or when jj couldn't be read (decision 141).
     public var jj: JJState?
+    /// The changes jj won't rewrite, which are its immutable heads and their
+    /// ancestors, for the rows laid out so far (decision 159). It's empty
+    /// without jj, and leaves out commits git has that jj hasn't read yet.
+    public var immutable = AncestorSet()
 }
 
 /// Loads a repository's history: its refs, the commits in its commit-graph
@@ -129,6 +133,8 @@ struct HistoryLoader: Sendable {
         let top = try order.next(firstRows + LaneLayout.longestLine)
         var lanes = LaneLayout(graph: graph)
         try lanes.append(top, isComplete: order.isFinished)
+        var immutable = AncestorSet(jj?.immutableHeads.compactMap { graph.position(of: $0) } ?? [], count: graph.count)
+        try immutable.append(top, in: graph)
         var history = History(
             graph: graph,
             refs: refs,
@@ -138,7 +144,8 @@ struct HistoryLoader: Sendable {
             readCommitGraphFiles: stored != nil,
             refsByCommit: Self.refsByCommit(refs, in: graph),
             head: refs.head.flatMap { graph.position(of: $0) },
-            jj: jj
+            jj: jj,
+            immutable: immutable
         )
         yield(history)
         guard !history.isComplete else { return }
@@ -147,6 +154,7 @@ struct HistoryLoader: Sendable {
             try Task.checkCancellation()
             let rows = try order.next(rowsPerStep)
             try history.lanes.append(rows, isComplete: order.isFinished)
+            try history.immutable.append(rows, in: graph)
         }
         history.isComplete = true
         yield(history)

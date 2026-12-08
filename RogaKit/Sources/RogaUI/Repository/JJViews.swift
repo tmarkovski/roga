@@ -10,9 +10,9 @@ nonisolated struct ShownChangeID: Hashable, Sendable {
     static let length = 8
 
     var letters: String
-    /// How many of the letters to stress, which is none for a change `jj log`
-    /// doesn't show by default, since jj only works out the shortest prefixes
-    /// of those.
+    /// How many of the letters to stress, which is none when jj wasn't asked
+    /// for the change's prefix: one older than the newest 10,000, or any while
+    /// jj can't be read (decision 159).
     var stressed: Int
 
     init(_ change: ChangeID, shortest: Int?) {

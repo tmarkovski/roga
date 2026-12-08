@@ -25,7 +25,7 @@ struct CurrentCommitRowTests {
         static let origin: CGFloat = 8
         let image: NSBitmapImageRep
 
-        init(_ row: LaneLayout.Row, isHollow: Bool = false, isCurrent: Bool, ringColor: NSColor = GitColors.remote(nil).mark) throws {
+        init(_ row: LaneLayout.Row, isHollow: Bool = false, isCurrent: Bool, ringColor: NSColor = GitColors.remote(nil).mark, isImmutable: Bool = false) throws {
             // Wide enough for the most columns a graph shows, and past them.
             let width = 160
             image = try #require(NSBitmapImageRep(
@@ -42,7 +42,7 @@ struct CurrentCommitRowTests {
             flip.translateX(by: 0, yBy: CGFloat(Self.height))
             flip.scaleX(by: 1, yBy: -1)
             flip.concat()
-            LaneRenderer.draw(row, at: Self.origin, height: CGFloat(Self.height), isHollow: isHollow, isCurrent: isCurrent, ringColor: ringColor)
+            LaneRenderer.draw(row, at: Self.origin, height: CGFloat(Self.height), isHollow: isHollow, isCurrent: isCurrent, ringColor: ringColor, isImmutable: isImmutable)
             NSGraphicsContext.restoreGraphicsState()
         }
 
@@ -122,6 +122,39 @@ struct CurrentCommitRowTests {
         // The dot stays filled.
         #expect(plain.isDrawn(x: Self.dotX, y: Self.middle))
         #expect(current.isDrawn(x: Self.dotX, y: Self.middle))
+    }
+
+    // MARK: The diamond
+
+    /// A dot with no lines, so that only its shape is drawn.
+    static let alone = LaneLayout.Row(column: 0, lines: [])
+
+    @Test func aChangeJJWontRewriteIsADiamond() throws {
+        let dot = try Drawing(Self.alone, isCurrent: false)
+        let diamond = try Drawing(Self.alone, isCurrent: false, isImmutable: true)
+        // Toward a corner, past the dot's edge.
+        #expect(diamond.isDrawn(x: Self.dotX + 4.1, y: Self.middle))
+        #expect(!dot.isDrawn(x: Self.dotX + 4.1, y: Self.middle))
+        // On the diagonal, inside the dot and past the diamond's side.
+        #expect(dot.isDrawn(x: Self.dotX + 2.6, y: Self.middle - 2.6))
+        #expect(!diamond.isDrawn(x: Self.dotX + 2.6, y: Self.middle - 2.6))
+    }
+
+    @Test func theDiamondsCornersStayClearOfTheRing() throws {
+        let diamond = try Drawing(Self.alone, isCurrent: true, isImmutable: true)
+        #expect(diamond.isDrawn(x: Self.dotX + 4, y: Self.middle))
+        #expect(!diamond.isDrawn(x: Self.dotX + 4.8, y: Self.middle))
+        #expect(diamond.isDrawn(x: Self.dotX + LaneRenderer.ringRadius, y: Self.middle))
+    }
+
+    @Test func theRowForUncommittedChangesStaysARing() throws {
+        let hollow = try Drawing(Self.alone, isHollow: true, isCurrent: false, isImmutable: true)
+        #expect(!hollow.isDrawn(x: Self.dotX, y: Self.middle))
+    }
+
+    @Test func voiceOverSaysAChangeIsImmutable() {
+        let row = CommitRowContent(shortID: "syovpvvt", subject: "Merge", isImmutable: true)
+        #expect(row.spokenText == "Merge, syovpvvt, immutable")
     }
 
     @Test func linesStopAtTheRing() throws {

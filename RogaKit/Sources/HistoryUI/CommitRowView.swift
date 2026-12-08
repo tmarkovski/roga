@@ -194,7 +194,7 @@ final class CommitCellView: NSView {
                 lanes, at: CommitRowLayout.graphX, height: bounds.height,
                 isHollow: content.isWorkingTree, isCurrent: content.isCurrent,
                 ringColor: GitColors.remote(content.currentSlot).mark, isFaded: content.isFaded,
-                conflict: content.conflict
+                isImmutable: content.isImmutable, conflict: content.conflict
             )
         }
         // The text and badges are faded as one layer, so that a badge's text

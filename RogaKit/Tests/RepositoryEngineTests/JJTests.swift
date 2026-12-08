@@ -282,17 +282,30 @@ struct JJReadingTests {
         #expect(other.targets.isEmpty)
         #expect(other.remotes == [.init(name: "origin", targets: [commit("base")], isTracked: false)])
 
-        // Each prefix names one change among the ones `jj log` shows.
-        #expect(state.shortestPrefixes[commit("on top")] != nil)
-        #expect(state.shortestPrefixes[commit("base")] != nil)
-        let changes = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=builtin_log()", "--template=commit_id ++ \"\\t\" ++ change_id ++ \"\\n\"")
+        // Every change has a prefix, whether `jj log` shows it by default or
+        // not, and each one names its change in a jj command (decision 159).
+        let changes = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=all() ~ root()", "--template=commit_id ++ \"\\t\" ++ change_id ++ \"\\n\"")
         let changeIDs = Dictionary(uniqueKeysWithValues: changes.split(separator: "\n").map { line in
             let parts = line.split(separator: "\t")
             return (ObjectID(hex: parts[0])!, String(parts[1]))
         })
         #expect(Set(state.shortestPrefixes.keys) == Set(changeIDs.keys))
-        let prefixes = state.shortestPrefixes.map { id, length in changeIDs[id]!.prefix(length) }
-        #expect(Set(prefixes).count == prefixes.count)
+        for (id, length) in state.shortestPrefixes {
+            let named = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=\(changeIDs[id]!.prefix(length))", "--template=commit_id")
+            #expect(named == id.hex)
+        }
+        // Those `jj log` shows by default are counted among themselves first,
+        // so theirs are no longer than they are there.
+        let defaultLog = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=builtin_log()", "--template=commit_id ++ \"\\t\" ++ change_id.shortest().prefix() ++ \"\\n\"")
+        for (id, length) in JJStateParser.prefixLengths(defaultLog) {
+            #expect(state.shortestPrefixes[id] == length)
+        }
+
+        // What jj won't rewrite starts from its immutable heads: here the
+        // trunk, and the copy of a bookmark on a remote nothing tracks.
+        let immutableHeads = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=immutable_heads()", "--template=commit_id ++ \"\\n\"")
+        #expect(Set(state.immutableHeads) == Set(JJStateParser.commitIDs(immutableHeads)))
+        #expect(state.immutableHeads.contains(commit("base")))
 
         // Read with them are all the changes jj lets be rewritten, which
         // history's menu offers to edit (decision 149).
@@ -312,6 +325,37 @@ struct JJReadingTests {
         #expect(Set(history.ids) == expected)
         #expect(history.head.map { history.graph.id(at: $0) } == ObjectID(hex: repository.commits["above right"]!))
         #expect(history.jj?.workspaces.count == 2)
+    }
+
+    /// History marks what jj won't rewrite as jj does, which draws them as
+    /// diamonds, and only those (decision 159).
+    @Test func historyMarksWhatJJWontRewrite() async throws {
+        let repository = try await JJRepository.make()
+        let session = try await openSession(repository.main)
+        let history = try #require(try await loadHistory(session).last)
+        let immutable = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=immutable() ~ root()", "--template=commit_id ++ \"\\n\"")
+        let expected = Set(JJStateParser.commitIDs(immutable))
+        #expect(!expected.isEmpty)
+        let marked = Set(history.rows.filter(history.immutable.contains).map(history.graph.id(at:)))
+        #expect(marked == expected)
+        #expect(marked.contains(ObjectID(hex: repository.commits["base"]!)!))
+        #expect(!marked.contains(ObjectID(hex: repository.commits["above right"]!)!))
+    }
+
+    /// A commit git made that jj hasn't read yet isn't marked, though it's on
+    /// top of the trunk, since jj would let it be rewritten once it reads it.
+    @Test func historyLeavesUnmarkedWhatJJHasntRead() async throws {
+        let repository = try await JJRepository.make()
+        let git = try await SubmoduleRepository.git()
+        let base = repository.commits["base"]!
+        let id = try await git.text(GitCommand("commit-tree", "-m", "made by git", "-p", base, base + "^{tree}", in: repository.main))
+        _ = try await git.run(GitCommand("update-ref", "refs/heads/by-git", id, in: repository.main))
+        let session = try await openSession(repository.main)
+        let history = try #require(try await loadHistory(session).last)
+        let position = try #require(history.graph.position(of: ObjectID(hex: id)!))
+        #expect(history.rows.contains(position))
+        #expect(!history.immutable.contains(position))
+        #expect(history.immutable.contains(try #require(history.graph.position(of: ObjectID(hex: repository.commits["base"]!)!))))
     }
 
     @Test func eachWorkspaceLeavesOutItsOwnWorkingCopy() async throws {
