@@ -354,9 +354,17 @@ final class MessageGenerator {
         return written.stagedFilesChanged ? words + " Staged changes were modified during generation." : words
     }
 
-    /// The heading of the card that says an agent failed.
-    static func failureTitle(_ kind: NamedAgent, describes: Bool = false) -> String {
-        describes ? "\(kind.name) couldn't describe the change" : "\(kind.name) generation failed"
+    /// The heading of the card that says an agent failed, after the agent's
+    /// icon (decision 161).
+    static func failureTitle(_ kind: NamedAgent, describes: Bool = false) -> AgentWords {
+        describes
+            ? AgentWords(kind, "Couldn't describe the change", named: "\(kind.name) couldn't describe the change")
+            : AgentWords(kind, "Generation failed", named: "\(kind.name) generation failed")
+    }
+
+    /// What unfolds what the agent printed, under the card's heading.
+    static func outputTitle(_ kind: NamedAgent) -> AgentWords {
+        AgentWords(kind, "Output", named: "\(kind.name) output")
     }
 
     // MARK: Helpers

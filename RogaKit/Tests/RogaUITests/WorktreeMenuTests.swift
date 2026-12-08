@@ -226,10 +226,14 @@ struct WorktreeMenuTests {
     @Test func whatAnAgentIsDoingComesFirstOnTheSecondLine() {
         let working = WorktreeFacts(worktree: fixLogin, upstream: UpstreamCounts(ahead: 2), agent: agent(.working))
         // Under a minute, it leaves the time out.
-        #expect(WorktreeMenu.details(for: working, now: start.addingTimeInterval(59)).map(\.text) == ["Claude Code working", "↑2", "~/agents/fix-login"])
+        #expect(WorktreeMenu.details(for: working, now: start.addingTimeInterval(59)).map(\.text) == ["Working", "↑2", "~/agents/fix-login"])
         let details = WorktreeMenu.details(for: working, now: start.addingTimeInterval(6 * 60 + 59))
-        #expect(details.map(\.text) == ["Claude Code working", "6 min", "↑2", "~/agents/fix-login"])
+        #expect(details.map(\.text) == ["Working", "6 min", "↑2", "~/agents/fix-login"])
         #expect(details.allSatisfy { $0.color == nil })
+        // The agent's icon comes before its words, in place of its name,
+        // which VoiceOver still reads (decision 161).
+        #expect(details.map(\.icons.count) == [1, 0, 0, 0])
+        #expect(details.first?.spoken == "Claude Code working")
 
         let both = WorktreeFacts(worktree: fixLogin, isDeleting: true, agent: agent(.working, sessions: 2))
         #expect(WorktreeMenu.details(for: both, now: start.addingTimeInterval(90)).map(\.text) == ["2 agents working", "1 min", "Deleting…", "~/agents/fix-login"])
@@ -237,16 +241,16 @@ struct WorktreeMenuTests {
 
     @Test func anAgentWaitingForYouIsAmberAndOneThatFinishedSaysNoTime() throws {
         let waiting = WorktreeMenu.details(for: WorktreeFacts(worktree: fixLogin, agent: agent(.waiting(.permission))), now: start.addingTimeInterval(120))
-        #expect(waiting.map(\.text) == ["Claude Code waiting for you", "2 min", "~/agents/fix-login"])
+        #expect(waiting.map(\.text) == ["Approval required", "2 min", "~/agents/fix-login"])
         #expect(waiting.prefix(2).allSatisfy { $0.color == WorktreeMenu.agentWaitingColor })
         #expect(waiting.last?.color == nil)
 
         let finished = WorktreeMenu.details(for: WorktreeFacts(worktree: fixLogin, agent: agent(.finished)), now: start.addingTimeInterval(3600))
-        #expect(finished.map(\.text) == ["Claude Code finished", "~/agents/fix-login"])
+        #expect(finished.map(\.text) == ["Finished", "~/agents/fix-login"])
         #expect(finished.allSatisfy { $0.color == nil })
     }
 
-    @Test func whatTheAgentSaysItsDoingFollowsItsName() {
+    @Test func whatTheAgentSaysItsDoingFollowsItsIcon() {
         func details(_ state: AgentSummary.State, _ host: AgentHost, _ activity: String) -> [RefMenu.Detail] {
             let agent = AgentSummary(state: state, since: start, hosts: [host], sessions: 1, activity: activity)
             return WorktreeMenu.details(
@@ -255,16 +259,18 @@ struct WorktreeMenuTests {
             )
         }
         let working = details(.working, .claude, "Run the test suite")
-        #expect(working.map(\.text) == ["Claude Code: Run the test suite", "6 min", "Rebasing main · 2 conflicts", "~/agents/fix-login"])
+        #expect(working.map(\.text) == ["Run the test suite", "6 min", "Rebasing main · 2 conflicts", "~/agents/fix-login"])
+        #expect(working.first?.icons.count == 1)
+        #expect(working.first?.spoken == "Claude Code: Run the test suite")
         #expect(working.first?.color == nil)
         let waiting = details(.waiting(.permission), .codex, "git push")
-        #expect(waiting.map(\.text) == ["Codex needs approval: git push", "6 min", "Rebasing main · 2 conflicts", "~/agents/fix-login"])
+        #expect(waiting.map(\.text) == ["Approval required: git push", "6 min", "Rebasing main · 2 conflicts", "~/agents/fix-login"])
         #expect(waiting.prefix(2).allSatisfy { $0.color == WorktreeMenu.agentWaitingColor })
         let question = details(.waiting(.question), .claude, "Wants a plan approved")
-        #expect(question.prefix(2).map(\.text) == ["Claude Code: Wants a plan approved", "6 min"])
+        #expect(question.prefix(2).map(\.text) == ["Wants a plan approved", "6 min"])
         #expect(question.prefix(2).allSatisfy { $0.color == WorktreeMenu.agentWaitingColor })
         // The reply stays in the mark's tooltip.
-        #expect(details(.finished, .claude, "Added the line to the menu").first?.text == "Claude Code finished")
+        #expect(details(.finished, .claude, "Added the line to the menu").first?.text == "Finished")
     }
 
     @Test func onlyTheAgentsWordsMayBeCutShortAndTheyReadAsOneLineWithTheTime() {
@@ -279,8 +285,10 @@ struct WorktreeMenuTests {
         for agent in agents {
             let facts = WorktreeFacts(worktree: fixLogin, upstream: UpstreamCounts(ahead: 2), agent: agent)
             let choice = WorktreeMenu.choice(for: facts, isCurrent: false, now: now) {}
-            // The menu's width and VoiceOver read the parts joined, as one line.
-            #expect(choice.detailText == agent.menuDetail(now: now) + " · ↑2 · ~/agents/fix-login")
+            // VoiceOver reads the parts joined, as one line, with the agent's
+            // name where the line has its icon.
+            let parts = agent.menuParts(now: now)
+            #expect(choice.detailText == ([parts.words.spoken, parts.time].compactMap(\.self) + ["↑2", "~/agents/fix-login"]).joined(separator: " · "))
             #expect(choice.details.map(\.canBeCutShort) == [true] + Array(repeating: false, count: choice.details.count - 1))
         }
     }
@@ -297,7 +305,7 @@ struct WorktreeMenuTests {
             agent: agent
         )
         let choice = WorktreeMenu.choice(for: facts, isCurrent: false, now: start.addingTimeInterval(65 * 60)) {}
-        #expect(choice.details.map(\.text) == ["Claude Code: " + line, "1 hr 5 min", "Rebasing main · 2 conflicts", "↑2", "~/agents/fix-login"])
+        #expect(choice.details.map(\.text) == [line, "1 hr 5 min", "Rebasing main · 2 conflicts", "↑2", "~/agents/fix-login"])
         // The line widens the menu to its limit.
         #expect(RefMenu.make([.choice(choice)]).items.compactMap { $0.view?.frame.width } == [480])
 
@@ -450,7 +458,7 @@ struct WorktreeMenuTests {
         #expect(times == [130, 141, 181, 201, 241])
         // Each one says the next minute, not the one before it.
         let summary = AgentSummary(state: .working, since: second, hosts: [.claude], sessions: 1)
-        #expect(summary.menuDetail(now: start.addingTimeInterval(times[1])) == "Claude Code working · 2 min")
+        #expect(summary.menuDetail(now: start.addingTimeInterval(times[1])) == "[claude] Working · 2 min")
 
         #expect(Array(WholeMinutes(since: []).entries(from: now, mode: .normal)) == [now])
         // Before an agent's first minute, the next is its first.

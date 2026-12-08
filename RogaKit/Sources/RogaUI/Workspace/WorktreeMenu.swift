@@ -162,7 +162,13 @@ enum WorktreeMenu {
             let isWaiting = if case .waiting = agent.state { true } else { false }
             let color = isWaiting ? agentWaitingColor : nil
             let parts = agent.menuParts(now: now)
-            details.append(RefMenu.Detail(parts.words, color: color, canBeCutShort: true))
+            details.append(RefMenu.Detail(
+                parts.words.words,
+                color: color,
+                canBeCutShort: true,
+                icons: parts.words.icons.compactMap(\.nsImage),
+                spoken: parts.words.spoken
+            ))
             if let time = parts.time { details.append(RefMenu.Detail(time, color: color)) }
         }
         if facts.isDeleting {

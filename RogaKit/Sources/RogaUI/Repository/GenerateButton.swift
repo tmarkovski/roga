@@ -3,11 +3,11 @@ import IconUI
 import SwiftUI
 
 /// The Generate button at the left of the row inside the message box
-/// (decisions 41 and 98). It says Generate with the agent's name while the box
-/// is empty, or Generate alone when the row is short of room, and Rewrite once
-/// the box has words for the agent to start from, with a chevron beside it that
-/// opens the agent popover, as a card over the button, for choosing the agent,
-/// its model and its effort.
+/// (decisions 41 and 98). It says Generate with the agent's icon in front
+/// while the box is empty (decision 161), or Generate alone when the row is
+/// short of room, and Rewrite once the box has words for the agent to start
+/// from, with a chevron beside it that opens the agent popover, as a card over
+/// the button, for choosing the agent, its model and its effort.
 ///
 /// It's a gray tile cut in two by a thin line, with the orange line around it
 /// that marks an agent's command (decision 68).
@@ -59,7 +59,7 @@ struct GenerateButton<Choices: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: generate) {
-                Text(Self.title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes))
+                Self.title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes).text
                     .padding(.horizontal, 7)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
@@ -68,7 +68,7 @@ struct GenerateButton<Choices: View>: View {
             // why the button can't be pressed.
             .disabled(!isEnabled)
             .help(Self.help(agent: agent, rewrites: rewrites, readiness: readiness, describes: describes))
-            .accessibilityLabel(describes ? "Describe with \(agent.name)" : rewrites ? "Rewrite with \(agent.name)" : Self.title(agent: agent))
+            .accessibilityLabel(describes ? "Describe with \(agent.name)" : rewrites ? "Rewrite with \(agent.name)" : Self.title(agent: agent).spoken)
             Rectangle()
                 .fill(SettingsColors.line)
                 .frame(width: 1)
@@ -115,10 +115,11 @@ struct GenerateButton<Choices: View>: View {
 }
 
 extension GenerateButton {
-    /// What the main button says while the box is empty, which names the agent a
-    /// click runs, since the popover is the only other place that says.
-    static func title(agent: NamedAgent) -> String {
-        "Generate with \(agent.shortName)"
+    /// What the main button says while the box is empty: Generate after the
+    /// agent's icon, which is how it says which agent a click runs, since the
+    /// popover is the only other place that says (decision 161).
+    static func title(agent: NamedAgent) -> AgentWords {
+        AgentWords(agent, "Generate", named: "Generate with \(agent.shortName)")
     }
 
     /// What it says once the box has words, where the chevron beside it and its
@@ -126,20 +127,25 @@ extension GenerateButton {
     static var rewriteTitle: String { "Rewrite" }
 
     /// What the main button says: Rewrite once the box has words, and
-    /// otherwise Generate, with the agent's name unless the row is short of
-    /// room. In a jj workspace it says Describe, whatever's in the box, since
-    /// the agent's words go on the change rather than in the box
-    /// (decision 157).
-    static func title(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describes: Bool = false) -> String {
-        if describes { return isCompact ? "Describe" : "Describe with \(agent.shortName)" }
-        if rewrites { return rewriteTitle }
-        return isCompact ? "Generate" : title(agent: agent)
+    /// otherwise Generate, each after the agent's icon unless the row is short
+    /// of room. In a jj workspace it says Describe, whatever's in the box,
+    /// since the agent's words go on the change rather than in the box
+    /// (decision 157). A custom agent has no icon, so Generate and Describe
+    /// name it instead, and Rewrite stays a word.
+    static func title(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describes: Bool = false) -> AgentWords {
+        if describes {
+            return isCompact ? AgentWords("Describe") : AgentWords(agent, "Describe", named: "Describe with \(agent.shortName)")
+        }
+        if rewrites {
+            return isCompact || agent.icon == nil ? AgentWords(rewriteTitle) : AgentWords(icon: agent.icon, words: rewriteTitle, spoken: rewriteTitle)
+        }
+        return isCompact ? AgentWords("Generate") : title(agent: agent)
     }
 
     /// How wide the button is with those words: the words and their padding,
     /// the thin line, and the chevron with its own.
     static func width(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describes: Bool = false) -> CGFloat {
-        RowWords.width(title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes), size: 12) + 14 + 1 + 19
+        title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes).width(size: 12) + 14 + 1 + 19
     }
 
     /// What the main button's tooltip says: why it can't run when nothing's

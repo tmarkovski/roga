@@ -167,9 +167,10 @@ public enum RefMenu {
             self.action = action
         }
 
-        /// The second line as one piece of text, as in `↑2 · ~/agents/fix-login`.
+        /// The second line as one piece of text, as in `↑2 · ~/agents/fix-login`,
+        /// with an agent's name where the line has its icon, for VoiceOver.
         public var detailText: String {
-            details.map(\.text).joined(separator: Metrics.separator)
+            details.map { $0.spoken ?? $0.text }.joined(separator: Metrics.separator)
         }
     }
 
@@ -181,11 +182,19 @@ public enum RefMenu {
         /// so that the parts that can't, such as a worktree's conflicts, stay
         /// whole.
         public var canBeCutShort: Bool
+        /// Symbols before the text, in its color, such as the icon of the
+        /// agent that the text is about.
+        public var icons: [NSImage]
+        /// What VoiceOver reads in place of the text, when the icons say
+        /// something it doesn't.
+        public var spoken: String?
 
-        public init(_ text: String, color: NSColor? = nil, canBeCutShort: Bool = false) {
+        public init(_ text: String, color: NSColor? = nil, canBeCutShort: Bool = false, icons: [NSImage] = [], spoken: String? = nil) {
             self.text = text
             self.color = color
             self.canBeCutShort = canBeCutShort
+            self.icons = icons
+            self.spoken = spoken
         }
     }
 
@@ -363,7 +372,8 @@ private enum Metrics {
 
     /// How wide a choice's text and count are.
     private static func choiceWidth(_ choice: RefMenu.Choice) -> Double {
-        let text = max(textWidth(choice.title, font: titleFont), textWidth(choice.detailText, font: detailFont))
+        let details = choice.details.map(RefMenu.detailWidth).reduce(0, +) + Double(max(0, choice.details.count - 1)) * RefMenu.detailWidth(separator)
+        let text = max(textWidth(choice.title, font: titleFont), details)
         return text + (choice.count.map { countGap + countWidth($0) } ?? 0)
     }
 
@@ -553,12 +563,65 @@ extension RefMenu {
         ceil(Metrics.textWidth(text, font: Metrics.detailFont))
     }
 
+    /// How wide a part of a choice's second line is, whole, with its icons.
+    static func detailWidth(_ detail: Detail) -> Double {
+        detail.icons.isEmpty ? detailWidth(detail.text) : ceil(detailIcons(detail.icons, color: .black, lineBreak: .byClipping, text: detail.text).size().width)
+    }
+
+    /// Symbols in a detail's color, each followed by a space, then `text`
+    /// after them, sized and lined up as a symbol in the detail's font is.
+    static func detailIcons(_ images: [NSImage], color: NSColor, lineBreak: NSLineBreakMode, text: String) -> NSAttributedString {
+        let font = Metrics.detailFont
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = lineBreak
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+        let line = NSMutableAttributedString()
+        for image in images {
+            let symbol = tinted(image, pointSize: font.pointSize, color: color)
+            let attachment = NSTextAttachment()
+            attachment.image = symbol
+            // Centered on the capitals, as a symbol in text is.
+            attachment.bounds = NSRect(
+                x: 0,
+                y: ((font.capHeight - symbol.size.height) / 2).rounded(),
+                width: symbol.size.width,
+                height: symbol.size.height
+            )
+            let piece = NSMutableAttributedString(attachment: attachment)
+            piece.addAttributes(attributes, range: NSRange(location: 0, length: piece.length))
+            line.append(piece)
+            line.append(NSAttributedString(string: " ", attributes: attributes))
+        }
+        if text.isEmpty, line.length > 0 {
+            line.deleteCharacters(in: NSRange(location: line.length - 1, length: 1))
+        }
+        line.append(NSAttributedString(string: text, attributes: attributes))
+        return line
+    }
+
+    /// A symbol in `color` that's as dark as text in that color. A palette
+    /// color that's partly clear, such as the secondary label color, comes out
+    /// clearer still, since the symbol applies its opacity a second time. So
+    /// the symbol is drawn in the opaque color, at the color's opacity, and the
+    /// color is resolved when it's drawn, in the appearance it's drawn in.
+    static func tinted(_ image: NSImage, pointSize: CGFloat, color: NSColor) -> NSImage {
+        let size = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
+        let sized = image.withSymbolConfiguration(size) ?? image
+        return NSImage(size: sized.size, flipped: false) { rect in
+            let resolved = color.usingColorSpace(.sRGB) ?? color
+            let palette = NSImage.SymbolConfiguration(paletteColors: [resolved.withAlphaComponent(1)])
+            let symbol = image.withSymbolConfiguration(size.applying(palette)) ?? sized
+            symbol.draw(in: rect, from: .zero, operation: .sourceOver, fraction: resolved.alphaComponent)
+            return true
+        }
+    }
+
     /// How wide each part of a choice's second line is drawn in `room`, when
     /// some of them have to be cut short, or nil when the line is drawn as it
     /// always has been.
     static func detailWidths(of details: [Detail], in room: Double) -> [Double]? {
         detailWidths(
-            of: details.map { (width: detailWidth($0.text), canBeCutShort: $0.canBeCutShort) },
+            of: details.map { (width: detailWidth($0), canBeCutShort: $0.canBeCutShort) },
             separator: detailWidth(Metrics.separator),
             in: room
         )
@@ -921,7 +984,11 @@ private final class ChoiceView: MenuRowView {
         for (index, detail) in parts.enumerated() {
             if index > 0 { text.append(NSAttributedString(string: Metrics.separator, attributes: Self.attributes(font: Metrics.detailFont, color: dim, lineBreak: lineBreak))) }
             let color = choice.isEnabled ? detail.color ?? dim : dim
-            text.append(NSAttributedString(string: detail.text, attributes: Self.attributes(font: Metrics.detailFont, color: color, lineBreak: lineBreak)))
+            if detail.icons.isEmpty {
+                text.append(NSAttributedString(string: detail.text, attributes: Self.attributes(font: Metrics.detailFont, color: color, lineBreak: lineBreak)))
+            } else {
+                text.append(RefMenu.detailIcons(detail.icons, color: color, lineBreak: lineBreak, text: detail.text))
+            }
         }
         if separatorAfter, !parts.isEmpty {
             text.append(NSAttributedString(string: Metrics.separator, attributes: Self.attributes(font: Metrics.detailFont, color: dim, lineBreak: lineBreak)))

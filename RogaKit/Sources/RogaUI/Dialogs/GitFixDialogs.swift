@@ -36,16 +36,31 @@ extension GitFixModel {
 
     /// A button that asks `setup`'s agent again, with the chevron that picks
     /// another agent first.
-    private func askAgainButton(_ title: String, with setup: GenerationSetup) -> DialogButton {
-        DialogButton(title: title, kind: .agent, agentChoice: AgentChoice(job: .fix, worktree: worktree)) { [weak self] in
+    private func askAgainButton(_ title: AgentWords, with setup: GenerationSetup) -> DialogButton {
+        DialogButton(
+            title: title.words,
+            kind: .agent,
+            agentChoice: AgentChoice(job: .fix, worktree: worktree),
+            icon: title.icon,
+            spoken: title.spoken
+        ) { [weak self] in
             self?.askAgain(with: setup)
         }
     }
 
+    /// What the button that asks an agent for a fix says: Fix after the
+    /// agent's icon (decision 161).
+    static func fixTitle(_ agent: NamedAgent) -> AgentWords {
+        AgentWords(agent, "Fix", named: "Fix with \(agent.shortName)")
+    }
+
     private func asking(_ kind: NamedAgent, program: ProgramCommand, showsPath: Bool) -> DialogContent {
-        DialogContent(
+        let title = AgentWords(kind, "Asking…", named: "Asking \(kind.name)…")
+        return DialogContent(
             id: "gitFix-asking",
-            title: "Asking \(kind.name)…",
+            title: title.words,
+            titleIcon: title.icon,
+            spokenTitle: title.spoken,
             // A custom agent's command is someone's own, so Roga can't say
             // what it turns off (decision 89).
             message: "Sending Git output and worktree diagnostics to \(kind.name).\(kind.id.kind == nil ? "" : " Agent tools are disabled.") Review and approve any suggested commands before running them.",
@@ -60,19 +75,25 @@ extension GitFixModel {
         let close = { [weak self] in self?.dismiss(); return () }
         let said = fix.explanation.isEmpty ? nil : DialogText(stringLiteral: String(fix.explanation.prefix(Self.explanationLimit)))
         guard !fix.commands.isEmpty else {
+            let title = AgentWords(kind, "No fix to suggest", named: "\(kind.shortName) has no fix to suggest")
             return DialogContent(
                 id: "gitFix-answer",
-                title: "\(kind.shortName) has no fix to suggest",
+                title: title.words,
+                titleIcon: title.icon,
+                spokenTitle: title.spoken,
                 message: said ?? "\(kind.name) didn't suggest any commands.",
                 buttons: [DialogButton(title: "OK", kind: .primary, action: close)],
                 dismiss: close
             )
         }
         let terminal = fix.commands.map { TerminalLine.command($0.arguments) }
+        let suggested = AgentWords(kind, "Suggested fix", named: "Suggested fix from \(kind.shortName)")
         guard fix.canRun else {
             return DialogContent(
                 id: "gitFix-answer",
-                title: "Suggested fix from \(kind.shortName)",
+                title: suggested.words,
+                titleIcon: suggested.icon,
+                spokenTitle: suggested.spoken,
                 message: said,
                 note: Self.refusalNote(fix),
                 terminal: terminal,
@@ -82,7 +103,9 @@ extension GitFixModel {
         }
         return DialogContent(
             id: "gitFix-answer",
-            title: "Suggested fix from \(kind.shortName)",
+            title: suggested.words,
+            titleIcon: suggested.icon,
+            spokenTitle: suggested.spoken,
             message: said,
             note: fix.keepsEverything ? "Commands have not run yet." : "Review before running. These commands may permanently discard changes.",
             terminal: terminal,
@@ -129,7 +152,7 @@ extension GitFixModel {
         sentences.append("Git output is shown below.")
         // The agent often gets it right once it has seen what git said, and
         // another agent might.
-        let askAgain = again.map { askAgainButton("Fix with \($0.agent.shortName)", with: $0) }
+        let askAgain = again.map { askAgainButton(Self.fixTitle($0.named), with: $0) }
         return DialogContent(
             id: "gitFix-finished",
             title: count == 1 ? "git refused the command" : "The commands stopped partway",
@@ -144,10 +167,13 @@ extension GitFixModel {
         let close = { [weak self] in self?.dismiss(); return () }
         // Another agent, or a bigger model, is often what an agent that
         // couldn't answer needs, and its chevron picks one.
-        let tryAgain = again.map { askAgainButton("Try Again", with: $0) }
+        let tryAgain = again.map { askAgainButton(AgentWords("Try Again"), with: $0) }
+        let title = AgentWords(kind, "Couldn't suggest a fix", named: "\(kind.name) couldn't suggest a fix")
         return DialogContent(
             id: "gitFix-failed",
-            title: "\(kind.name) couldn't suggest a fix",
+            title: title.words,
+            titleIcon: title.icon,
+            spokenTitle: title.spoken,
             message: DialogText(stringLiteral: message),
             terminal: output.map { [.output($0)] } ?? [],
             buttons: [tryAgain, DialogButton(title: "OK", kind: .primary, action: close)].compactMap(\.self),

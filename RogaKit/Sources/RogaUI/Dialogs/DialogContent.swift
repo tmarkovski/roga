@@ -1,5 +1,6 @@
 import Foundation
 import GitCore
+import IconUI
 import SwiftUI
 import GitRunner
 
@@ -185,7 +186,17 @@ struct DialogButton {
     /// for choosing which agent runs (decision 91). Without it, an agent's
     /// button is one button.
     var agentChoice: AgentChoice? = nil
+    /// The icon of the agent an agent's button runs, before the title, which
+    /// then leaves out the agent's name (decision 161).
+    var icon: Icon? = nil
+    /// The title with the agent's name, for VoiceOver, when the icon says it.
+    var spoken: String? = nil
     var action: () -> Void
+
+    /// The title with the agent's icon in front, if it has one.
+    var words: AgentWords {
+        AgentWords(icon: icon, words: title, spoken: spoken ?? title)
+    }
 
     /// What every question offers beside what it's asking about.
     static func cancel(_ dismiss: @escaping () -> Void) -> DialogButton {
@@ -201,6 +212,11 @@ struct DialogContent: Identifiable {
     /// Stays the same for as long as the same question is being asked.
     var id: String
     var title: String
+    /// The icon of the agent a dialog is about, before the title, which then
+    /// leaves out the agent's name (decision 161).
+    var titleIcon: Icon? = nil
+    /// The title with the agent's name, for VoiceOver, when the icon says it.
+    var spokenTitle: String? = nil
     var message: DialogText?
     /// Gray cards, one after the other, after the message.
     var cards: [[DialogRow]] = []

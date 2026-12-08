@@ -239,11 +239,12 @@ struct DiffPanel: View {
         return (setup, conflicts.left)
     }
 
-    /// Resolve with Claude, or whichever agent Generate runs (decision 60).
+    /// Resolve after Claude's icon, or whichever agent Generate runs
+    /// (decisions 60 and 160).
     @ViewBuilder private func agentButton(_ changes: SelectedChanges, setup: GenerationSetup, left: Int) -> some View {
         if let worktree {
             AgentSplitButton(
-                title: "Resolve with \(setup.agent.shortName)",
+                title: Self.resolveTitle(setup.named),
                 look: .header,
                 choice: AgentChoice(job: .resolve, worktree: worktree),
                 help: Self.agentHelp(setup, worktree: worktree, left: left, squashingInto: changes.isJJWorkspace ? changes.jjFixTarget() : nil)
@@ -251,6 +252,11 @@ struct DiffPanel: View {
                 changes.askAgent(setup)
             }
         }
+    }
+
+    /// What the button that asks an agent to resolve the conflicts says.
+    static func resolveTitle(_ agent: NamedAgent) -> AgentWords {
+        AgentWords(agent, "Resolve", named: "Resolve with \(agent.shortName)")
     }
 
     /// What asking an agent does, and the exact command, as decision 29 asks.
@@ -615,10 +621,6 @@ private struct AgentNote: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var conflicts: String {
-        work.asked == 1 ? "the conflict" : "\(work.asked) conflicts"
-    }
-
     @ViewBuilder private var icon: some View {
         switch work.phase {
         case .working: AgentMark(state: .working)
@@ -631,16 +633,37 @@ private struct AgentNote: View {
         switch work.phase {
         case .working(let since):
             TimelineView(.periodic(from: since, by: 1)) { context in
-                let seconds = max(0, Int(context.date.timeIntervalSince(since)))
-                Text("\(work.label) is resolving \(conflicts)… \(seconds) s")
+                let title = Self.title(of: work, now: context.date)
+                title.text
                     .monospacedDigit()
+                    .help(title.spoken)
+                    .accessibilityLabel(title.spoken)
             }
+        default:
+            let title = Self.title(of: work, now: .now, squashingInto: squashesInto)
+            title.text
+                .help(title.spoken)
+                .accessibilityLabel(title.spoken)
+        }
+    }
+
+    /// What the strip's first line says, after the agent's icon (decision
+    /// 160), as in "✻ Resolving 2 conflicts… 3 s". What VoiceOver reads and
+    /// the tooltip name the agent and its model instead, as in "Claude Code ·
+    /// Opus is resolving 2 conflicts… 3 s".
+    static func title(of work: SelectedChanges.AgentWork, now: Date, squashingInto: String? = nil) -> AgentWords {
+        let conflicts = work.asked == 1 ? "the conflict" : "\(work.asked) conflicts"
+        switch work.phase {
+        case .working(let since):
+            let seconds = max(0, Int(now.timeIntervalSince(since)))
+            return AgentWords(work.agent, "Resolving \(conflicts)… \(seconds) s", named: "\(work.label) is resolving \(conflicts)… \(seconds) s")
         case .done(_, let resolved, let duration):
             let seconds = max(1, Int(Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18 + 0.5))
             let which = resolved == work.asked ? conflicts : "\(resolved) of \(work.asked) conflicts"
-            Text("\(work.label) resolved \(which) in \(seconds) s. " + SelectedChanges.AgentWork.nextStep(squashingInto: squashesInto))
+            let next = SelectedChanges.AgentWork.nextStep(squashingInto: squashingInto)
+            return AgentWords(work.agent, "Resolved \(which) in \(seconds) s. " + next, named: "\(work.label) resolved \(which) in \(seconds) s. " + next)
         case .failed:
-            Text("\(work.agent.name) didn't resolve them")
+            return AgentWords(work.agent, "Didn't resolve them", named: "\(work.agent.name) didn't resolve them")
         }
     }
 

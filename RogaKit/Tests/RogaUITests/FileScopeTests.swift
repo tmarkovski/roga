@@ -1,3 +1,4 @@
+import AgentEngine
 import CommitGraph
 import DiffUI
 import Foundation
@@ -134,7 +135,7 @@ struct FileScopeTests {
         #expect(blame.blocks[0].age == 0)
         #expect(blame.blocks[1].age > blame.blocks[2].age)
         await blame.findingAgents?.value
-        #expect(blame.agents[commits[0]] == "Claude")
+        #expect(blame.agents[commits[0]] == .claude)
         #expect(blame.blocks[0].mark != nil)
         #expect(blame.blocks[1].mark == nil)
 
@@ -174,8 +175,8 @@ struct FileScopeTests {
     }
 
     @Test func findsTheAgentInACoAuthoredByTrailer() {
-        #expect(FileBlame.agent(in: "Fix it\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>") == "Claude")
-        #expect(FileBlame.agent(in: "Fix it\n\nco-authored-by: Codex <codex@openai.com>") == "Codex")
+        #expect(FileBlame.agent(in: "Fix it\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>") == .claude)
+        #expect(FileBlame.agent(in: "Fix it\n\nco-authored-by: Codex <codex@openai.com>") == .codex)
         #expect(FileBlame.agent(in: "Fix it\n\nCo-Authored-By: Priya <priya@example.com>") == nil)
         #expect(FileBlame.agent(in: "Claude fixed it") == nil)
     }

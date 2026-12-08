@@ -75,7 +75,7 @@ struct AgentMonitorTests {
         let summary = monitor.summary(forWorktree: "/git/api", in: list)
         #expect(summary == AgentSummary(state: .working, since: start.addingTimeInterval(40), hosts: [.claude, .codex], sessions: 2))
         #expect(summary?.description == "2 agents are working")
-        #expect(summary?.menuDetail(now: start.addingTimeInterval(400)) == "2 agents working · 6 min")
+        #expect(summary?.menuDetail(now: start.addingTimeInterval(400)) == "[claude] [codex] Working · 6 min")
     }
 
     @Test func aQuestionIsWaitingForAnAnswer() {
@@ -346,18 +346,18 @@ struct AgentMonitorTests {
 
     @Test func theWorktreeMenuSaysHowLongFromAMinuteOn() {
         let working = AgentSummary(state: .working, since: start, hosts: [.claude], sessions: 1)
-        #expect(working.menuDetail(now: start.addingTimeInterval(59)) == "Claude Code working")
-        #expect(working.menuDetail(now: start.addingTimeInterval(6 * 60 + 5)) == "Claude Code working · 6 min")
-        #expect(working.menuDetail(now: start.addingTimeInterval(65 * 60)) == "Claude Code working · 1 hr 5 min")
+        #expect(working.menuDetail(now: start.addingTimeInterval(59)) == "[claude] Working")
+        #expect(working.menuDetail(now: start.addingTimeInterval(6 * 60 + 5)) == "[claude] Working · 6 min")
+        #expect(working.menuDetail(now: start.addingTimeInterval(65 * 60)) == "[claude] Working · 1 hr 5 min")
         #expect(working.help(now: start.addingTimeInterval(30)) == "Claude Code is working")
         #expect(working.help(now: start.addingTimeInterval(6 * 60)) == "Claude Code is working, for 6 minutes")
         #expect(working.help(now: start.addingTimeInterval(60)) == "Claude Code is working, for 1 minute")
         let waiting = AgentSummary(state: .waiting(.question), since: start, hosts: [.codex], sessions: 1)
-        #expect(waiting.menuDetail(now: start.addingTimeInterval(120)) == "Codex waiting for you · 2 min")
+        #expect(waiting.menuDetail(now: start.addingTimeInterval(120)) == "[codex] Waiting for you · 2 min")
         let several = AgentSummary(state: .waiting(.permission), since: start, hosts: [.claude, .codex], sessions: 2)
         #expect(several.description == "2 agents are waiting for you")
         let finished = AgentSummary(state: .finished, since: start, hosts: [.codex], sessions: 1)
-        #expect(finished.menuDetail(now: start.addingTimeInterval(3600)) == "Codex finished")
+        #expect(finished.menuDetail(now: start.addingTimeInterval(3600)) == "[codex] Finished")
         #expect(finished.help(now: start.addingTimeInterval(3600)) == "Codex finished")
         #expect(AgentSummary(state: .finished, since: start, hosts: [.claude], sessions: 3).description == "3 agents finished")
     }
@@ -371,8 +371,8 @@ struct AgentMonitorTests {
         #expect(working.description == "Claude Code is working: Run the test suite")
         #expect(working.help(now: start.addingTimeInterval(30)) == "Claude Code is working: Run the test suite")
         #expect(working.help(now: start.addingTimeInterval(6 * 60)) == "Claude Code is working: Run the test suite, for 6 minutes")
-        #expect(working.menuDetail(now: start.addingTimeInterval(6 * 60)) == "Claude Code: Run the test suite · 6 min")
-        #expect(working.menuDetail(now: start.addingTimeInterval(30)) == "Claude Code: Run the test suite")
+        #expect(working.menuDetail(now: start.addingTimeInterval(6 * 60)) == "[claude] Run the test suite · 6 min")
+        #expect(working.menuDetail(now: start.addingTimeInterval(30)) == "[claude] Run the test suite")
 
         // Codex's tool events don't say where the session is, so its prompt does.
         monitor.receive(event("UserPromptSubmit", "b", host: .codex, in: "/git/api-login", at: 0))
@@ -380,19 +380,19 @@ struct AgentMonitorTests {
         let waiting = try #require(monitor.summary(forWorktree: "/git/api-login", in: list))
         #expect(waiting.description == "Codex is waiting for you to allow: git push")
         #expect(waiting.help(now: start.addingTimeInterval(130)) == "Codex is waiting for you to allow: git push, for 2 minutes")
-        #expect(waiting.menuDetail(now: start.addingTimeInterval(130)) == "Codex needs approval: git push · 2 min")
+        #expect(waiting.menuDetail(now: start.addingTimeInterval(130)) == "[codex] Approval required: git push · 2 min")
 
         monitor.receive(event("PreToolUse", "a", in: "/git/api", at: 20, tool: "AskUserQuestion", activity: "Asked a question"))
         let question = try #require(monitor.summary(forWorktree: "/git/api", in: list))
         #expect(question.description == "Claude Code is waiting for you: Asked a question")
-        #expect(question.menuDetail(now: start.addingTimeInterval(140)) == "Claude Code: Asked a question · 2 min")
+        #expect(question.menuDetail(now: start.addingTimeInterval(140)) == "[claude] Asked a question · 2 min")
 
         // The reply's first line shows in the tooltip, never with how long,
-        // and the menu keeps its short line, with the agent's name.
+        // and the menu keeps its short line, after the agent's icon.
         monitor.receive(event("Stop", "a", in: "/git/api", at: 30, activity: "Added the activity line to the tooltip"))
         let finished = try #require(monitor.summary(forWorktree: "/git/api", in: list))
         #expect(finished.help(now: start.addingTimeInterval(3600)) == "Claude Code finished: Added the activity line to the tooltip")
-        #expect(finished.menuDetail(now: start.addingTimeInterval(3600)) == "Claude Code finished")
+        #expect(finished.menuDetail(now: start.addingTimeInterval(3600)) == "[claude] Finished")
     }
 
     @Test func severalSessionsKeepTheirCount() throws {
@@ -403,7 +403,7 @@ struct AgentMonitorTests {
         let both = try #require(monitor.summary(forWorktree: "/git/api", in: list))
         #expect(both.activity == nil)
         #expect(both.description == "2 agents are working")
-        #expect(both.menuDetail(now: start.addingTimeInterval(400)) == "2 agents working · 6 min")
+        #expect(both.menuDetail(now: start.addingTimeInterval(400)) == "[claude] [codex] Working · 6 min")
         // One of them waiting is the only session behind the mark, so its
         // line shows.
         monitor.receive(event("PermissionRequest", "b", host: .codex, in: "/git/api", at: 10, tool: "Bash", activity: "git push"))
@@ -418,36 +418,40 @@ struct AgentMonitorTests {
     // MARK: The sidebar's second line
 
     @Test func theSidebarsLineIsTheAgentsOwnWords() {
-        // The mark starts the line, so one session's line leaves out its name.
+        // The agent's icon starts the line, in place of its name (decision 161).
         let working = AgentSummary(state: .working, since: start, hosts: [.claude], sessions: 1, activity: "Run the test suite")
-        #expect(working.rowParts(now: start.addingTimeInterval(30)) == ("Run the test suite", nil))
-        #expect(working.rowParts(now: start.addingTimeInterval(6 * 60 + 5)) == ("Run the test suite", "6 min"))
-        #expect(working.rowParts(now: start.addingTimeInterval(65 * 60)) == ("Run the test suite", "1 hr 5 min"))
+        #expect(working.rowShown(now: start.addingTimeInterval(30)) == ("[claude] Run the test suite", nil))
+        #expect(working.rowShown(now: start.addingTimeInterval(6 * 60 + 5)) == ("[claude] Run the test suite", "6 min"))
+        #expect(working.rowShown(now: start.addingTimeInterval(65 * 60)) == ("[claude] Run the test suite", "1 hr 5 min"))
         let allow = AgentSummary(state: .waiting(.permission), since: start, hosts: [.codex], sessions: 1, activity: "git push")
-        #expect(allow.rowParts(now: start.addingTimeInterval(130)) == ("Approval required: git push", "2 min"))
+        #expect(allow.rowShown(now: start.addingTimeInterval(130)) == ("[codex] Approval required: git push", "2 min"))
         let question = AgentSummary(state: .waiting(.question), since: start, hosts: [.claude], sessions: 1, activity: "Wants a plan approved")
-        #expect(question.rowParts(now: start.addingTimeInterval(130)) == ("Wants a plan approved", "2 min"))
+        #expect(question.rowShown(now: start.addingTimeInterval(130)) == ("[claude] Wants a plan approved", "2 min"))
         // A finished session's reply, never with how long.
         let finished = AgentSummary(state: .finished, since: start, hosts: [.claude], sessions: 1, activity: "Added retries to the webhook client")
-        #expect(finished.rowParts(now: start.addingTimeInterval(3600)) == ("Added retries to the webhook client", nil))
+        #expect(finished.rowShown(now: start.addingTimeInterval(3600)) == ("[claude] Added retries to the webhook client", nil))
     }
 
-    @Test func theSidebarsLineNamesAgentsThatHaventSaidAnything() {
+    @Test func theSidebarsLineSaysWhatAgentsThatHaventSaidAnythingAreDoing() {
         let working = AgentSummary(state: .working, since: start, hosts: [.claude], sessions: 1)
-        #expect(working.rowParts(now: start.addingTimeInterval(120)) == ("Claude Code is working", "2 min"))
+        #expect(working.rowShown(now: start.addingTimeInterval(120)) == ("[claude] Working", "2 min"))
+        #expect(working.rowParts(now: start).words.spoken == "Claude Code is working")
         let allow = AgentSummary(state: .waiting(.permission), since: start, hosts: [.codex], sessions: 1)
-        #expect(allow.rowParts(now: start) == ("Codex needs approval", nil))
+        #expect(allow.rowShown(now: start) == ("[codex] Approval required", nil))
         let question = AgentSummary(state: .waiting(.question), since: start, hosts: [.codex], sessions: 1)
-        #expect(question.rowParts(now: start) == ("Codex is waiting for you", nil))
+        #expect(question.rowShown(now: start) == ("[codex] Waiting for you", nil))
         let finished = AgentSummary(state: .finished, since: start, hosts: [.codex], sessions: 1)
-        #expect(finished.rowParts(now: start.addingTimeInterval(3600)) == ("Codex finished", nil))
-        // Several sessions can't share one line, so they're counted.
+        #expect(finished.rowShown(now: start.addingTimeInterval(3600)) == ("[codex] Finished", nil))
+        // Several sessions can't share one line, so Claude Code and Codex
+        // have both icons, and more are counted.
         let severalWorking = AgentSummary(state: .working, since: start, hosts: [.claude, .codex], sessions: 2, activity: "Ignored")
-        #expect(severalWorking.rowParts(now: start.addingTimeInterval(400)) == ("2 agents working", "6 min"))
+        #expect(severalWorking.rowShown(now: start.addingTimeInterval(400)) == ("[claude] [codex] Working", "6 min"))
         let severalWaiting = AgentSummary(state: .waiting(.permission), since: start, hosts: [.claude, .codex], sessions: 2)
-        #expect(severalWaiting.rowParts(now: start) == ("2 agents are waiting for you", nil))
+        #expect(severalWaiting.rowShown(now: start) == ("[claude] [codex] Approval required", nil))
+        let sameAgent = AgentSummary(state: .waiting(.question), since: start, hosts: [.claude], sessions: 2)
+        #expect(sameAgent.rowShown(now: start) == ("2 agents are waiting for you", nil))
         let severalFinished = AgentSummary(state: .finished, since: start, hosts: [.claude], sessions: 3)
-        #expect(severalFinished.rowParts(now: start) == ("3 agents finished", nil))
+        #expect(severalFinished.rowShown(now: start) == ("3 agents finished", nil))
     }
 
     @Test func aWaitingAgentComesBeforeARebaseAndARebaseBeforeAWorkingOne() throws {
@@ -615,27 +619,29 @@ struct AgentMonitorTests {
         #expect(summary?.activity == "Run the tests")
         let none = AgentSummary([(host: .codex, phase: .working, since: start, activity: nil)])
         #expect(none?.description == "Codex is working")
-        #expect(none?.menuDetail(now: start) == "Codex working")
+        #expect(none?.menuDetail(now: start) == "[codex] Working")
     }
 
     /// Next to Roga's own lines in the worktree menu, such as "Rebasing main",
-    /// a bare "git push" could read as something Roga is doing.
-    @Test func theWorktreeMenuNamesTheAgent() {
+    /// a bare "git push" could read as something Roga is doing, so the
+    /// agent's icon comes first.
+    @Test func theWorktreeMenuShowsTheAgentsIcon() {
         func line(_ state: AgentSummary.State, _ hosts: [AgentHost], _ activity: String? = nil, sessions: Int = 1, minutes: Double) -> String {
             AgentSummary(state: state, since: start, hosts: hosts, sessions: sessions, activity: activity)
                 .menuDetail(now: start.addingTimeInterval(minutes * 60 + 5))
         }
-        #expect(line(.working, [.claude], "Run the test suite", minutes: 6) == "Claude Code: Run the test suite · 6 min")
-        #expect(line(.waiting(.permission), [.codex], "git push", minutes: 2) == "Codex needs approval: git push · 2 min")
-        #expect(line(.waiting(.question), [.claude], "Wants a plan approved", minutes: 2) == "Claude Code: Wants a plan approved · 2 min")
-        #expect(line(.working, [.claude], minutes: 6) == "Claude Code working · 6 min")
-        #expect(line(.waiting(.permission), [.codex], minutes: 2) == "Codex waiting for you · 2 min")
-        #expect(line(.waiting(.question), [.codex], minutes: 2) == "Codex waiting for you · 2 min")
-        #expect(line(.finished, [.claude], "Added the line to the menu", minutes: 60) == "Claude Code finished")
-        #expect(line(.finished, [.codex], minutes: 60) == "Codex finished")
-        // Several sessions keep their count, since one name can't speak for
-        // all of them.
-        #expect(line(.working, [.claude, .codex], sessions: 2, minutes: 6) == "2 agents working · 6 min")
+        #expect(line(.working, [.claude], "Run the test suite", minutes: 6) == "[claude] Run the test suite · 6 min")
+        #expect(line(.waiting(.permission), [.codex], "git push", minutes: 2) == "[codex] Approval required: git push · 2 min")
+        #expect(line(.waiting(.question), [.claude], "Wants a plan approved", minutes: 2) == "[claude] Wants a plan approved · 2 min")
+        #expect(line(.working, [.claude], minutes: 6) == "[claude] Working · 6 min")
+        #expect(line(.waiting(.permission), [.codex], minutes: 2) == "[codex] Approval required · 2 min")
+        #expect(line(.waiting(.question), [.codex], minutes: 2) == "[codex] Waiting for you · 2 min")
+        #expect(line(.finished, [.claude], "Added the line to the menu", minutes: 60) == "[claude] Finished")
+        #expect(line(.finished, [.codex], minutes: 60) == "[codex] Finished")
+        // Claude Code and Codex together have both icons, and other
+        // sessions keep their count, since one icon can't speak for all of
+        // them.
+        #expect(line(.working, [.claude, .codex], sessions: 2, minutes: 6) == "[claude] [codex] Working · 6 min")
         #expect(line(.waiting(.permission), [.claude], sessions: 2, minutes: 2) == "2 agents waiting for you · 2 min")
         #expect(line(.finished, [.claude, .codex], sessions: 3, minutes: 60) == "3 agents finished")
     }

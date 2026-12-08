@@ -17,7 +17,8 @@ struct AgentSplitButton: View {
         case dialog
     }
 
-    let title: String
+    /// What the main part says, after the agent's icon (decision 161).
+    let title: AgentWords
     let look: Look
     let choice: AgentChoice
     /// What the main part's tooltip says, if anything.
@@ -38,14 +39,14 @@ struct AgentSplitButton: View {
                 isChoosing = false
                 action()
             } label: {
-                Text(title)
+                title.text
                     .padding(.leading, look == .dialog ? 12 : 8)
                     .padding(.trailing, look == .dialog ? 10 : 8)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
             .help(help)
-            .accessibilityLabel(title)
+            .accessibilityLabel(title.spoken)
             Rectangle()
                 .fill(SettingsColors.line)
                 .frame(width: 1)

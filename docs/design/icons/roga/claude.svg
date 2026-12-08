@@ -1,0 +1,26 @@
+<!-- Roga's own icon, drawn to match lucide: Claude's mark, a burst of uneven rays,
+     which stands for Claude Code where Roga would otherwise write its name (decision 161). -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 12 12 2" />
+  <path d="M12 12 16.27 4.89" />
+  <path d="M12 12 19.97 7.02" />
+  <path d="M12 12 20.59 12.3" />
+  <path d="M12 12 20.57 16.75" />
+  <path d="M12 12 15.93 19.08" />
+  <path d="M12 12 12.32 21.19" />
+  <path d="M12 12 7.39 19.38" />
+  <path d="M12 12 3.6 17.25" />
+  <path d="M12 12 3.8 11.86" />
+  <path d="M12 12 3.94 6.97" />
+  <path d="M12 12 7.62 4.71" />
+</svg>

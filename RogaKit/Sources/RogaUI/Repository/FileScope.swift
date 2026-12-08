@@ -1,3 +1,4 @@
+import AgentEngine
 import AppKit
 import DiffUI
 import Foundation
@@ -137,7 +138,7 @@ final class FileBlame {
     private(set) var ranges: [BlameRange] = []
     /// The agents that wrote some of the commits with their authors, by the
     /// commit, from their Co-Authored-By trailers.
-    private(set) var agents: [ObjectID: String] = [:]
+    private(set) var agents: [ObjectID: AgentKind] = [:]
     /// Whether git has placed every line.
     private(set) var isComplete = false
     /// Why the version couldn't be shown.
@@ -280,7 +281,7 @@ final class FileBlame {
         findingAgents = Task {
             await previous?.value
             guard let infos = try? await session.commits(ids) else { return }
-            var found: [ObjectID: String] = [:]
+            var found: [ObjectID: AgentKind] = [:]
             for info in infos.compactMap(\.self) {
                 if let agent = Self.agent(in: info.message) { found[info.id] = agent }
             }
@@ -288,7 +289,7 @@ final class FileBlame {
             agents.merge(found) { $1 }
             blocks = blocks.map { block in
                 var block = block
-                if let commit = block.commit, agents[commit] != nil { block.mark = Self.agentMark }
+                if let commit = block.commit, let agent = agents[commit] { block.mark = Self.mark(of: agent) }
                 return block
             }
         }
@@ -296,17 +297,21 @@ final class FileBlame {
 
     /// The agent a commit's message says wrote it with its author, in a
     /// Co-Authored-By trailer, such as Claude.
-    static func agent(in message: String) -> String? {
+    static func agent(in message: String) -> AgentKind? {
         for line in message.split(whereSeparator: \.isNewline) {
             let lower = line.lowercased()
             guard lower.hasPrefix("co-authored-by:") else { continue }
-            if lower.contains("claude") { return "Claude" }
-            if lower.contains("codex") { return "Codex" }
+            if lower.contains("claude") { return .claude }
+            if lower.contains("codex") { return .codex }
         }
         return nil
     }
 
-    private static let agentMark = Icon.agent.nsImage
+    /// The mark on a block an agent helped write, which is the agent's icon
+    /// (decision 161).
+    private static func mark(of agent: AgentKind) -> NSImage? {
+        agent.icon.nsImage
+    }
 
     /// How a block of lines nobody has committed is described.
     static let uncommittedTitle = "Not committed yet"
@@ -321,7 +326,7 @@ final class FileBlame {
         from progress: BlameProgress,
         rows: Int,
         now: Date,
-        agents: [ObjectID: String] = [:],
+        agents: [ObjectID: AgentKind] = [:],
         shortID: (ObjectID) -> String = { String($0.hex.prefix(8)) },
         isJJ: Bool = false
     ) -> [BlameBlock] {
@@ -349,7 +354,7 @@ final class FileBlame {
                     shortID: shortID(id),
                     author: commit?.author ?? "",
                     age: age[id] ?? 0,
-                    mark: agents[id] == nil ? nil : agentMark
+                    mark: agents[id].flatMap(mark(of:))
                 ))
             } else {
                 blocks.append(BlameBlock(rows: rowRange, commit: nil, subject: isJJ ? workingCopyTitle : uncommittedTitle))

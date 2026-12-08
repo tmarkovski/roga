@@ -4,8 +4,9 @@ import IconUI
 import SwiftUI
 
 /// What the agent in the worktree on screen is doing, after the branch in the
-/// branch row (decisions 100 and 124), on one line (decision 138): who, then
-/// what they're doing, as in `Claude Code: Run the test suite`. While an agent
+/// branch row (decisions 100 and 124), on one line (decision 138): who, as the
+/// agent's icon (decision 161), then what they're doing, as in `✻ Run the
+/// test suite`. While an agent
 /// works, a light in Roga's orange runs through its words, since the
 /// worktree's tab plays the windows at work a few points above. Otherwise the
 /// line starts with a mark, and its name is amber while an agent waits for you
@@ -46,9 +47,7 @@ struct BranchAgentLine: View {
     /// changes.
     private struct Shown: Equatable {
         var mark: AgentLine.Mark?
-        var lead: String
-        var short: String
-        var words: String?
+        var row: AgentLine.Row
     }
 
     var body: some View {
@@ -68,17 +67,19 @@ struct BranchAgentLine: View {
                     // The name stays whole while the words give way, and
                     // then gives way to a shorter one.
                     ViewThatFits(in: .horizontal) {
-                        Text(row.lead)
-                        Text(row.short)
+                        row.lead.text
+                        row.short.text
                             .fixedSize()
                     }
                     .foregroundStyle(tone)
                     .layoutPriority(1)
-                    if let words = row.words {
-                        FadingText(words)
+                    if row.words != nil || row.doing != nil {
+                        FadingText(Self.words(row))
                             .foregroundStyle(.secondary)
                             .overlay {
-                                if line.shimmers {
+                                // Only what the agent said lights up, which
+                                // comes first, so the light lines up with it.
+                                if line.shimmers, let words = row.words {
                                     TextShimmer(text: words, font: Self.wordsFont)
                                 }
                             }
@@ -99,7 +100,7 @@ struct BranchAgentLine: View {
                 // Only a change in what it says fades this slowly.
                 .animation(
                     reducesMotion ? nil : Self.fade,
-                    value: Shown(mark: line.mark, lead: row.lead, short: row.short, words: row.words)
+                    value: Shown(mark: line.mark, row: row)
                 )
             }
             .buttonStyle(.plain)
@@ -114,6 +115,14 @@ struct BranchAgentLine: View {
                 }
             }
         }
+    }
+
+    /// What the agent said, then what another session is doing after a dot,
+    /// as in `git push · ✻ Working`.
+    private static func words(_ row: AgentLine.Row) -> Text {
+        guard let doing = row.doing else { return Text(row.words ?? "") }
+        guard let words = row.words else { return Text("· \(doing.text)") }
+        return Text("\(words) · \(doing.text)")
     }
 
     /// The name's color: amber while an agent waits for you, red when a turn
@@ -157,8 +166,8 @@ struct AgentLineMark: View {
 }
 
 /// What a click on the agent's line opens: a section for each session in the
-/// worktree, most urgent first, with its mark, its agent, what it's doing in
-/// a word or two and for how long, then its whole line and how many subagents
+/// worktree, most urgent first, with its mark, its agent's icon, what it's
+/// doing in a word or two and for how long, then its whole line and how many subagents
 /// it has running. At its foot, **Review 3 Files** selects history's row for
 /// uncommitted changes, while there are any.
 struct AgentLinePopover: View {
@@ -170,7 +179,7 @@ struct AgentLinePopover: View {
 
     static let width: CGFloat = 340
     /// How far a section's lines stand in from its mark, to line up with its
-    /// agent's name.
+    /// agent's icon.
     private static let indent: CGFloat = 21
 
     var body: some View {
@@ -206,9 +215,11 @@ struct AgentLinePopover: View {
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
                 AgentLineMark(mark: AgentLine.mark(of: agent.phase), animation: animation)
-                Text(agent.host.name)
+                // The agent's icon, which says which agent (decision 161).
+                agent.host.icon.image
                     .fontWeight(.semibold)
-                    .fixedSize()
+                    .help(agent.host.name)
+                    .accessibilityRepresentation { Text(agent.host.name) }
                 Text(AgentLine.state(of: agent.phase))
                     .foregroundStyle(isWaiting ? AnyShapeStyle(AgentColors.warn) : AnyShapeStyle(.secondary))
                     .lineLimit(1)

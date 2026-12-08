@@ -1,3 +1,4 @@
+import AgentEngine
 import AppKit
 import DiffUI
 import GitCore
@@ -339,7 +340,7 @@ private struct BlameText: NSViewRepresentable {
 struct BlamePopover: View {
     let block: BlameBlock
     let commit: BlameCommit?
-    let agent: String?
+    let agent: AgentKind?
     /// The path of the version showing.
     let path: String?
     /// The path the lines had in the commit.
@@ -372,11 +373,11 @@ struct BlamePopover: View {
                     HStack(spacing: 6) {
                         Text(commit?.author ?? block.author)
                         if let agent {
-                            HStack(spacing: 3) {
-                                Icon.agent.image
-                                Text("with \(agent)")
-                            }
-                            .foregroundStyle(.secondary)
+                            // The agent's icon says which (decision 161).
+                            Text("with \(agent.icon.image)")
+                                .foregroundStyle(.secondary)
+                                .help("With \(agent.shortName)")
+                                .accessibilityLabel("with \(agent.shortName)")
                         }
                     }
                 }
