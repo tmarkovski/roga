@@ -690,7 +690,8 @@ struct BranchMenuItems: View {
     var body: some View {
         if branch.isJJWorkspace {
             // A jj workspace has no branch to pull, and `↓` rebases the
-            // working copy onto the trunk there instead (decision 148).
+            // working copy onto the trunk there instead, or starts a new
+            // change on it when it already has the working copy (decision 148).
             let pull = branch.jjPull()
             item(JJPullChoice.menuTitle(pull, inMenuBar: isInMenuBar), icon: .pull, action: branch.pull)
                 .keyboardShortcut(RepositoryCommands.pullShortcut)
@@ -1140,7 +1141,8 @@ struct BranchCounts: View {
     }
 
     /// `↓` in a jj workspace, while the trunk has changes the working copy
-    /// doesn't. A click rebases the working copy onto the trunk (decision 148).
+    /// doesn't. A click rebases the working copy onto the trunk, or starts a
+    /// new change on it when it already has the working copy (decision 148).
     private func jjPullCount(_ pull: JJPullChoice) -> some View {
         Button(action: branch.pull) {
             BranchCount(icon: .pull, text: pull.count.formatted(), isOrange: true)

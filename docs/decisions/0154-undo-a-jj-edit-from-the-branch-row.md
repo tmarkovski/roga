@@ -23,8 +23,8 @@ jj has `jj undo`, but it takes back the newest operation in the workspace, whate
 | Discard, Discard All | Undo the discard | Undid the discard | Can't undo the discard |
 | Describe | Undo the new description | Undid the new description | Can't undo the new description |
 | Commit | Undo the commit | Undid the commit | Can't undo the commit |
-| New change, New change here or on X | Undo the new change | Undid the new change | Can't undo the new change |
-| `↓`, Rebase onto X | Undo the rebase | Undid the rebase | Can't undo the rebase |
+| New change, New change here or on X, `↓` onto a trunk that has the working copy | Undo the new change | Undid the new change | Can't undo the new change |
+| `↓` otherwise, Rebase onto X | Undo the rebase | Undid the rebase | Can't undo the rebase |
 | Edit this change | Stop editing X | Stopped editing X | Can't stop editing X |
 | Track X | Stop tracking X | Stopped tracking X | Can't stop tracking X |
 | Delete bookmark X, when no remote has it | Restore X | Restored X | Can't restore X |

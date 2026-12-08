@@ -338,11 +338,13 @@ final class RepositoryModel {
         return JJPullChoice(trunk: trunk)
     }
 
-    /// Rebases the working copy onto the trunk, as `↓` does in a jj workspace
+    /// Rebases the working copy onto the trunk, as `↓` does in a jj workspace,
+    /// or starts a new change on it when it already has the working copy
     /// (decision 148).
     func rebaseOntoTrunk() {
         guard let choice = jjPullChoice else { return }
-        jjEdits.run(choice.edit, .rebase(onto: choice.name))
+        // As New change on the trunk's row in history says.
+        jjEdits.run(choice.edit, choice.startsNewChange ? .new(on: choice.name) : .rebase(onto: choice.name))
     }
 
     /// Where `↑` can push the working copy's parent under a new bookmark,

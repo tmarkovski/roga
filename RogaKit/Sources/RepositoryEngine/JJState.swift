@@ -264,12 +264,17 @@ public struct JJTrunk: Sendable, Hashable {
     /// The changes it has that the working copy doesn't, newest first, as
     /// many as jj was asked for.
     public var missing: [ObjectID]
+    /// Whether it has the working copy, as once a pull request with the
+    /// working copy's change merges. Rebasing then moves nothing, so ↓ starts
+    /// a new change on it instead (decision 148).
+    public var hasWorkingCopy: Bool
 
-    public init(commit: ObjectID, name: String?, revision: String, missing: [ObjectID]) {
+    public init(commit: ObjectID, name: String?, revision: String, missing: [ObjectID], hasWorkingCopy: Bool = false) {
         self.commit = commit
         self.name = name
         self.revision = revision
         self.missing = missing
+        self.hasWorkingCopy = hasWorkingCopy
     }
 
     /// The names jj's own `trunk()` looks for, in its order, which pick the
@@ -279,7 +284,7 @@ public struct JJTrunk: Sendable, Hashable {
 
     /// Names it after the remote bookmark on it that jj's own `trunk()` would
     /// pick, or else the first.
-    init(commit: ObjectID, bookmarks: [(name: String, remote: String)], missing: [ObjectID]) {
+    init(commit: ObjectID, bookmarks: [(name: String, remote: String)], missing: [ObjectID], hasWorkingCopy: Bool = false) {
         let picked = bookmarks.min { left, right in
             func rank(_ bookmark: (name: String, remote: String)) -> Int {
                 let name = Self.usualNames.firstIndex(of: bookmark.name) ?? Self.usualNames.count
@@ -292,7 +297,8 @@ public struct JJTrunk: Sendable, Hashable {
             commit: commit,
             name: picked.map { $0.name + "@" + $0.remote },
             revision: picked.map { NewWorkspace.revision(naming: $0.name) + "@" + NewWorkspace.revision(naming: $0.remote) } ?? commit.hex,
-            missing: missing
+            missing: missing,
+            hasWorkingCopy: hasWorkingCopy
         )
     }
 }
@@ -470,29 +476,32 @@ enum JJStateParser {
 
     /// The trunk and each change it has that the working copy doesn't, on a
     /// line each: its commit ID, a tab, 1 when the working copy has it and 0
-    /// when it doesn't, a tab, and its remotes' bookmarks as a JSON array of
-    /// `[name, remote]` pairs (decision 148).
-    static let trunkTemplate = #"commit_id ++ "\t" ++ if(self.contained_in("::@"), "1", "0") ++ "\t[" ++ remote_bookmarks.map(|b| "[" ++ json(b.name()) ++ "," ++ json(b.remote()) ++ "]").join(",") ++ "]\n""#
+    /// when it doesn't, a tab, 1 when it has the working copy and 0 when it
+    /// doesn't, a tab, and its remotes' bookmarks as a JSON array of
+    /// `[name, remote]` pairs (decision 148). jj works out each revset once
+    /// for the whole log.
+    static let trunkTemplate = #"commit_id ++ "\t" ++ if(self.contained_in("::@"), "1", "0") ++ "\t" ++ if(self.contained_in("@::"), "1", "0") ++ "\t[" ++ remote_bookmarks.map(|b| "[" ++ json(b.name()) ++ "," ++ json(b.remote()) ++ "]").join(",") ++ "]\n""#
 
     /// Reads `trunk() | (@..trunk())` with `trunkTemplate`. The trunk comes
     /// first, since it's the only change there with no children there. It's
     /// nil when jj has no trunk, which it then says is its root commit.
     static func trunk(_ text: String, command: ProgramCommand) throws -> JJTrunk? {
-        var trunk: (commit: ObjectID, bookmarks: [(name: String, remote: String)])?
+        var trunk: (commit: ObjectID, bookmarks: [(name: String, remote: String)], hasWorkingCopy: Bool)?
         var missing: [ObjectID] = []
+        let flags: Set<Substring> = ["0", "1"]
         for line in text.split(separator: "\n") {
-            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
-            guard parts.count == 3, let commit = ObjectID(hex: parts[0]), parts[1] == "0" || parts[1] == "1",
-                  let pairs = try? JSONDecoder().decode([[String]].self, from: Data(parts[2].utf8)), pairs.allSatisfy({ $0.count == 2 })
+            let parts = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false)
+            guard parts.count == 4, let commit = ObjectID(hex: parts[0]), flags.contains(parts[1]), flags.contains(parts[2]),
+                  let pairs = try? JSONDecoder().decode([[String]].self, from: Data(parts[3].utf8)), pairs.allSatisfy({ $0.count == 2 })
             else { throw JJError.unexpectedOutput(command, String(line)) }
             if trunk == nil {
                 guard !parts[0].allSatisfy({ $0 == "0" }) else { return nil }
                 // jj's `git` remote is the colocated repository's own branch.
-                trunk = (commit, pairs.filter { $0[1] != "git" }.map { (name: $0[0], remote: $0[1]) })
+                trunk = (commit, pairs.filter { $0[1] != "git" }.map { (name: $0[0], remote: $0[1]) }, parts[2] == "1")
             }
             if parts[1] == "0" { missing.append(commit) }
         }
-        return trunk.map { JJTrunk(commit: $0.commit, bookmarks: $0.bookmarks, missing: missing) }
+        return trunk.map { JJTrunk(commit: $0.commit, bookmarks: $0.bookmarks, missing: missing, hasWorkingCopy: $0.hasWorkingCopy) }
     }
 
     /// One commit ID on each line.

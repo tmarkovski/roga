@@ -310,14 +310,20 @@ nonisolated struct JJPushChoice: Equatable, Sendable, Identifiable {
 }
 
 /// What `↓` does in a jj workspace: it rebases the working copy onto the
-/// trunk, which has changes the working copy doesn't (decision 148).
+/// trunk, which has changes the working copy doesn't (decision 148). When
+/// the trunk already has the working copy, as once the pull request with its
+/// change merges, a rebase would move nothing, so it starts a new change on
+/// the trunk instead, as New change on the trunk's row in history does.
 nonisolated struct JJPullChoice: Equatable, Sendable {
     var trunk: JJTrunk
 
     /// What it calls the trunk, as in `main@origin`.
     var name: String { trunk.name ?? "the trunk" }
 
-    var edit: JJEdit { .rebase(onto: trunk.revision) }
+    /// Whether it starts a new change on the trunk rather than rebasing.
+    var startsNewChange: Bool { trunk.hasWorkingCopy }
+
+    var edit: JJEdit { startsNewChange ? .newOn([trunk.revision]) : .rebase(onto: trunk.revision) }
 
     /// How many changes come in, which `↓` shows.
     var count: Int { trunk.missing.count }
@@ -325,11 +331,17 @@ nonisolated struct JJPullChoice: Equatable, Sendable {
     /// What a menu calls it: in title case in the menu bar's Workspace menu,
     /// and in sentence case in the window's. A trunk's name stays as it is.
     static func menuTitle(_ pull: JJPullChoice?, inMenuBar: Bool) -> String {
-        "Rebase onto " + (pull?.trunk.name ?? (inMenuBar ? "Trunk" : "trunk"))
+        if let pull, pull.startsNewChange {
+            return (inMenuBar ? "New Change on " : "New change on ") + pull.name
+        }
+        return "Rebase onto " + (pull?.trunk.name ?? (inMenuBar ? "Trunk" : "trunk"))
     }
 
     /// What its tooltip says: what it does, and the command.
     var help: String {
+        if startsNewChange {
+            return "Start a new change on \(name), which already has the working copy\n\(edit.shownCommand)"
+        }
         let changes = count == 1 ? "1 change" : "\(count.formatted()) changes"
         return "Rebase onto \(name), which has \(changes) the working copy doesn't\n\(edit.shownCommand)"
     }

@@ -229,6 +229,23 @@ public struct JJRepository: Sendable {
         _ = try await git.run(GitCommand("push", "--quiet", "origin", "HEAD:main", in: clone))
         return try await git.text(GitCommand("rev-parse", "HEAD", in: clone))
     }
+
+    /// Merges a branch on the origin into its main, as merging a pull
+    /// request on a host does, from the clone `pushToOrigin` commits in, and
+    /// returns the merge's commit ID.
+    public func mergeOnOrigin(_ branch: String, message: String) async throws -> String {
+        let git = try await SubmoduleRepository.git()
+        let clone = root + "/elsewhere"
+        if FileManager.default.fileExists(atPath: clone) {
+            _ = try await git.run(GitCommand("pull", "--quiet", "--ff-only", in: clone))
+        } else {
+            _ = try await git.run(GitCommand("clone", "--quiet", "--branch=main", origin, clone, in: root))
+        }
+        _ = try await git.run(GitCommand("fetch", "--quiet", "origin", branch, in: clone))
+        _ = try await git.run(GitCommand("merge", "--quiet", "--no-ff", "--message=" + message, "FETCH_HEAD", in: clone))
+        _ = try await git.run(GitCommand("push", "--quiet", "origin", "HEAD:main", in: clone))
+        return try await git.text(GitCommand("rev-parse", "HEAD", in: clone))
+    }
 }
 
 public enum JJRepositoryError: Error, CustomStringConvertible {

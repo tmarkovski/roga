@@ -14,8 +14,8 @@ struct JJTrunkTests {
 
     @Test func theTrunkComesFirstAndNamesItselfAsJJsTrunkWould() throws {
         let text = """
-            \(first)\t0\t[["other","origin"],["main","git"],["main","upstream"],["main","origin"]]
-            \(second)\t0\t[]
+            \(first)\t0\t0\t[["other","origin"],["main","git"],["main","upstream"],["main","origin"]]
+            \(second)\t0\t0\t[]
 
             """
         let trunk = try #require(try JJStateParser.trunk(text, command: command))
@@ -23,32 +23,44 @@ struct JJTrunkTests {
         #expect(trunk.name == "main@origin")
         #expect(trunk.revision == "main@origin")
         #expect(trunk.missing == [ObjectID(hex: first)!, ObjectID(hex: second)!])
+        #expect(!trunk.hasWorkingCopy)
     }
 
     @Test func aTrunkTheWorkingCopyHasBringsNothing() throws {
-        let trunk = try #require(try JJStateParser.trunk("\(first)\t1\t[[\"main\",\"origin\"]]\n", command: command))
+        let trunk = try #require(try JJStateParser.trunk("\(first)\t1\t0\t[[\"main\",\"origin\"]]\n", command: command))
         #expect(trunk.missing.isEmpty)
     }
 
+    /// As once a pull request with the working copy's change merges
+    /// (decision 148).
+    @Test func aTrunkCanHaveTheWorkingCopy() throws {
+        let trunk = try #require(try JJStateParser.trunk("\(first)\t0\t1\t[[\"main\",\"origin\"]]\n", command: command))
+        #expect(trunk.hasWorkingCopy)
+        #expect(trunk.missing == [ObjectID(hex: first)!])
+        #expect(JJEdit.newOn([trunk.revision]).shownCommand == "jj new main@origin")
+    }
+
     @Test func aTrunkWithNoRemoteBookmarkIsItsCommit() throws {
-        let trunk = try #require(try JJStateParser.trunk("\(first)\t0\t[[\"main\",\"git\"]]\n", command: command))
+        let trunk = try #require(try JJStateParser.trunk("\(first)\t0\t0\t[[\"main\",\"git\"]]\n", command: command))
         #expect(trunk.name == nil)
         #expect(trunk.revision == first)
     }
 
     @Test func jjsRootIsNoTrunk() throws {
-        #expect(try JJStateParser.trunk(String(repeating: "0", count: 40) + "\t1\t[]\n", command: command) == nil)
+        #expect(try JJStateParser.trunk(String(repeating: "0", count: 40) + "\t1\t0\t[]\n", command: command) == nil)
         #expect(try JJStateParser.trunk("", command: command) == nil)
     }
 
     @Test func aNameThatNeedsQuotingIsQuotedInTheRevision() throws {
-        let trunk = try #require(try JJStateParser.trunk("\(first)\t0\t[[\"release-\",\"origin\"]]\n", command: command))
+        let trunk = try #require(try JJStateParser.trunk("\(first)\t0\t0\t[[\"release-\",\"origin\"]]\n", command: command))
         #expect(trunk.name == "release-@origin")
         #expect(trunk.revision == #""release-"@origin"#)
     }
 
     @Test func somethingElseIsUnexpected() {
-        #expect(throws: JJError.self) { try JJStateParser.trunk("\(first)\tmaybe\t[]\n", command: command) }
+        #expect(throws: JJError.self) { try JJStateParser.trunk("\(first)\tmaybe\t0\t[]\n", command: command) }
+        #expect(throws: JJError.self) { try JJStateParser.trunk("\(first)\t0\tmaybe\t[]\n", command: command) }
+        #expect(throws: JJError.self) { try JJStateParser.trunk("\(first)\t0\t[]\n", command: command) }
     }
 
     @Test func trackingAndRebasingSayWhatTheyRun() {
@@ -462,6 +474,36 @@ struct JJWriterTests {
         #expect(await reader.trunk()?.missing == [])
         // A folder that isn't a workspace has no working copy to compare.
         #expect(await JJReader(jj: reader.jj, programs: reader.programs, workspace: repository.root).trunk() == nil)
+    }
+
+    /// Once the working copy's change merges into the trunk, a rebase would
+    /// move nothing, so ↓ starts a new change on the trunk (decision 148).
+    @Test func aNewChangeOnATrunkThatHasTheWorkingCopyBringsItUpToIt() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let session = try await session(repository)
+        try await repository.jj("describe", "--message=work")
+        let work = try await repository.log("@", "commit_id")
+        _ = try await TestGit.make().run(GitCommand("push", "--quiet", "origin", work + ":refs/heads/work", in: repository.main))
+        let merge = try await repository.mergeOnOrigin("work", message: "Merge work")
+        // The agent fetches in its own workspace. jj starts a new change on
+        // top of a working copy that becomes immutable only in the workspace
+        // whose command made it so, and leaves this one where it was.
+        try await session.fetch(from: "origin", in: repository.agent)
+
+        let reader = try #require(await session.jjAccess?.reader(in: repository.main))
+        let trunk = try #require(await reader.trunk())
+        #expect(trunk.hasWorkingCopy)
+        #expect(trunk.missing == [ObjectID(hex: merge)!])
+        // The working copy is still the change that merged.
+        #expect(try await repository.log("@", "commit_id") == work)
+
+        try await session.run(.newOn([trunk.revision]), in: repository.main)
+
+        #expect(try await repository.log("@-", "commit_id") == merge)
+        #expect(try await files("@", in: repository) == [])
+        let after = try #require(await reader.trunk())
+        #expect(after.missing.isEmpty)
+        #expect(!after.hasWorkingCopy)
     }
 
     @Test func showsBothCommandsOfAPushThatMoves() throws {

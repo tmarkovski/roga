@@ -256,6 +256,41 @@ struct JJEditingTests {
         #expect(model.jjPullChoice == nil)
     }
 
+    /// Once the working copy's change merges into the trunk, as a pull
+    /// request does, `↓` starts a new change on the trunk, since a rebase
+    /// would move nothing and leave `↓` where it was (decision 148).
+    @Test func pullingOntoATrunkThatHasTheWorkingCopyStartsANewChange() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("describe", "--message=work")
+        let work = try await repository.log("@", "commit_id")
+        _ = try await TestGit.make().run(GitCommand("push", "--quiet", "origin", work + ":refs/heads/work", in: repository.main))
+        let merge = try await repository.mergeOnOrigin("work", message: "Merge work")
+        // An agent fetches in its own workspace, which leaves this one's
+        // working copy on the change that merged. A fetch here would have jj
+        // start a new change on top of it.
+        try await repository.jj("git", "fetch", "--remote", "origin", in: repository.agent)
+        let model = try await model(in: repository.main)
+        await model.refRelationsUpdate?.value
+        #expect(try await repository.log("@", "commit_id") == work)
+
+        let pull = try #require(model.jjPullChoice)
+        #expect(pull.startsNewChange)
+        #expect(pull.count == 1)
+        #expect(pull.help == "Start a new change on main@origin, which already has the working copy\njj new main@origin")
+        #expect(model.branch.pullHelp == pull.help)
+        #expect(JJPullChoice.menuTitle(pull, inMenuBar: true) == "New Change on main@origin")
+        #expect(JJPullChoice.menuTitle(pull, inMenuBar: false) == "New change on main@origin")
+
+        model.branch.pull()
+        await settled(model)
+        #expect(model.jjEdits.pending == nil)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Started a new change on main@origin")
+        #expect(try await repository.log("@-", "commit_id") == merge)
+        #expect(try await repository.log("@", "empty") == "true")
+        #expect(model.jjPullChoice == nil)
+    }
+
     /// A bookmark whose remote copy jj doesn't track offers to track it, in
     /// its menu, and tracking moves it up to that copy (decision 148).
     @Test func aBookmarksMenuTracksItsRemoteCopy() async throws {
