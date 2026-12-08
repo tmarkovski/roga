@@ -285,6 +285,386 @@ struct JJEditingTests {
         #expect(model.trackChoices(for: "refs/heads/main").isEmpty)
     }
 
+    /// History's row for a commit.
+    func row(of commit: String?, in model: RepositoryModel) throws -> Int {
+        let id = try #require(commit.flatMap { ObjectID(hex: $0) })
+        return try #require((0..<model.rowCount).first { model.commit(atRow: $0) == id })
+    }
+
+    /// The rows of a menu that can run now, by their titles.
+    func enabledCommands(_ entries: [RefMenu.Entry]) -> [(title: String, action: () -> Void)] {
+        entries.compactMap { entry in
+            guard case .command(let title, _, let isEnabled, _, let action) = entry, isEnabled else { return nil }
+            return (title.plain, action)
+        }
+    }
+
+    /// Double-clicking a bookmark, on its badge or its row in the refs panel,
+    /// starts a new change where it is, and the working copy's files stay in
+    /// their change (decision 149).
+    @Test func doubleClickingABookmarkStartsANewChangeThere() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let edited = try await repository.log("@", "change_id")
+
+        model.checkOut(ref: "refs/heads/main") { _, _ in }
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Started a new change on main")
+        #expect(try await repository.log("@-", "commit_id") == repository.commits["base"])
+        #expect(try await repository.log("@", "empty") == "true")
+        #expect(try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8) == JJRepository.baseLines)
+        #expect(try await repository.log(edited, "empty") == "false")
+        #expect(model.history?.jj?.visibleHeads.contains(try #require(ObjectID(hex: try await repository.log(edited, "commit_id")))) == true)
+    }
+
+    /// Double-clicking a row starts a new change on it, named by its
+    /// bookmark, except on the change the working copy is on, and on another
+    /// workspace's working copy (decision 149).
+    @Test func doubleClickingARowStartsANewChangeOnIt() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let edited = try await repository.log("@", "commit_id")
+
+        for commit in ["parent", "agent work"] {
+            model.goToRow(try row(of: repository.commits[commit], in: model)) { _, _ in }
+            await settled(model)
+            #expect(try await repository.log("@", "commit_id") == edited, "\(commit)")
+        }
+
+        model.goToRow(try row(of: repository.commits["base"], in: model)) { _, _ in }
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Started a new change on main")
+        #expect(try await repository.log("@-", "commit_id") == repository.commits["base"])
+    }
+
+    /// A change's menu offers a new change on it and editing it, only where
+    /// jj lets it be rewritten, and neither on another workspace's working
+    /// copy. Editing moves the working copy into it (decision 149).
+    @Test func aChangesMenuStartsANewChangeOrEditsIt() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let edited = try await repository.log("@", "change_id")
+        func titles(_ commit: String) throws -> [String] {
+            let entries = model.menuEntries(forRow: try row(of: repository.commits[commit], in: model), badge: nil) { _, _ in }
+            return enabledCommands(entries).map(\.title).filter { $0.hasPrefix("New change") || $0.hasPrefix("Edit") }
+        }
+        // main is on the trunk.
+        #expect(try titles("base") == ["New change on main"])
+        // The working copy is on the parent.
+        #expect(try titles("parent") == ["Edit this change"])
+        #expect(try titles("agent work").isEmpty)
+        // A bookmark's row in the refs panel, as its badge.
+        let parentID = try #require(repository.commits["parent"].flatMap { ObjectID(hex: $0) })
+        let feature = model.menuEntries(forBranch: "refs/heads/feature", tip: parentID, delete: nil) { _, _ in }
+        #expect(enabledCommands(feature).map(\.title).filter { $0.hasPrefix("New change") || $0.hasPrefix("Edit") } == ["Edit this change"])
+
+        let entries = model.menuEntries(forRow: try row(of: repository.commits["parent"], in: model), badge: nil) { _, _ in }
+        try #require(enabledCommands(entries).first { $0.title == "Edit this change" }).action()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished?.hasPrefix("Editing ") == true)
+        #expect(try await repository.log("@", "commit_id") == repository.commits["parent"])
+        #expect(try String(contentsOfFile: repository.main + "/p.txt", encoding: .utf8) == "from the parent\n")
+        // The files that were in the working copy stay in their change, on top.
+        #expect(try await repository.log(edited, "parents.map(|p| p.commit_id()).join(\",\")") == repository.commits["parent"])
+        #expect(try await repository.log(edited, "empty") == "false")
+    }
+
+    /// A change's menu rebases what the working copy is on onto it, but not
+    /// onto a change the working copy's parent has, the parent itself, or a
+    /// workspace's working copy. It asks first when it moves another
+    /// workspace's working copy (decision 151).
+    @Test func aChangesMenuRebasesTheWorkingCopyOntoIt() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("new", "--no-edit", "main", "--message=other")
+        let other = try await repository.log("description(exact:\"other\\n\")", "commit_id")
+        try await repository.jj("bookmark", "create", "side", "--revision=" + other)
+        let model = try await model(in: repository.main)
+        func rebaseTitles(_ commit: String?) throws -> [String] {
+            let entries = model.menuEntries(forRow: try row(of: commit, in: model), badge: nil) { _, _ in }
+            return enabledCommands(entries).map(\.title).filter { $0.hasPrefix("Rebase") }
+        }
+        // main is under the parent, and the agent's working copy is on it.
+        #expect(try rebaseTitles(repository.commits["base"]).isEmpty)
+        #expect(try rebaseTitles(repository.commits["parent"]).isEmpty)
+        #expect(try rebaseTitles(repository.commits["agent work"]).isEmpty)
+        #expect(try rebaseTitles(other) == ["Rebase onto side"])
+
+        // From the bookmark's row in the refs panel.
+        let otherID = try #require(ObjectID(hex: other))
+        let side = model.menuEntries(forBranch: "refs/heads/side", tip: otherID, delete: nil) { _, _ in }
+        try #require(enabledCommands(side).first { $0.title == "Rebase onto side" }).action()
+        await model.branch.running?.value
+        // The agent's working copy is on the parent, which this moves.
+        let pending = try #require(model.jjEdits.pending)
+        #expect(pending.workspaces == ["agent"])
+        #expect(pending.edits == [.rebase(onto: other)])
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Rebased onto side")
+        #expect(try await repository.log("feature-", "commit_id") == other)
+        // The working copy's files came along.
+        #expect(try String(contentsOfFile: repository.main + "/new.txt", encoding: .utf8) == "brand new\n")
+        #expect(try rebaseTitles(other).isEmpty)
+    }
+
+    /// With the working copy on the trunk's change, which jj won't rewrite,
+    /// a rebase is only offered onto a change on top of it, which moves only
+    /// the working copy (decision 151).
+    @Test func aRebaseLeavesTheTrunkWhereItIs() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("bookmark", "track", "main", "--remote", "origin")
+        let pushed = try #require(ObjectID(hex: try await repository.pushToOrigin("from elsewhere")))
+        try await repository.jj("git", "fetch")
+        try await repository.jj("new", "main")
+        try await repository.jj("new", "--no-edit", "main", "--message=on top")
+        let model = try await model(in: repository.main)
+        #expect(model.history?.jj?.workspace(at: repository.main)?.immutableParents == [pushed])
+        let onTop = try #require(ObjectID(hex: try await repository.log("description(exact:\"on top\\n\")", "commit_id")))
+        let parent = try #require(repository.commits["parent"].flatMap { ObjectID(hex: $0) })
+        // The parent is beside the trunk, so jj would have to move the trunk.
+        #expect(!model.canRebase(onto: parent))
+        #expect(model.canRebase(onto: onTop))
+    }
+
+    /// A change's menu makes a bookmark on it, the trunk's change too, from a
+    /// popover that refuses a name that's taken, and moves a bookmark there
+    /// from somewhere else, backwards too. Undo takes back each, and neither
+    /// rewrites a change (decision 158).
+    @Test func aChangesMenuMakesOrMovesABookmark() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let base = try #require(repository.commits["base"])
+        let parent = try #require(repository.commits["parent"])
+        func menu(_ commit: String) throws -> [RefMenu.Entry] {
+            model.menuEntries(forRow: try row(of: commit, in: model), badge: nil) { _, _ in }
+        }
+        func moveRows(_ commit: String) throws -> [(title: String, action: () -> Void)] {
+            for case let .submenu(title, _, true, rows) in try menu(commit) where title.plain == "Move bookmark here" {
+                return enabledCommands(rows)
+            }
+            return []
+        }
+
+        // main is on the trunk's change, which jj won't rewrite.
+        try #require(enabledCommands(try menu(base)).first { $0.title == "New bookmark here…" }).action()
+        let start = try #require(model.branch.bookmarkHere)
+        #expect(start.commit.hex == base)
+        #expect(start.shownArguments(named: "release") == ["bookmark", "create", "release", "-r", String(base.prefix(12))])
+        #expect(model.branch.createBookmarkHere(named: "feature") == "A bookmark named feature already exists.")
+        #expect(model.branch.bookmarkHere != nil)
+        #expect(model.branch.createBookmarkHere(named: "release") == nil)
+        #expect(model.branch.bookmarkHere == nil)
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished?.hasPrefix("Created release on ") == true)
+        #expect(try await repository.log("release", "commit_id") == base)
+        #expect(try await repository.log("main", "commit_id") == base)
+
+        let undoCreating = try #require(model.branch.undoFinished)
+        #expect(undoCreating.help == "Delete release")
+        undoCreating.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Deleted release")
+        #expect(!(try await repository.jj("bookmark", "list")).contains("release"))
+
+        // Every bookmark that's somewhere else can move there, the trunk's too.
+        #expect(try moveRows(base).map(\.title) == ["feature"])
+        #expect(try moveRows(parent).map(\.title) == ["main"])
+        try #require(try moveRows(base).first).action()
+        await settled(model)
+        #expect(model.jjEdits.pending == nil)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished?.hasPrefix("Moved feature to ") == true)
+        #expect(try await repository.log("feature", "commit_id") == base)
+        // The parent's change stays where it was, and so does the agent's.
+        #expect(try await repository.log(parent, "description") == "parent\n")
+        #expect(try await repository.log("@-", "commit_id", in: repository.agent) == parent)
+
+        let undoMoving = try #require(model.branch.undoFinished)
+        #expect(undoMoving.help == "Move feature back")
+        undoMoving.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Moved feature back")
+        #expect(try await repository.log("feature", "commit_id") == parent)
+    }
+
+    /// A bookmark's menu deletes it, after asking, and pushes the deletion to
+    /// the remote whose copy jj tracks. Its change stays, and the trunk's
+    /// bookmark has no Delete (decision 151).
+    @Test func deletingABookmarkDeletesItOnItsRemoteToo() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("git", "push", "--remote", "origin", "--bookmark", "exact:feature")
+        try await repository.jj("bookmark", "create", "scratch", "--revision=main")
+        let model = try await model(in: repository.main)
+        let parent = try #require(repository.commits["parent"].flatMap { ObjectID(hex: $0) })
+        let base = try #require(repository.commits["base"].flatMap { ObjectID(hex: $0) })
+        func deleteRow(_ name: String, at tip: ObjectID) -> (() -> Void)? {
+            let entries = model.menuEntries(forBranch: "refs/heads/" + name, tip: tip, delete: nil) { _, _ in }
+            return enabledCommands(entries).first { $0.title == "Delete bookmark…" }?.action
+        }
+        #expect(deleteRow("main", at: base) == nil)
+
+        let deleteFeature = try #require(deleteRow("feature", at: parent))
+        deleteFeature()
+        await model.branch.running?.value
+        let pending = try #require(model.jjEdits.pending)
+        #expect(pending.edits == [.deleteBookmark("feature"), .push(bookmark: "feature", remote: "origin")])
+        #expect(pending.words.question?.title == "Delete feature?")
+        #expect(pending.words.action == .deletingFromRemote)
+        #expect(model.jjEdits.dialog(for: pending).buttons.last?.kind == .destructive)
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Deleted feature")
+        // The push can't be taken back (decision 154).
+        #expect(model.branch.undoFinished == nil)
+        let onOrigin = try await TestGit.make().text(GitCommand("for-each-ref", "refs/heads/feature", in: repository.origin))
+        #expect(onOrigin.isEmpty)
+        #expect(!(try await repository.jj("bookmark", "list", "--all-remotes")).contains("feature"))
+        // Its change stays.
+        #expect(try await repository.log(parent.hex, "description") == "parent\n")
+
+        // One no remote has is only deleted here.
+        let deleteScratch = try #require(deleteRow("scratch", at: base))
+        deleteScratch()
+        await model.branch.running?.value
+        let local = try #require(model.jjEdits.pending)
+        #expect(local.edits == [.deleteBookmark("scratch")])
+        #expect(local.words.action == .deletingBookmark)
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(!(try await repository.jj("bookmark", "list")).contains("scratch"))
+
+        let undo = try #require(model.branch.undoFinished)
+        #expect(undo.help == "Restore scratch")
+        undo.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Restored scratch")
+        #expect(try await repository.jj("bookmark", "list").contains("scratch"))
+    }
+
+    /// Undo takes back what a squash recorded, and leaves the files that
+    /// changed before it, which jj recorded first (decision 154).
+    @Test func undoTakesBackASquashAndKeepsWhatChangedBefore() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        let parent = try #require(repository.commits["parent"])
+        try repository.write("brand new, changed\n", to: "new.txt", in: repository.main)
+        try repository.write("a file of its own\n", to: "other.txt", in: repository.main)
+        await settled(model)
+
+        let (file, group) = try file("new.txt", in: model)
+        model.selectedChanges.jjSquash(file, in: group)
+        await model.branch.running?.value
+        // The agent's working copy is on the parent, which this rewrites.
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(try await repository.log("@-", "commit_id") != parent)
+        let undo = try #require(model.branch.undoFinished)
+        #expect(undo.help == "Undo the squash")
+
+        undo.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Undid the squash")
+        #expect(model.branch.undoFinished == nil)
+        #expect(try await repository.log("@-", "commit_id") == parent)
+        #expect(try String(contentsOfFile: repository.main + "/new.txt", encoding: .utf8) == "brand new, changed\n")
+        #expect(try String(contentsOfFile: repository.main + "/other.txt", encoding: .utf8) == "a file of its own\n")
+        #expect(try await repository.jj("diff", "--name-only").contains("new.txt"))
+    }
+
+    /// Undo of a describe brings the old description back. Something that
+    /// ran in another workspace meanwhile stays, since Undo reverts only the
+    /// edit's own operation (decision 154).
+    @Test func undoTakesBackADescribeAndLeavesWhatRanElsewhere() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let model = try await model(in: repository.main)
+        model.composer.message = "Described"
+        model.composer.describe()
+        await settled(model)
+        let undo = try #require(model.branch.undoFinished)
+        #expect(undo.help == "Undo the new description")
+
+        try await repository.jj("describe", "--message=agent, later", in: repository.agent)
+        undo.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished == "Undid the new description")
+        #expect(try await repository.log("@", "description") == "")
+        #expect(try await repository.log("@", "description", in: repository.agent) == "agent, later\n")
+    }
+
+    /// A change's menu abandons it where jj lets it be rewritten, but not a
+    /// workspace's working copy. It asks first only when jj deletes the
+    /// change's bookmarks too, or another workspace is on it, and Undo
+    /// brings it back (decisions 154 and 155).
+    @Test func aChangesMenuAbandonsItAndUndoBringsItBack() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("new", "main", "--no-edit", "--message=side idea")
+        let sideIdea = #"description(exact:"side idea\n")"#
+        let side = try await repository.log(sideIdea, "commit_id")
+        let model = try await model(in: repository.main)
+        func abandonRow(_ commit: String?) throws -> (title: String, action: () -> Void)? {
+            let entries = model.menuEntries(forRow: try row(of: commit, in: model), badge: nil) { _, _ in }
+            return enabledCommands(entries).first { $0.title.hasPrefix("Abandon") }
+        }
+        #expect(try abandonRow(repository.commits["base"]) == nil)
+        #expect(try abandonRow(repository.commits["agent work"]) == nil)
+
+        let abandonSide = try #require(try abandonRow(side))
+        #expect(abandonSide.title == "Abandon this change")
+        abandonSide.action()
+        await settled(model)
+        #expect(model.jjEdits.pending == nil)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished?.hasPrefix("Abandoned ") == true)
+        #expect(try await repository.log(sideIdea, "commit_id") == "")
+        let undo = try #require(model.branch.undoFinished)
+        #expect(undo.help.hasPrefix("Restore "))
+        undo.perform()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.branch.finished?.hasPrefix("Restored ") == true)
+        #expect(try await repository.log(sideIdea, "commit_id") == side)
+
+        let parent = try #require(repository.commits["parent"])
+        let abandonParent = try #require(try abandonRow(parent))
+        #expect(abandonParent.title == "Abandon this change…")
+        abandonParent.action()
+        await model.branch.running?.value
+        let pending = try #require(model.jjEdits.pending)
+        #expect(pending.edits == [.abandon(parent)])
+        #expect(pending.words.question?.title.hasPrefix("Abandon ") == true)
+        #expect(pending.workspaces == ["agent"])
+        #expect(model.jjEdits.dialog(for: pending).buttons.last?.kind == .destructive)
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(try await repository.log("@-", "commit_id") == repository.commits["base"])
+        #expect(!(try await repository.jj("bookmark", "list")).contains("feature"))
+        #expect(!FileManager.default.fileExists(atPath: repository.main + "/p.txt"))
+        // The working copy's own files move with it.
+        #expect(try String(contentsOfFile: repository.main + "/new.txt", encoding: .utf8) == "brand new\n")
+    }
+
+    /// What Abandon asks names the bookmarks jj deletes with the change.
+    @Test func abandoningSaysWhichBookmarksGoToo() {
+        #expect(JJEdits.Words.abandon("qtrsvwtz", bookmarks: []).question == nil)
+        #expect(JJEdits.Words.abandon("qtrsvwtz", bookmarks: ["feature"]).question?.message.plain == "jj deletes its bookmark feature too.")
+        #expect(JJEdits.Words.abandon("qtrsvwtz", bookmarks: ["a", "b"]).question?.message.plain == "jj deletes its bookmarks a and b too.")
+        #expect(JJEdits.Words.abandon("qtrsvwtz", bookmarks: []).undo?.done == "Restored qtrsvwtz")
+    }
+
     @Test func anEmptyWorkingCopyKeepsItsRowToBeDescribed() async throws {
         let repository = try await JJRepository.makeForEditing()
         let model = try await model(in: repository.main)
@@ -299,6 +679,8 @@ struct JJEditingTests {
         #expect(model.showsWorkingTreeRow)
         #expect(model.rowContent(0).subject == "No changed files")
         #expect(model.selectedChanges.isSelected)
+        // An agent has nothing to read in it (decision 157).
+        #expect(model.composer.generator.readiness == .nothingChanged)
         #expect(model.composer.message == "")
         // There's nothing in it to move or take back.
         #expect(!model.selectedChanges.canDiscardEverything())
@@ -393,6 +775,64 @@ struct JJEditingTests {
         #expect(main.history?.jj?.workspace(at: repository.agent)?.isStale == false)
         // "agent work" is described, so it can be committed now.
         #expect(agent.composer.action.isEnabled)
+    }
+
+    /// Abandoning the agent's working copy from the first workspace gives the
+    /// agent a new one on the same parent, so git's `HEAD` there stays as it
+    /// was and Roga can't tell it's stale. Once jj refuses there, the window
+    /// goes by that until the files are updated (decision 152).
+    @Test func jjsRefusalSaysAWorkspaceIsStaleWhereRogaCouldntTell() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("abandon", "agent@")
+        try repository.write("not recorded yet\n", to: "late.txt", in: repository.agent)
+        let agent = try await model(in: repository.agent)
+        #expect(!agent.workspaceIsStale)
+
+        agent.jjEdits.run(.describe("agent work, again"), .describe)
+        await settled(agent)
+        let failure = try #require(agent.branch.failure)
+        #expect(failure.title == "Can't describe the change")
+        #expect(failure.summary == BranchModel.staleSummary)
+        #expect(failure.message.contains("The working copy is stale"))
+        #expect(agent.workspaceIsStale)
+        #expect(agent.composer.isStale)
+        #expect(agent.composer.canUpdateStale)
+        // jj would refuse anything else here.
+        #expect(!agent.composer.action.isEnabled)
+        #expect(!agent.selectedChanges.canRunJJEdit)
+        #expect(agent.jjPushChoices.isEmpty)
+        // Reading history again changes nothing, since jj hasn't updated the
+        // files.
+        await agent.load()
+        #expect(agent.workspaceIsStale)
+
+        agent.branch.failure = nil
+        agent.composer.updateStaleWorkingCopy()
+        await settled(agent)
+        #expect(agent.branch.failure == nil)
+        #expect(!agent.workspaceIsStale)
+        #expect(!agent.composer.isStale)
+        // Updating kept the file jj hadn't recorded, in the change the agent
+        // was working on, which comes back with it.
+        #expect(try await repository.log(#"files("late.txt")"#, "description") == "agent work\n")
+        #expect(!FileManager.default.fileExists(atPath: repository.agent + "/late.txt"))
+    }
+
+    /// Updating the files anywhere else, as in a terminal, rewrites jj's
+    /// record of them, which the window sees the next time it reads history
+    /// (decision 152).
+    @Test func updatingTheFilesElsewhereEndsWhatJJsRefusalSaid() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        try await repository.jj("abandon", "agent@")
+        let agent = try await model(in: repository.agent)
+        agent.jjEdits.run(.new, .new)
+        await settled(agent)
+        #expect(agent.workspaceIsStale)
+
+        try await repository.jj("workspace", "update-stale", in: repository.agent)
+        // As the window hears from the session once the files change.
+        agent.filesChangedOnDisk(asNewAs: 1)
+        #expect(!agent.workspaceIsStale)
     }
 
     @Test func rogasOwnOptionsArentShownInTheLog() {

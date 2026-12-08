@@ -1082,7 +1082,7 @@ private struct WorktreeRow: View {
     var body: some View {
         let agent = agents?.summary
         SidebarRow(isSelected: isSelected || isOpen, isEnabled: !isDeleting, canSelect: canSelect, selectsOnPress: true, agent: agent, repositoryName: agents?.repositoryName, unfinished: unfinished, lineIndent: WorktreeConnector.textIndent, action: select) {
-            FadingText(worktree.title)
+            FadingText(worktree.sidebarTitle)
                 .font(.system(size: 13))
                 .opacity(worktree.isPrunable ? 0.6 : isLoading ? SidebarMotion.loadingOpacity : 1)
                 .animation(SidebarMotion.brightening(reducesMotion), value: isLoading)
@@ -1556,6 +1556,14 @@ extension Worktree {
         if let branch { return Ref.shortName(branch) }
         if let head { return "detached at " + head.hex.prefix(8) }
         return "HEAD"
+    }
+
+    /// What its row in the sidebar says: its title, or a jj workspace's name
+    /// followed by `@`, as in `default@`, the way history's badge on its
+    /// working copy names it. That says jj shares the repository
+    /// (decision 156).
+    var sidebarTitle: String {
+        jjWorkspace.map { $0 + "@" } ?? title
     }
 
     /// The tooltip of a locked worktree's lock, with the reason the lock gives,

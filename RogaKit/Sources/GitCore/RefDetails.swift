@@ -12,6 +12,15 @@ public struct RefDetails: Sendable, Hashable {
     public var tags: [TagDetails]
     /// The stashes, from the latest to the oldest.
     public var stashes: [StashDetails]
+    /// Whether each branch's upstream is the remote's copy that jj tracks
+    /// for its bookmark, as in a jj workspace, rather than git's upstream
+    /// setting (decision 150). A remote's branch that nothing tracks then
+    /// stays apart from the branch here of its name, as jj lists it.
+    public var followsJJ = false
+    /// The remotes' branches jj tracks, by their full names, when
+    /// `followsJJ`. A bookmark can track its copies on more than one remote,
+    /// while its upstream is only one of them.
+    public var jjTracked: Set<String> = []
 
     public init(
         currentBranch: String? = nil,

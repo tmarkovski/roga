@@ -174,7 +174,7 @@ extension RepositoryModel {
     /// working copy is a fix for a conflict (decision 145).
     var jjFix: JJFix? {
         guard let start = resolvingChange, let commit = history?.jj?.workspace(at: worktree)?.parents.first else { return nil }
-        return JJFix(start: start, carriedBy: carriers(of: commit))
+        return JJFix(start: start, carriedBy: carriers(of: commit), agentAtWork: selectedChanges.agentAtWork)
     }
 
     /// Starts resolving the conflict the working copy is on.
@@ -233,6 +233,9 @@ extension RepositoryModel {
                 back = .edit(change.text)
             }
             jjEdits.run(.resolve(change.text), words) { [weak self] in
+                // The fix is where the conflict gets resolved, so its files
+                // show, starting with a conflicted one (decision 153).
+                self?.selectChangesOnceTheyShow()
                 guard let fix = try? await session.jjState(in: worktree)?.workspace(at: worktree)?.change else { return }
                 self?.remember(JJResolving(start: change.text, fix: fix.text, back: back))
             }
@@ -242,22 +245,31 @@ extension RepositoryModel {
     /// Squashes the fix into the change where the conflict started, and goes
     /// back to where the working copy was. jj rebases everything on top,
     /// which no longer has the conflict once the fix settles it.
+    ///
+    /// It waits while an agent is resolving conflicts in the fix, since its
+    /// lines would come back to files that are no longer the fix's
+    /// (decision 153).
     func squashFix() {
-        guard let resolving, let name = resolvingChange?.letters else { return }
+        guard let resolving, let name = resolvingChange?.letters, selectedChanges.agentAtWork == nil else { return }
         jjEdits.run([.squashEverything, resolving.back.edit], .squashFix(name)) { [weak self] in
             self?.remember(nil)
+            self?.selectedChanges.forgetAgents()
         }
     }
 
     /// Goes back to where the working copy was and abandons the fix. It
     /// always asks, because git's list can't tell a file someone fixed from
     /// one jj wrote with markers, and jj only knows once it records the
-    /// files.
+    /// files. Once asked, it stops an agent resolving conflicts in the fix
+    /// before jj takes the fix away (decision 153).
     func cancelResolving() {
         guard let resolving, let name = resolvingChange?.letters else { return }
-        jjEdits.run([.abandon(resolving.fix), resolving.back.edit], .cancelResolving(name)) { [weak self] in
-            self?.remember(nil)
-        }
+        jjEdits.run(
+            [.abandon(resolving.fix), resolving.back.edit],
+            .cancelResolving(name),
+            then: { [weak self] in self?.remember(nil) },
+            starting: { [weak self] in self?.selectedChanges.forgetAgents() }
+        )
     }
 
     private func remember(_ resolving: JJResolving?) {
@@ -272,6 +284,16 @@ extension RepositoryModel {
 struct JJFix: Equatable {
     var start: ShownChangeID
     var carriedBy: Int
+    /// The agent resolving conflicts in the fix, by its name, while one is,
+    /// which Squash waits for (decision 153).
+    var agentAtWork: String? = nil
+
+    /// What Squash's tooltip says: the commands, or while an agent is at work
+    /// in the fix, why it waits.
+    var squashHelp: String {
+        agentAtWork.map { "\($0) is still resolving conflicts in the fix. Squash once it's done, or stop it." }
+            ?? "jj squash, then back to where the working copy was"
+    }
 
     var text: String {
         let fix = "Fix the conflicts in the files above, then squash the fix into \(start.letters)."

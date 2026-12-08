@@ -811,8 +811,9 @@ extension BranchDetails {
     /// Its tooltip, after its whole name: where it's checked out, how far it
     /// is from its upstream and from the main branch, and when it last changed.
     /// The row has no second line (decision 119), so this is where the rest is,
-    /// and VoiceOver reads it as the row's value.
-    func details(isCurrent: Bool, now: Date = Date()) -> [String] {
+    /// and VoiceOver reads it as the row's value. In a jj workspace, the
+    /// upstream is the remote's copy jj tracks (decision 150).
+    func details(isCurrent: Bool, isJJ: Bool = false, now: Date = Date()) -> [String] {
         var lines: [String] = []
         if isCurrent {
             lines.append("Checked out here")
@@ -821,10 +822,13 @@ extension BranchDetails {
         }
         if upstream != nil, let comparison {
             lines.append(comparison.summary.capitalizedFirst)
+        } else if let goneUpstream, isJJ {
+            let remote = goneUpstream.dropFirst(Ref.remoteBranchPrefix.count).prefix { $0 != "/" }
+            lines.append("Tracks \(Ref.jjName(goneUpstream)), which \(remote) doesn't have")
         } else if let goneUpstream {
             lines.append("Upstream branch \(Ref.shortName(goneUpstream)) is missing")
         } else if main != nil {
-            lines.append("No upstream")
+            lines.append(isJJ ? "Tracks no remote bookmark" : "No upstream")
         }
         if isMerged, let main {
             lines.append("Merged into \(main.other)")

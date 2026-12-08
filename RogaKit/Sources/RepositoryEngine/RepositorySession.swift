@@ -116,7 +116,9 @@ public actor RepositorySession {
     ///   to read.
     @concurrent
     public nonisolated func refDetails(in worktree: String) async throws -> RefDetails {
+        async let bookmarks = Self.jjBookmarks(jjAccess, in: worktree)
         var details = try await RefDetailsLoader.load(git: git, in: worktree, commonDirectory: location.commonDirectory, worktrees: try await worktrees())
+        if let bookmarks = await bookmarks { details.followJJ(bookmarks) }
         // Reading them in pieces leaves room for the commit list to read the
         // text of its rows in between, in a repository with very many tags.
         let tagged = details.tags.indices.filter { details.tags[$0].commit != nil }
@@ -128,6 +130,15 @@ public actor RepositorySession {
             }
         }
         return details
+    }
+
+    /// jj's bookmarks, for a jj workspace's refs panel, or nil for any other
+    /// worktree. It's nil too when jj can't be read, which leaves git's
+    /// upstreams in the panel rather than no panel.
+    @concurrent
+    private static func jjBookmarks(_ jj: JJAccess?, in worktree: String) async -> [JJBookmark]? {
+        guard RepositoryLocation.isJJWorkspace(worktree), let reader = await jj?.reader(in: worktree) else { return nil }
+        return try? await reader.bookmarks()
     }
 
     /// Lists the main worktree first, then the linked ones in the order of
@@ -901,16 +912,13 @@ public actor RepositorySession {
         }
         guard RepositoryLocation.isJJWorkspace(path) else { return nil }
         var name = worktree?.jjWorkspace
-        var isStale = false
         if let reader = await jjAccess?.reader(in: path), let workspaces = try? await reader.workspaces(),
-           var own = JJState(workspaces: workspaces).workspace(at: path) {
-            own.head = JJWorkspace.gitHead(inWorktree: path)
+           let own = JJState(workspaces: workspaces).workspace(at: path) {
             name = own.name
-            isStale = own.isStale
         }
         // Without a jj to ask, jj's name for a workspace it made is its
         // folder's, and running jj then says it's missing.
-        return WorktreeDeletion.RemovedWorkspace(name: name ?? (path as NSString).lastPathComponent, runsIn: path, isStale: isStale)
+        return WorktreeDeletion.RemovedWorkspace(name: name ?? (path as NSString).lastPathComponent, runsIn: path, updatesFirst: true)
     }
 
     /// Deletes a linked worktree, then its branch, then the branch on its remote.
@@ -951,7 +959,7 @@ public actor RepositorySession {
     ///   `WorktreeDeletion.Stopped` when git's entry couldn't go after that.
     private func delete(_ jjWorkspace: WorktreeDeletion.RemovedWorkspace, of deletion: WorktreeDeletion) async throws {
         let writer = try await jjWriter(in: jjWorkspace.runsIn)
-        if jjWorkspace.isStale { try await writer.run(.updateStale) }
+        if jjWorkspace.updatesFirst { try await writer.run(.updateStale) }
         try await writer.removeWorkspace(jjWorkspace.name)
         do {
             if try await worktrees().contains(where: { $0.path == deletion.worktree }) {

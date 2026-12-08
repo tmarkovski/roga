@@ -48,6 +48,19 @@ final class BranchModel {
         case rebasingOntoTrunk
         /// Making a jj bookmark follow its copy on a remote (decision 148).
         case tracking
+        /// Moving a jj workspace's working copy to a change from history, to
+        /// work in it (decision 149).
+        case editingChange
+        /// Deleting a jj bookmark that no remote has a copy of that jj tracks.
+        /// Deleting one that a remote has too is `deletingFromRemote`, since
+        /// it pushes (decision 151).
+        case deletingBookmark
+        /// Abandoning a jj change from history (decision 155).
+        case abandoning
+        /// Making a jj bookmark on a change from history, or moving one there
+        /// (decision 158).
+        case creatingBookmark
+        case movingBookmark
 
         /// Whether this sends commits to a remote or brings them from one, as
         /// a push, a force push and deleting from a remote, which pushes too,
@@ -87,6 +100,11 @@ final class BranchModel {
             case .cancellingResolve: "Going back…"
             case .rebasingOntoTrunk: "Rebasing…"
             case .tracking: "Tracking…"
+            case .editingChange: "Switching…"
+            case .deletingBookmark: "Deleting…"
+            case .abandoning: "Abandoning…"
+            case .creatingBookmark: "Creating…"
+            case .movingBookmark: "Moving…"
             }
         }
     }
@@ -355,6 +373,9 @@ final class BranchModel {
     /// How long it stays when it comes with a button for undoing it, which takes
     /// a moment to get to.
     private static let undoableDuration = Duration.seconds(8)
+    /// What a refusal says above jj's own words when jj won't run because
+    /// the workspace is stale (decision 152).
+    static let staleSummary: DialogText = "Another workspace changed this working copy, so jj won't run here until its files are updated. Click Update Working Copy at the top of the message box."
 
     /// What kind of note says what just happened, which decides how long it
     /// stays in the title row.
@@ -542,6 +563,9 @@ final class BranchModel {
     /// under jj, so none of them start (decision 141). Fetching and pushing
     /// work as they do anywhere.
     @ObservationIgnored var isJJWorkspace = false
+    /// Says that jj refused to run here because the workspace is stale,
+    /// which Roga can't always tell ahead of time (decision 152).
+    @ObservationIgnored var heardWorkingCopyIsStale: () -> Void = {}
     /// The pushes `↑` offers in a jj workspace, which go through jj, since
     /// there's no branch checked out for git to push (decision 142).
     @ObservationIgnored var jjPushes: () -> [JJPushChoice] = { [] }
@@ -554,6 +578,12 @@ final class BranchModel {
     @ObservationIgnored var jjNewBookmark: () -> JJNewBookmark? = { nil }
     /// The new bookmark `↑`'s popover names, while it shows.
     var newBookmark: JJNewBookmark?
+    /// The change New bookmark here… makes a bookmark on, from a change's
+    /// menu in a jj workspace, while its popover shows. The popover hangs at
+    /// `newRefPlace` (decision 158).
+    var bookmarkHere: JJBookmarkHere?
+    /// Makes a bookmark on a change in a jj workspace, by its name.
+    @ObservationIgnored var jjCreateBookmark: (String, JJBookmarkHere) -> Void = { _, _ in }
     /// The conflict a jj workspace's working copy is on, or the one it's
     /// resolving, and what the branch row's buttons for it do (decision 145).
     @ObservationIgnored var jjConflict: () -> JJConflictLine? = { nil }
@@ -1116,6 +1146,34 @@ final class BranchModel {
         return nil
     }
 
+    /// Shows the popover for a new bookmark on a change, from its menu in a
+    /// jj workspace (decision 158).
+    ///
+    /// - Parameter place: Where the menu that asked for it opened, which the
+    ///   popover hangs from, or nil for the branch row's buttons.
+    func startBookmarkHere(_ start: JJBookmarkHere, from place: MenuAnchor.Place?) {
+        guard !isBusy else { return }
+        newRefPlace = place
+        bookmarkHere = start
+    }
+
+    /// Makes the bookmark that popover names.
+    ///
+    /// - Returns: Why it can't, which the popover shows.
+    func createBookmarkHere(named name: String) -> String? {
+        guard let start = bookmarkHere else { return nil }
+        if start.taken.contains(name) { return "A bookmark named \(name) already exists." }
+        closeBookmarkHere()
+        jjCreateBookmark(name, start)
+        return nil
+    }
+
+    /// Cancel in that popover.
+    func closeBookmarkHere() {
+        bookmarkHere = nil
+        newRefPlace = nil
+    }
+
     func push(_ push: JJPush) {
         guard isJJWorkspace else { return }
         run(.pushing, failure: "Can't push \(push.bookmark)", changesNothing: push.move == nil, fetchesAfterFailing: true) { [session, worktree] in
@@ -1649,6 +1707,10 @@ final class BranchModel {
                 // Someone who cancelled git's question knows why it stopped.
                 if !promptWasCancelled {
                     failure = Failure(title: title, error: error, changedNothing: changesNothing)
+                }
+                if (error as? JJError)?.saysWorkingCopyIsStale == true {
+                    heardWorkingCopyIsStale()
+                    failure?.summary = Self.staleSummary
                 }
                 if fetchesAfterFailing, fetchesByItself(), let remote = fetchRemote {
                     fetchRecord = await session.fetchQuietly(from: remote, minimumInterval: .zero)

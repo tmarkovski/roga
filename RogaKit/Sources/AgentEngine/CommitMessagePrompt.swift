@@ -45,10 +45,17 @@ public enum CommitMessagePrompt {
     }
 
     /// What the agent is asked to do, which names the blocks it reads.
-    public static func task(hasDraft: Bool) -> String {
-        hasDraft
-            ? "Write the commit message for the staged changes in the diff block, starting from the author's draft in the draft block."
-            : "Write the commit message for the staged changes in the diff block."
+    public static func task(hasDraft: Bool, kind: CommitMessageInput.Kind = .staged) -> String {
+        switch kind {
+        case .staged:
+            hasDraft
+                ? "Write the commit message for the staged changes in the diff block, starting from the author's draft in the draft block."
+                : "Write the commit message for the staged changes in the diff block."
+        case .jjChange:
+            hasDraft
+                ? "Write the description of the jj change in the diff block, starting from the draft in the draft block."
+                : "Write the description of the jj change in the diff block."
+        }
     }
 
     /// A new token for a request's tags: 16 random hexadecimal digits.
@@ -92,7 +99,8 @@ public enum CommitMessagePrompt {
         let files = request.changes.files
         let added = files.reduce(0) { $0 + ($1.added ?? 0) }
         let deleted = files.reduce(0) { $0 + ($1.deleted ?? 0) }
-        lines.append("Staged: \(files.count == 1 ? "1 file" : "\(files.count) files"), +\(added) -\(deleted)")
+        let heading = request.changes.kind == .staged ? "Staged" : "Changed"
+        lines.append("\(heading): \(files.count == 1 ? "1 file" : "\(files.count) files"), +\(added) -\(deleted)")
         for file in files.prefix(fileListLimit) {
             var line = "\(file.status)  " + (file.oldPath.map { escaped($0) + " -> " } ?? "") + escaped(file.path)
             if let added = file.added, let deleted = file.deleted { line += "  +\(added) -\(deleted)" }
@@ -130,7 +138,7 @@ public enum CommitMessagePrompt {
 
     private static func diff(for changes: CommitMessageInput) -> String {
         if !changes.patch.isEmpty { return changes.patch }
-        if changes.files.isEmpty { return "[Nothing is staged.]" }
+        if changes.files.isEmpty { return changes.kind == .staged ? "[Nothing is staged.]" : "[The change changes no files.]" }
         return "[The diff is too long to show, so the list of files in the context block is all there is.]"
     }
 }

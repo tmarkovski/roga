@@ -52,7 +52,9 @@ public struct CommitRowContent: Hashable {
         public var tracks: String?
         /// Which of a remote's branches the badge stands for a branch here
         /// tracks, which fills their clouds. A remote's branch that nothing
-        /// tracks has an outlined one.
+        /// tracks has an outlined one. In a jj workspace, a bookmark's badge
+        /// can stand for copies it tracks on other remotes besides its
+        /// upstream, which are here too (decision 150).
         public var tracked: Set<String>
         /// The colors it takes from the remotes, which `colored(by:)` gives it
         /// as the row shows, since that's what knows the remotes' order.
@@ -168,12 +170,14 @@ public struct CommitRowContent: Hashable {
 
         /// Whether a cloud is filled. A local branch's first cloud is its
         /// upstream, which it tracks, while that's on this commit, and the rest
-        /// are other remotes' branches of its name, which it doesn't. A remote's
-        /// branch's cloud is filled when a branch here tracks it.
+        /// are other remotes' branches of its name, which it doesn't, except a
+        /// jj bookmark's other tracked copies. A remote's branch's cloud is
+        /// filled when a branch here tracks it.
         func isCloudFilled(_ index: Int) -> Bool {
-            guard kind == .remoteBranch else { return index == 0 && upstream != nil }
             let refs = cloudRefs
-            return refs.indices.contains(index) && tracked.contains(refs[index])
+            let isTracked = refs.indices.contains(index) && tracked.contains(refs[index])
+            guard kind == .remoteBranch else { return index == 0 && upstream != nil || isTracked }
+            return isTracked
         }
 
         /// The slot of a cloud's remote, or nil while the badge hasn't been

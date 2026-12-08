@@ -141,6 +141,8 @@ final class CommitComposer {
     /// Whether the jj workspace is stale, so that jj refuses to run until its
     /// files are updated.
     @ObservationIgnored var workspaceIsStale: () -> Bool = { false }
+    /// Says that Update brought the working copy's files up to date.
+    @ObservationIgnored var workingCopyWasUpdated: () -> Void = {}
     /// Whether the jj workspace's working copy changes any files, without
     /// which Commit would only make an empty change.
     @ObservationIgnored var workingCopyChangesFiles: () -> Bool = { true }
@@ -523,28 +525,34 @@ final class CommitComposer {
 
     /// Whether jj can run here now: nothing else is running, and the
     /// workspace isn't stale.
-    private var canRunJJ: Bool {
+    var canRunJJ: Bool {
         isJJWorkspace && jjEdits?.canRun == true && !workspaceIsStale()
     }
 
-    /// Whether another workspace rewrote what this jj workspace's working copy
-    /// is on top of, which the top of the box says, with Update beside it.
+    /// Whether another workspace left this jj workspace stale, which the top
+    /// of the box says, with Update beside it.
     var isStale: Bool { isJJWorkspace && workspaceIsStale() }
 
     /// Whether Update can run now.
     var canUpdateStale: Bool { isStale && jjEdits?.canRun == true }
 
-    /// Brings a stale working copy's files up to date, leaving what's been
-    /// edited on top: `jj workspace update-stale`.
+    /// Brings a stale working copy's files up to date, keeping what's been
+    /// edited here: `jj workspace update-stale`.
     func updateStaleWorkingCopy() {
         guard canUpdateStale else { return }
-        jjEdits?.run(.updateStale, .updateStale)
+        jjEdits?.run(.updateStale, .updateStale) { [weak self] in self?.workingCopyWasUpdated() }
     }
 
     /// Whether Describe can run, which writes what's in the box as the working
     /// copy's description.
     var canDescribe: Bool {
         canRunJJ && hasMessage && !generator.isWriting
+    }
+
+    /// Whether an agent describing the working copy starts from words: the
+    /// box's, or else the change's own description (decision 157).
+    var hasDescriptionDraft: Bool {
+        hasMessage || !workingCopyDescription().allSatisfy(\.isWhitespace)
     }
 
     /// Whether New Change can run, which leaves the working copy as it is and
@@ -567,6 +575,19 @@ final class CommitComposer {
         let text = message
         generator.forget()
         jjEdits?.run(.describe(text), .describe) { [weak self] in self?.emptyBox(ifStill: text) }
+    }
+
+    /// Writes an agent's description on the change it read, by its change ID,
+    /// since the working copy may have moved meanwhile, and empties the box
+    /// once jj has it, unless the box has changed from `draft` since
+    /// (decision 157).
+    ///
+    /// - Returns: Whether jj could start, which it can't while something
+    ///   else runs it or the workspace is stale.
+    func describe(_ change: String, with text: String, replacing draft: String) -> Bool {
+        guard canRunJJ, let jjEdits else { return false }
+        jjEdits.run(.describeChange(change, message: text), .describe) { [weak self] in self?.emptyBox(ifStill: draft) }
+        return true
     }
 
     /// Starts an empty change on top of the working copy: `jj new`. What's in

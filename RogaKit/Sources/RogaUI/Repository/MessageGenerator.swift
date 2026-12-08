@@ -30,6 +30,9 @@ final class MessageGenerator {
         var agent: NamedAgent
         /// When it started, which the box counts the seconds from.
         var since: Date
+        /// Whether it's describing a jj workspace's working copy, rather than
+        /// writing a commit message (decision 157).
+        var describes = false
     }
 
     struct Written: Equatable {
@@ -51,6 +54,8 @@ final class MessageGenerator {
         var message: String
         /// What the agent printed, when there's more to see than the message.
         var output: String?
+        /// Whether it was describing a jj workspace's working copy.
+        var describes = false
     }
 
     /// Whether Generate can run now.
@@ -59,6 +64,9 @@ final class MessageGenerator {
         /// Nothing's staged and the commit isn't an amend, so there's nothing
         /// to describe yet.
         case nothingStaged
+        /// A jj workspace's working copy changes no files, so there's nothing
+        /// for the agent to read (decision 157).
+        case nothingChanged
         /// A rebase has stopped, and the box shows the message of the commit
         /// it stopped on, which isn't the agent's to write.
         case rebasing
@@ -115,6 +123,13 @@ final class MessageGenerator {
 
     var readiness: Readiness {
         guard let composer, !isWriting, composer.phase != .committing, let loaded = composer.changes.loaded else { return .busy }
+        if composer.isJJWorkspace {
+            // jj describes what's in the working copy's change, which has no
+            // staging area, once nothing else runs jj (decision 157). A fix
+            // for a conflict isn't described: it's squashed (decision 145).
+            guard composer.canRunJJ, composer.jjFix() == nil else { return .busy }
+            return composer.workingCopyChangesFiles() ? .ready : .nothingChanged
+        }
         if case .rebase = composer.stoppedWork { return .rebasing }
         // Right after Amend is ticked, the box still has the draft for a new
         // commit. Generating then would rewrite that draft as the amended
@@ -129,6 +144,7 @@ final class MessageGenerator {
     /// because no agent can be used, it does nothing.
     func generate(with setup: GenerationSetup?) {
         guard let setup, let composer, readiness == .ready else { return }
+        if composer.isJJWorkspace { return describe(with: setup, in: composer) }
         runs += 1
         let run = runs
         let (session, worktree, changes) = (composer.session, composer.worktree, composer.changes)
@@ -193,6 +209,67 @@ final class MessageGenerator {
         }
     }
 
+    /// Asks the agent in `setup` for the description of a jj workspace's
+    /// working copy, starting from the box's text, or from the change's own
+    /// description when the box is empty, and describes the change it read
+    /// with what the agent writes (decision 157). Once jj has the description,
+    /// the box empties, as after Describe. When jj can't run by the time the
+    /// agent is done, the box gets the description instead, as Generate's
+    /// message does in git.
+    private func describe(with setup: GenerationSetup, in composer: CommitComposer) {
+        runs += 1
+        let run = runs
+        let (session, worktree) = (composer.session, composer.worktree)
+        let message = composer.message
+        let start = message.allSatisfy(\.isWhitespace) ? composer.workingCopyDescription() : message
+        let draft = start.allSatisfy(\.isWhitespace) ? nil : start
+        let runner = self.run ?? { [programs = setup.programs] command, input in
+            try await programs.run(command, input: input)
+        }
+        before = message
+        amends = false
+        phase = .writing(Writing(agent: setup.named, since: now(), describes: true))
+        holding = composer
+        generators.started(self, in: worktree)
+        running = Task { [session, worktree] in
+            do {
+                async let reading = session.jjWorkingCopyChanges(in: worktree)
+                // In a jj workspace, git's `HEAD` is the working copy's parent.
+                async let subjects = setup.matchesStyle ? (try? await session.recentSubjects(in: worktree)) ?? [] : []
+                let (change, changes) = try await reading
+                let request = CommitMessageRequest(
+                    worktree: worktree,
+                    changes: Self.input(from: changes, kind: .jjChange),
+                    recentSubjects: await subjects,
+                    draft: draft,
+                    style: setup.style
+                )
+                lastRequest = request
+                try Task.checkCancellation()
+                let written = try await CommitMessageWriter.write(request, with: setup.agent, run: runner)
+                guard run == runs else { return }
+                let box = holding ?? self.composer
+                if let box, box.describe(change, with: written.text, replacing: message) {
+                    ended()
+                    phase = .idle
+                    return
+                }
+                box?.message = written.text
+                ended()
+                phase = .written(Written(
+                    label: setup.label,
+                    duration: written.duration,
+                    stagedFilesChanged: false,
+                    subject: Self.subject(of: written.text)
+                ))
+            } catch {
+                guard run == runs else { return }
+                ended()
+                fail(error, agent: setup.named, describes: true)
+            }
+        }
+    }
+
     /// Stops the agent and gives the box back as it was.
     func stop() {
         guard isWriting else { return }
@@ -238,16 +315,16 @@ final class MessageGenerator {
         }
     }
 
-    private func fail(_ error: any Error, agent: NamedAgent) {
+    private func fail(_ error: any Error, agent: NamedAgent, describes: Bool = false) {
         if error is CancellationError {
             phase = .idle
         } else if let error = error as? CommitMessageError {
             // Output that only says what the sentence says isn't worth unfolding.
             let output = error.output.flatMap { $0 == error.description ? nil : $0 }
-            phase = .failed(Failure(agent: agent, message: error.description, output: output))
+            phase = .failed(Failure(agent: agent, message: error.description, output: output, describes: describes))
         } else {
-            // git couldn't say what's staged.
-            phase = .failed(Failure(agent: agent, message: error.dialogMessage, output: nil))
+            // git couldn't say what's staged, or jj what the working copy changes.
+            phase = .failed(Failure(agent: agent, message: error.dialogMessage, output: nil, describes: describes))
         }
     }
 
@@ -259,10 +336,12 @@ final class MessageGenerator {
     // MARK: What it says
 
     /// The line under the box while an agent writes, which counts the seconds
-    /// from the first one on: "Claude Code is writing… 3 s".
-    static func writingWords(_ kind: NamedAgent, since: Date, now: Date) -> String {
+    /// from the first one on: "Generating with Claude Code… 3 s", or
+    /// "Describing with Claude Code… 3 s" in a jj workspace.
+    static func writingWords(_ kind: NamedAgent, since: Date, now: Date, describes: Bool = false) -> String {
         let seconds = Int(now.timeIntervalSince(since))
-        return seconds >= 1 ? "Generating with \(kind.name)… \(seconds) s" : "Generating with \(kind.name)…"
+        let words = "\(describes ? "Describing" : "Generating") with \(kind.name)…"
+        return seconds >= 1 ? "\(words) \(seconds) s" : words
     }
 
     /// The note under the box once an agent has written: "Claude Code · haiku
@@ -276,8 +355,8 @@ final class MessageGenerator {
     }
 
     /// The heading of the card that says an agent failed.
-    static func failureTitle(_ kind: NamedAgent) -> String {
-        "\(kind.name) generation failed"
+    static func failureTitle(_ kind: NamedAgent, describes: Bool = false) -> String {
+        describes ? "\(kind.name) couldn't describe the change" : "\(kind.name) generation failed"
     }
 
     // MARK: Helpers
@@ -302,13 +381,14 @@ final class MessageGenerator {
 
     /// The staged changes as the agent reads them. AgentEngine has its own copy
     /// of the type, since it can't import RepositoryEngine.
-    private static func input(from staged: StagedChanges) -> CommitMessageInput {
+    private static func input(from staged: StagedChanges, kind: CommitMessageInput.Kind = .staged) -> CommitMessageInput {
         CommitMessageInput(
             files: staged.files.map {
                 CommitMessageInput.File(path: $0.path, oldPath: $0.oldPath, status: $0.status, added: $0.added, deleted: $0.deleted, note: $0.note)
             },
             patch: staged.patch,
-            isCut: staged.isCut
+            isCut: staged.isCut,
+            kind: kind
         )
     }
 }

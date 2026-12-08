@@ -676,8 +676,8 @@ struct GenerationSetup: Sendable {
 
     /// The exact command the run starts, for the popover and the Commit page
     /// to show (decision 29).
-    func command(worktree: String, hasDraft: Bool) -> ProgramCommand {
-        CommitMessageCommand.command(for: agent, worktree: worktree, style: style, hasDraft: hasDraft)
+    func command(worktree: String, hasDraft: Bool, kind: CommitMessageInput.Kind = .staged) -> ProgramCommand {
+        CommitMessageCommand.command(for: agent, worktree: worktree, style: style, hasDraft: hasDraft, kind: kind)
     }
 
     static func label(_ name: String, model: String) -> String {

@@ -119,6 +119,15 @@ public enum JJError: Error, Sendable, Hashable, CustomStringConvertible {
             "\(command) printed something unexpected: \(output.prefix(200).debugDescription)."
         }
     }
+
+    /// Whether jj refused because the workspace it ran in is stale: another
+    /// workspace moved its working copy, but not its files, and jj won't run
+    /// there until they're updated. Roga can't always tell that ahead of
+    /// time, so it goes by jj's refusal too (decision 152).
+    public var saysWorkingCopyIsStale: Bool {
+        guard case .failed(_, let message) = self else { return false }
+        return message.contains("The working copy is stale")
+    }
 }
 
 /// How a session reaches jj: it looks for jj the first time it needs it, with
@@ -176,10 +185,12 @@ struct JJReader: Sendable {
     func state() async throws -> JJState {
         async let workspaces = run(["workspace", "list", "-T", JJStateParser.workspaceTemplate])
         async let heads = run(["log", "--no-graph", "-r", "visible_heads()", "-T", #"commit_id ++ "\n""#])
-        async let bookmarks = run(["bookmark", "list", "--all-remotes", "-T", #"json(self) ++ "\n""#])
+        async let bookmarks = self.bookmarks()
         // The changes `jj log` shows by default, which are the ones people work
-        // on, with the part of each change ID that's enough to name it.
-        async let prefixes = run(["log", "--no-graph", "-r", "builtin_log()", "-T", #"commit_id ++ "\t" ++ change_id.shortest().prefix() ++ "\n""#])
+        // on, with the part of each change ID that's enough to name it, and
+        // whether jj lets it be rewritten. These take in every change it does,
+        // since they include `ancestors(immutable_heads().., 2)`.
+        async let changes = run(["log", "--no-graph", "-r", "builtin_log()", "-T", JJStateParser.logTemplate])
         // The conflicted changes that can still be rewritten (decision 145).
         // jj checks each of `mutable()`, which is what hasn't been pushed to
         // the main bookmark, rather than all of history.
@@ -195,11 +206,20 @@ struct JJReader: Sendable {
         return JJState(
             workspaces: listed,
             visibleHeads: JJStateParser.commitIDs(try await heads.text),
-            bookmarks: try JJStateParser.bookmarks(try await bookmarks.text, command: try await bookmarks.command),
-            shortestPrefixes: JJStateParser.prefixLengths(try await prefixes.text),
+            bookmarks: try await bookmarks,
+            shortestPrefixes: JJStateParser.prefixLengths(try await changes.text),
+            mutable: JJStateParser.mutable(try await changes.text),
             conflicts: JJConflictStacks(try JJStateParser.conflicts(try await conflicts.text, command: try await conflicts.command)),
             trunk: await trunk
         )
+    }
+
+    /// Every bookmark, with each remote's copy of it and, for the copies it
+    /// tracks, how far apart the two are (decision 150).
+    @concurrent
+    func bookmarks() async throws -> [JJBookmark] {
+        let result = try await run(["bookmark", "list", "--all-remotes", "-T", JJStateParser.bookmarkTemplate])
+        return try JJStateParser.bookmarks(result.text, command: result.command)
     }
 
     /// The most changes ↓ counts (decision 148).
@@ -218,10 +238,11 @@ struct JJReader: Sendable {
     }
 
     /// The files a change has conflicts in, by their paths from the top of
-    /// the workspace (decision 145).
+    /// the workspace (decision 145). The revision is a commit's hash, or `@`
+    /// for the working copy.
     @concurrent
-    func conflictedFiles(in commit: ObjectID) async throws -> [String] {
-        let result = try await run(["file", "list", "-r", commit.hex, "-T", #"if(conflict, json(path) ++ "\n")"#])
+    func conflictedFiles(at revision: String) async throws -> [String] {
+        let result = try await run(["file", "list", "-r", revision, "-T", #"if(conflict, json(path) ++ "\n")"#])
         return try result.text.split(separator: "\n").map { line in
             guard let path = try? JSONDecoder().decode(String.self, from: Data(line.utf8)) else {
                 throw JJError.unexpectedOutput(result.command, String(line))
@@ -246,12 +267,15 @@ struct JJReader: Sendable {
     /// between `<<<<<<<`, `|||||||`, `=======` and `>>>>>>>`, each followed
     /// by jj's name for that side, as in `ypkrswqy 65f14849 "Main changes c"
     /// (rebase destination)`. That's the style the diff panel reads.
+    ///
+    /// Without git's markers, it's in the style jj is set to write, as jj
+    /// writes the file on disk.
     @concurrent
-    func conflictedFile(_ path: String, in commit: ObjectID, limit: Int) async throws -> [UInt8] {
+    func conflictedFile(_ path: String, at revision: String, limit: Int, gitMarkers: Bool = true) async throws -> [UInt8] {
         var command = ProgramCommand(
             jj.executable,
-            Self.readOnlyArguments + ["--repository", workspace, "file", "show", "-r", commit.hex]
-                + Self.gitConflictMarkers + ["--", JJWriter.fileset(path)],
+            Self.readOnlyArguments + ["--repository", workspace, "file", "show", "-r", revision]
+                + (gitMarkers ? Self.gitConflictMarkers : []) + ["--", JJWriter.fileset(path)],
             in: workspace
         )
         command.timeout = .seconds(20)

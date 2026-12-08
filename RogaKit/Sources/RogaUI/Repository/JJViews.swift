@@ -237,7 +237,7 @@ struct StaleWorkingCopy: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("This working copy is stale")
                 .font(.system(size: 12, weight: .semibold))
-            Text("Another workspace rewrote the change it's on, so jj won't run here until the files are updated. Edits made here stay on top.")
+            Text("Another workspace changed this working copy, so jj won't run here until its files are updated. Updating keeps edits made here.")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -275,6 +275,29 @@ nonisolated struct JJNewBookmark: Equatable, Sendable {
     }
 }
 
+/// Where New bookmark here… makes a bookmark, from a change's menu in a jj
+/// workspace, on any change, the trunk's too. It pushes nothing, unlike
+/// `↑`'s new bookmark (decision 158).
+nonisolated struct JJBookmarkHere: Equatable, Sendable {
+    /// The change the bookmark goes on, by the commit that was clicked, which
+    /// is the one meant even when jj has more than one for the change.
+    var commit: ObjectID
+    /// Its change ID, as history shows it.
+    var change: String
+    /// The bookmarks there already are. jj refuses to make one again.
+    var taken: Set<String>
+
+    func edit(named name: String) -> JJEdit {
+        .createBookmark(name, at: commit.hex)
+    }
+
+    /// The command as someone would type it, by its arguments after `jj`,
+    /// with the commit shortened as `↑`'s popover has it.
+    func shownArguments(named name: String) -> [String] {
+        ["bookmark", "create", JJEdit.name(name), "-r", String(commit.hex.prefix(12))]
+    }
+}
+
 nonisolated struct JJPushChoice: Equatable, Sendable, Identifiable {
     /// What its menu item says, in sentence case.
     var title: String
@@ -294,7 +317,7 @@ nonisolated struct JJPullChoice: Equatable, Sendable {
     /// What it calls the trunk, as in `main@origin`.
     var name: String { trunk.name ?? "the trunk" }
 
-    var edit: JJEdit { .rebaseOntoTrunk(trunk.revision) }
+    var edit: JJEdit { .rebase(onto: trunk.revision) }
 
     /// How many changes come in, which `↓` shows.
     var count: Int { trunk.missing.count }

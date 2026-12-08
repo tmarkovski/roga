@@ -1,3 +1,4 @@
+import AgentEngine
 import DiffUI
 import Foundation
 import GitCore
@@ -120,6 +121,35 @@ struct JJConflictResolvingTests {
         #expect(try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8) == "one\nLEFT and RIGHT\nthree\n")
     }
 
+    /// The working copy is an empty change on `right`, so its `f.txt` is the
+    /// same conflict, and `jj new` leaves it as it is, with jj's own markers,
+    /// which the diff panel can't read (decision 153).
+    @Test func resolvingWritesGitsMarkersAndShowsTheConflict() async throws {
+        let repository = try await JJRepository.make()
+        try await repository.jj("new", "description(exact:\"right\\n\")")
+        let model = try await model(in: repository.main)
+        let right = try row(of: "right", in: model, repository: repository)
+        let carried = try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8)
+        #expect(carried.contains("<<<<<<< conflict 1 of 1"))
+        model.selectRow(right)
+
+        model.resolveConflict(atRow: right)
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        let file = try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8)
+        #expect(file.hasPrefix("one\n<<<<<<< ") && !file.contains("conflict 1 of 1") && !file.contains("%%%%%%%"))
+        // jj reads them as the same conflict, so the fix has no changes.
+        _ = try await repository.jj("status")
+        #expect(try await repository.log("@", "empty") == "true")
+        #expect(try await repository.log("@", "conflict") == "true")
+
+        #expect(model.selectedRows == [0])
+        #expect(model.selectedChanges.isSelected)
+        #expect(model.selectedFile.group == .conflicted)
+        #expect(model.selectedFile.file?.path == "f.txt")
+        #expect(model.selectedFile.shown?.conflicts?.left == 1)
+    }
+
     @Test func resolvingFromAnEmptyWorkingCopyComesBackToANewOne() async throws {
         let repository = try await JJRepository.make()
         try await repository.jj("new")
@@ -187,6 +217,118 @@ struct JJConflictResolvingTests {
         await settled(model)
         #expect(try await repository.log("@", "change_id") == onTop)
         #expect(model.resolving == nil)
+    }
+
+    // MARK: Asking an agent (decision 153)
+
+    func setup() -> GenerationSetup {
+        GenerationSetup(
+            id: .known(.claude),
+            agent: CommitMessageAgent(kind: .claude, executable: "/usr/local/bin/claude"),
+            programs: Programs(searchPath: "/usr/bin"),
+            style: "",
+            matchesStyle: false,
+            label: "Claude Code"
+        )
+    }
+
+    /// An agent that answers with Claude Code's JSON around `reply`, after `delay`.
+    func agent(_ reply: String, delay: Duration = .zero) -> @Sendable (ProgramCommand, [UInt8]) async throws -> ProgramResult {
+        { _, _ in
+            try await Task.sleep(for: delay)
+            let json = #"{"type":"result","is_error":false,"result":\#(String(reflecting: reply))}"#
+            return ProgramResult(status: .exited(0), output: Array(json.utf8), errorOutput: "", duration: .seconds(9))
+        }
+    }
+
+    /// Selects `f.txt` under the working copy's conflicts, as clicking it does.
+    func selectConflictedFile(_ model: RepositoryModel) async throws {
+        model.selectRow(0)
+        await model.selectedChanges.loading?.value
+        let file = try #require(model.selectedChanges.loaded?.conflicted.first { $0.path == "f.txt" })
+        model.selectedChanges.select(file, in: .conflicted)
+        await model.selectedFile.loading?.value
+    }
+
+    func settledAgent(_ model: RepositoryModel) async {
+        for _ in 0..<200 where model.selectedChanges.agentWork["f.txt"]?.isWorking == true {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        await model.selectedChanges.resolving?.value
+        await model.selectedFile.loading?.value
+    }
+
+    @Test func anAgentResolvesAFixsConflictsForYouToSquash() async throws {
+        let repository = try await JJRepository.make()
+        let model = try await model(in: repository.main)
+        let right = try commit("right", in: repository)
+        let reply = "<why>Each side changed line two.</why>\n<conflict n=\"1\">\nLEFT and RIGHT\n</conflict>"
+
+        // The working copy carries the conflict, which isn't where it gets
+        // resolved, so nothing goes to an agent there.
+        try await selectConflictedFile(model)
+        #expect(!model.selectedChanges.canAskAgentAboutConflicts)
+        model.selectedChanges.runAgent = agent(reply)
+        model.selectedChanges.askAgent(setup())
+        #expect(model.selectedChanges.agentWork.isEmpty)
+
+        model.resolveConflict(startingIn: right)
+        await settled(model)
+        let rightChange = try #require(model.shownChange(of: right))
+        #expect(model.selectedChanges.canAskAgentAboutConflicts)
+        #expect(model.selectedChanges.jjFixTarget() == rightChange.letters)
+        try await selectConflictedFile(model)
+        #expect(model.selectedFile.shown?.conflicts?.left == 1)
+
+        model.selectedChanges.askAgent(setup())
+        #expect(model.selectedChanges.agentAtWork == "Claude Code")
+        await settledAgent(model)
+        #expect(try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8) == "one\nLEFT and RIGHT\nthree\n")
+        #expect(model.selectedChanges.agentWork["f.txt"]?.phase == .done(explanation: "Each side changed line two.", resolved: 1, duration: .seconds(9)))
+        #expect(model.jjFix?.agentAtWork == nil)
+
+        model.squashFix()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.resolving == nil)
+        #expect(model.jjConflictLine == nil)
+        #expect(model.selectedChanges.agentWork.isEmpty)
+        #expect(try await repository.log("description(exact:\"right\\n\")", "conflict") == "false")
+        #expect(try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8) == "one\nLEFT and RIGHT\nthree\n")
+    }
+
+    @Test func squashWaitsForTheAgentAndCancelStopsIt() async throws {
+        let repository = try await JJRepository.make()
+        let model = try await model(in: repository.main)
+        let onTop = try await repository.log("@", "change_id")
+
+        model.resolveConflict(startingIn: try commit("right", in: repository))
+        await settled(model)
+        let fix = try #require(model.resolving?.fix)
+        try await selectConflictedFile(model)
+        model.selectedChanges.runAgent = agent("<conflict n=\"1\">\nx\n</conflict>", delay: .seconds(30))
+        model.selectedChanges.askAgent(setup())
+        #expect(model.jjFix?.agentAtWork == "Claude Code")
+        #expect(model.jjFix?.squashHelp == "Claude Code is still resolving conflicts in the fix. Squash once it's done, or stop it.")
+
+        model.squashFix()
+        await model.branch.running?.value
+        #expect(model.resolving?.fix == fix)
+        #expect(try await repository.log("@", "change_id") == fix)
+
+        // Cancel asks first, and the agent keeps going until it's answered.
+        model.cancelResolving()
+        await model.branch.running?.value
+        #expect(model.jjEdits.pending != nil)
+        #expect(model.selectedChanges.agentAtWork == "Claude Code")
+
+        model.jjEdits.confirm()
+        await settled(model)
+        #expect(model.branch.failure == nil)
+        #expect(model.selectedChanges.agentWork.isEmpty)
+        #expect(model.resolving == nil)
+        #expect(try await repository.log("@", "change_id") == onTop)
+        #expect(try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8) != "one\nx\nthree\n")
     }
 
     @Test func aConflictedChangeListsItsConflictsAndShowsThemReadOnly() async throws {
@@ -275,5 +417,11 @@ struct JJConflictWordsTests {
         #expect(JJFix(start: start, carriedBy: 2).text.hasSuffix("jj rebases the 2 changes on top, which clears the conflict from them too."))
         #expect(JJConflictLine.conflict(start: start, changes: 1, canResolve: true).count == "1 change")
         #expect(JJConflictLine.resolving(start: start).count == nil)
+        #expect(JJFix(start: start, carriedBy: 0).squashHelp == "jj squash, then back to where the working copy was")
+    }
+
+    @Test func sayWhatComesAfterAnAgentsAnswer() {
+        #expect(SelectedChanges.AgentWork.nextStep(squashingInto: "ypkrswqy") == "Review the changes, then squash the fix into ypkrswqy.")
+        #expect(SelectedChanges.AgentWork.nextStep(squashingInto: nil) == "Review the changes before marking the file resolved.")
     }
 }

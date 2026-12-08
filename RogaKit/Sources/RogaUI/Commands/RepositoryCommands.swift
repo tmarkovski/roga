@@ -432,7 +432,7 @@ private struct ChangesMenuItems: View {
     /// Whether an agent can write the message now, which needs the changes'
     /// row to be showing, something to describe, and nothing else under way.
     private var canGenerate: Bool {
-        !isJJ && changes?.isSelected == true && composer?.generator.readiness == .ready
+        changes?.isSelected == true && composer?.generator.readiness == .ready
     }
 
     private var discardFileTitle: String {
@@ -503,8 +503,9 @@ private struct ChangesMenuItems: View {
         }
         .keyboardShortcut(RepositoryCommands.writeMessageShortcut)
         .disabled(changes?.isSelected != true)
-        // Generate isn't in a jj workspace's message box (decision 142).
-        if !isJJ { generateItems }
+        // In a jj workspace, the agent describes the working copy
+        // (decision 157).
+        generateItems
         // The message's items are a group of their own, apart from making the
         // commit, as the canvas's Changes menu has them.
         Divider()
@@ -512,12 +513,12 @@ private struct ChangesMenuItems: View {
     }
 
     @ViewBuilder private var generateItems: some View {
-        Button("Generate Message") {
+        Button(isJJ ? "Describe with Agent" : "Generate Message") {
             composer?.generator.generate(with: agents.generation())
         }
         .keyboardShortcut(RepositoryCommands.generateMessageShortcut)
         .disabled(!canGenerate || agents.defaultAgent == nil)
-        Menu("Generate With") {
+        Menu(isJJ ? "Describe With" : "Generate With") {
             // Choosing an agent makes it the default, and runs it.
             ForEach(RepositoryCommands.generateWithItems(agents), id: \.id) { item in
                 Toggle(item.title, isOn: Binding { item.isCurrent } set: { _ in

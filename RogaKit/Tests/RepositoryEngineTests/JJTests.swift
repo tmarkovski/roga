@@ -18,6 +18,26 @@ struct JJParsingTests {
         #expect(JJVersion(major: 0, minor: 47, patch: 9) < JJ.minimumVersion)
     }
 
+    /// What one command recorded is its operation, after the snapshot jj
+    /// makes first when the files changed, unless anything else came in
+    /// between (decision 154).
+    @Test func tellsWhichOperationACommandMade() {
+        func operation(_ id: String, after parents: [String], snapshot: Bool = false) -> JJOperation {
+            JJOperation(id: id, started: .now, ended: .now, description: "", command: nil, workspace: "default", isSnapshot: snapshot, parents: parents)
+        }
+        let before = operation("a", after: ["z"])
+        #expect(JJOperation.made(after: "a", newest: [before]) == .nothing)
+        #expect(JJOperation.made(after: "a", newest: [operation("b", after: ["a"]), before]) == .operation("b"))
+        #expect(JJOperation.made(after: "a", newest: [operation("c", after: ["b"]), operation("b", after: ["a"], snapshot: true), before]) == .operation("c"))
+        // Only the files, as when jj had nothing to do.
+        #expect(JJOperation.made(after: "a", newest: [operation("b", after: ["a"], snapshot: true), before]) == .nothing)
+        // Something else ran first, or at once.
+        #expect(JJOperation.made(after: "a", newest: [operation("c", after: ["b"]), operation("b", after: ["a"]), before]) == .unclear)
+        #expect(JJOperation.made(after: "a", newest: [operation("d", after: ["b", "c"]), operation("c", after: ["a"]), operation("b", after: ["a"])]) == .unclear)
+        #expect(JJOperation.made(after: "a", newest: [operation("c", after: ["b"], snapshot: true), operation("b", after: ["a"]), before]) == .unclear)
+        #expect(JJOperation.made(after: "a", newest: []) == .unclear)
+    }
+
     /// The tests that run jj skip an older one, which only holds while their
     /// minimum is Roga's.
     @Test func theTestsNeedTheJJRogaNeeds() {
@@ -48,16 +68,16 @@ struct JJParsingTests {
         let two = "40be5e3494a49d683d904043d6081524e736704a"
         let was = "052b3fab592c035c22a361f2174f0cd8afd63849"
         // A conflicted bookmark's target is where it moved to and from in
-        // turn, as jj 0.48 writes it.
+        // turn, as jj 0.48 writes it. A tracked copy has jj's counts.
         let text = """
-            {"name":"clash","target":["\(one)","\(was)","\(two)"]}
-            {"name":"gone","target":[null],"tracking_target":null}
-            {"name":"gone","remote":"origin","target":["\(one)"],"tracking_target":[null]}
-            {"name":"main","target":["\(one)"]}
-            {"name":"main","remote":"git","target":["\(one)"],"tracking_target":["\(one)"]}
-            {"name":"main","remote":"origin","target":["\(one)"],"tracking_target":["\(one)"]}
-            {"name":"main","remote":"upstream","target":["\(two)"]}
-            {"name":"other","remote":"origin","target":["\(one)"]}
+            {"ref":{"name":"clash","target":["\(one)","\(was)","\(two)"]}}
+            {"ref":{"name":"gone","target":[null],"tracking_target":null}}
+            {"ref":{"name":"gone","remote":"origin","target":["\(one)"],"tracking_target":[null]},"ahead":0,"behind":1}
+            {"ref":{"name":"main","target":["\(one)"]}}
+            {"ref":{"name":"main","remote":"git","target":["\(one)"],"tracking_target":["\(one)"]},"ahead":0,"behind":0}
+            {"ref":{"name":"main","remote":"origin","target":["\(one)"],"tracking_target":["\(one)"]},"ahead":2,"behind":3}
+            {"ref":{"name":"main","remote":"upstream","target":["\(two)"]}}
+            {"ref":{"name":"other","remote":"origin","target":["\(one)"]}}
 
             """
         let bookmarks = try JJStateParser.bookmarks(text, command: command)
@@ -69,7 +89,7 @@ struct JJParsingTests {
         let main = bookmarks[2]
         #expect(main.targets == [ObjectID(hex: one)!])
         #expect(main.remotes == [
-            .init(name: "origin", targets: [ObjectID(hex: one)!], isTracked: true),
+            .init(name: "origin", targets: [ObjectID(hex: one)!], isTracked: true, ahead: 2, behind: 3),
             .init(name: "upstream", targets: [ObjectID(hex: two)!], isTracked: false),
         ])
         #expect(!main.isConflicted && !main.isDeletedHere)
@@ -273,6 +293,13 @@ struct JJReadingTests {
         #expect(Set(state.shortestPrefixes.keys) == Set(changeIDs.keys))
         let prefixes = state.shortestPrefixes.map { id, length in changeIDs[id]!.prefix(length) }
         #expect(Set(prefixes).count == prefixes.count)
+
+        // Read with them are all the changes jj lets be rewritten, which
+        // history's menu offers to edit (decision 149).
+        let mutable = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=mutable()", "--template=commit_id ++ \"\\n\"")
+        #expect(state.mutable == Set(JJStateParser.commitIDs(mutable)))
+        #expect(state.mutable.contains(commit("above right")))
+        #expect(!state.mutable.contains(commit("base")))
     }
 
     @Test func historyShowsWhatJJShowsButItsOwnWorkingCopy() async throws {

@@ -469,4 +469,130 @@ struct HistoryMenuTests {
         for case let .submenu(name, _, enabled, _) in all where name.plain == "Create" { createIsEnabled = enabled }
         #expect(createIsEnabled)
     }
+
+    // MARK: A jj workspace
+
+    var jjSituation: HistoryMenu.Situation {
+        HistoryMenu.Situation(head: head, isJJ: true)
+    }
+
+    /// Where git's menu has Check out, a change in a jj workspace has a new
+    /// change on it and editing it, each only where the model says it can
+    /// (decision 149).
+    @Test func aJJChangeStartsANewChangeOrIsEdited() {
+        var ran: [String] = []
+        var actions = HistoryMenu.Actions()
+        actions.newChange = { ran.append("new") }
+        actions.editChange = { ran.append("edit") }
+        actions.canRunJJ = true
+        let all = entries(target(), jjSituation, actions: actions)
+        #expect(titles(all) == ["# 11111111", "New change here", "Edit this change", "-", "Copy ▸"])
+        for case let .command(_, _, _, _, action) in all { action() }
+        #expect(ran == ["new", "edit"])
+
+        actions.editChange = nil
+        #expect(titles(entries(target(), jjSituation, actions: actions)) == ["# 11111111", "New change here", "-", "Copy ▸"])
+        actions.newChange = nil
+        #expect(titles(entries(target(), jjSituation, actions: actions)) == ["# 11111111", "Copy ▸"])
+    }
+
+    /// On a bookmark, the new change is on the bookmark, by jj's name for it,
+    /// before tracking it.
+    @Test func aJJBookmarkStartsANewChangeOnItByName() throws {
+        var actions = HistoryMenu.Actions()
+        actions.newChange = {}
+        actions.track = [HistoryMenu.Choice(title: "main@origin") {}]
+        actions.canRunJJ = true
+        let all = entries(target(ref: "refs/remotes/origin/main"), jjSituation, actions: actions)
+        #expect(titles(all) == ["# main@origin", "New change on main@origin", "-", "Track main@origin", "-", "Copy ▸"])
+        let row = try #require(all.compactMap { entry -> RefMenu.Title? in
+            if case let .command(title, _, _, _, _) = entry, title.plain.hasPrefix("New") { title } else { nil }
+        }.first)
+        #expect(row.parts.contains(.branch("main@origin")))
+        // A tag's is on its commit.
+        #expect(titles(entries(target(ref: "refs/tags/v1"), jjSituation, actions: actions)).contains("New change here"))
+    }
+
+    /// A change makes a bookmark on it or moves one there, after tracking a
+    /// remote's bookmark, each bookmark by its name in bold (decision 158).
+    @Test func aJJChangeMakesOrMovesABookmark() throws {
+        var ran: [String] = []
+        var actions = HistoryMenu.Actions()
+        actions.newChange = {}
+        actions.track = [HistoryMenu.Choice(title: "main@origin") { ran.append("track") }]
+        actions.newBookmark = { ran.append("new") }
+        actions.moveBookmark = ["feature", "main"].map { name in HistoryMenu.Choice(title: name) { ran.append("move " + name) } }
+        actions.canRunJJ = true
+        let all = entries(target(ref: "refs/remotes/origin/main"), jjSituation, actions: actions)
+        #expect(titles(all) == [
+            "# main@origin", "New change on main@origin", "-",
+            "Track main@origin", "New bookmark here…", "Move bookmark here ▸", "-",
+            "Copy ▸",
+        ])
+        let move = try #require(submenu("Move bookmark here", in: all))
+        #expect(titles(move) == ["feature", "main"])
+        for case let .command(title, _, isEnabled, _, action) in move {
+            #expect(title.parts == [.branch(title.plain)])
+            #expect(isEnabled)
+            action()
+        }
+        for case let .command(title, _, _, _, action) in all where title.plain != "New change on main@origin" { action() }
+        #expect(ran == ["move feature", "move main", "track", "new"])
+
+        // Nothing to move leaves only New bookmark here….
+        actions.track = []
+        actions.moveBookmark = []
+        #expect(titles(entries(target(), jjSituation, actions: actions)) == ["# 11111111", "New change here", "-", "New bookmark here…", "-", "Copy ▸"])
+
+        // Both wait for what's running.
+        actions.canRunJJ = false
+        actions.moveBookmark = [HistoryMenu.Choice(title: "feature") {}]
+        let waiting = entries(target(), jjSituation, actions: actions)
+        #expect(isEnabled("New bookmark here…", in: waiting) == false)
+        var moveIsEnabled: Bool?
+        for case let .submenu(name, _, enabled, _) in waiting where name.plain == "Move bookmark here" { moveIsEnabled = enabled }
+        #expect(moveIsEnabled == false)
+    }
+
+    @Test func jjsRowsWaitForWhatsRunning() {
+        var actions = HistoryMenu.Actions()
+        actions.newChange = {}
+        actions.editChange = {}
+        let all = entries(target(), jjSituation, actions: actions)
+        #expect(isEnabled("New change here", in: all) == false)
+        #expect(isEnabled("Edit this change", in: all) == false)
+        actions.rebaseOnto = {}
+        actions.deleteBookmark = {}
+        let bookmark = entries(target(ref: "refs/heads/feature"), jjSituation, actions: actions)
+        #expect(isEnabled("Rebase onto feature", in: bookmark) == false)
+        #expect(isEnabled("Delete bookmark…", in: bookmark) == false)
+    }
+
+    /// Rebasing onto a change goes with the rows that move the working copy,
+    /// named by the bookmark it's on, and deleting the bookmark is last, as
+    /// git's Delete is (decision 151).
+    @Test func aJJBookmarkRebasesOntoItOrIsDeleted() throws {
+        var ran: [String] = []
+        var actions = HistoryMenu.Actions()
+        actions.newChange = { ran.append("new") }
+        actions.rebaseOnto = { ran.append("rebase") }
+        actions.deleteBookmark = { ran.append("delete") }
+        actions.replay = {}
+        actions.canRunJJ = true
+        let all = entries(target(ref: "refs/heads/feature"), jjSituation, actions: actions)
+        #expect(titles(all) == ["# feature", "New change on feature", "Rebase onto feature", "-", "Copy ▸", "-", "Replay history", "-", "Delete bookmark…"])
+        let rebase = try #require(all.compactMap { entry -> RefMenu.Title? in
+            if case let .command(title, _, _, _, _) = entry, title.plain.hasPrefix("Rebase") { title } else { nil }
+        }.first)
+        #expect(rebase.parts.contains(.branch("feature")))
+        for case let .command(title, isDestructive, _, _, action) in all where title.plain != "Replay history" {
+            #expect(isDestructive == (title.plain == "Delete bookmark…"))
+            action()
+        }
+        #expect(ran == ["new", "rebase", "delete"])
+
+        // A change with no bookmark is rebased onto by itself.
+        actions.deleteBookmark = nil
+        #expect(titles(entries(target(), jjSituation, actions: actions)).contains("Rebase onto this change"))
+    }
 }

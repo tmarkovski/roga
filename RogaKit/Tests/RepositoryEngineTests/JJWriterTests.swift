@@ -56,9 +56,35 @@ struct JJTrunkTests {
         // A name jj would read as a glob matches only itself.
         #expect(JJEdit.track(bookmark: "odd{one}", remote: "origin").shownArguments == ["bookmark", "track", "exact:odd{one}", "--remote", "origin"])
         #expect(JJEdit.track(bookmark: "main", remote: "origin").rewritten == nil)
-        let rebase = JJEdit.rebaseOntoTrunk("main@origin")
+        let rebase = JJEdit.rebase(onto: "main@origin")
         #expect(rebase.shownArguments == ["rebase", "--branch", "@", "--destination", "main@origin"])
         #expect(rebase.rewritten == "roots(main@origin..@)")
+    }
+
+    /// Deleting a bookmark and pushing it rewrite no change, and each names
+    /// only the bookmark it's about (decision 151).
+    @Test func deletingAndPushingABookmarkSayWhatTheyRun() {
+        #expect(JJEdit.deleteBookmark("feature").shownCommand == "jj bookmark delete feature")
+        #expect(JJEdit.deleteBookmark("odd{one}").shownArguments == ["bookmark", "delete", "exact:odd{one}"])
+        #expect(JJEdit.push(bookmark: "feature", remote: "origin").shownCommand == "jj git push --remote origin --bookmark exact:feature")
+        #expect(JJEdit.deleteBookmark("feature").rewritten == nil)
+        #expect(JJEdit.push(bookmark: "feature", remote: "origin").rewritten == nil)
+    }
+
+    /// Making and moving a bookmark from a change's menu rewrite no change,
+    /// and name it as jj reads one name, which isn't a pattern: as it is,
+    /// unless it has something else in it, such as `@` (decision 158).
+    @Test func makingAndMovingABookmarkSayWhatTheyRun() {
+        let change = "0123456789abcdef0123456789abcdef01234567"
+        #expect(JJEdit.createBookmark("tm/fix-1.2", at: change).shownCommand == "jj bookmark create tm/fix-1.2 --revision \(change)")
+        #expect(JJEdit.moveBookmark("main", to: change).shownCommand == "jj bookmark set main --revision \(change)")
+        #expect(JJEdit.createBookmark("me@home", at: change).shownArguments == ["bookmark", "create", #""me@home""#, "--revision", change])
+        #expect(JJEdit.moveBookmark("-dash", to: change).shownArguments == ["bookmark", "set", #""-dash""#, "--revision", change])
+        #expect(JJEdit.createBookmark("main", at: change).rewritten == nil)
+        #expect(JJEdit.moveBookmark("main", to: change).rewritten == nil)
+        // As the new bookmark `↑` pushes is (decision 146).
+        let commit = ObjectID(hex: change)!
+        #expect(JJPush(bookmark: "me@home", remote: "origin", move: .init(commit: commit), createsBookmark: true).shownArguments[0] == ["bookmark", "create", #""me@home""#, "-r", "0123456789ab"])
     }
 
     @Test func aFetchNamesItsRemoteAsJJReadsOne() {
@@ -250,6 +276,30 @@ struct JJWriterTests {
         #expect(try await repository.log("@", "description") == "")
     }
 
+    /// What an agent reads to describe the working copy: jj records the files
+    /// on disk first, a new one included, and git reads the change from its
+    /// parent, or from the empty tree for a change on jj's root
+    /// (decision 157).
+    @Test func readingTheWorkingCopyForAnAgentRecordsItFirst() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let session = try await session(repository)
+        try repository.write("not seen yet\n", to: "later.txt", in: repository.main)
+
+        let (change, read) = try await session.jjWorkingCopyChanges(in: repository.main)
+        #expect(change == (try await repository.log("@", "change_id")))
+        #expect(read.files.map(\.path) == ["f.txt", "later.txt", "new.txt"])
+        #expect(read.patch.contains("+not seen yet"))
+        #expect(!read.patch.contains("from the parent"))
+
+        try await session.run(.describeChange(change, message: "Read by an agent"), in: repository.main)
+        #expect(try await repository.log("@", "description") == "Read by an agent\n")
+
+        try await repository.jj("new", "root()")
+        try repository.write("first\n", to: "first.txt", in: repository.main)
+        let (_, onRoot) = try await session.jjWorkingCopyChanges(in: repository.main)
+        #expect(onRoot.files.map(\.path) == ["first.txt"])
+    }
+
     @Test func describingCommittingAndStartingANewChange() async throws {
         let repository = try await JJRepository.makeForEditing()
         let session = try await session(repository)
@@ -400,7 +450,7 @@ struct JJWriterTests {
         #expect(trunk.name == "main@origin")
         #expect(trunk.revision == "main@origin")
         #expect(trunk.missing == [ObjectID(hex: pushed)!])
-        let edit = JJEdit.rebaseOntoTrunk(trunk.revision)
+        let edit = JJEdit.rebase(onto: trunk.revision)
         // The agent's working copy is on the parent, which moves too.
         #expect(try await session.workspacesLeftStale(by: edit, in: repository.main) == ["agent"])
 

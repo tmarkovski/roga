@@ -1243,6 +1243,44 @@ struct RowBadgeTests {
         #expect(titles(ref("refs/heads/fix"), ref("refs/remotes/origin/fix"), ref("refs/remotes/upstream/fix")) == ["fix"])
     }
 
+    /// In a jj workspace, a copy that no bookmark tracks is a bookmark of its
+    /// own, as `jj log` shows it, so it keeps its own badge (decision 150).
+    @Test func inAJJWorkspaceACopyNothingTracksKeepsItsOwnBadge() {
+        let badges = RepositoryModel.badges(
+            for: [
+                ref("refs/heads/main", upstream: "refs/remotes/origin/main"),
+                ref("refs/heads/fix"),
+                ref("refs/remotes/origin/fix"),
+                ref("refs/remotes/origin/main"),
+                ref("refs/remotes/upstream/fix"),
+                ref("refs/remotes/upstream/main"),
+            ],
+            currentBranch: nil,
+            joinsUntrackedCopies: false
+        )
+        #expect(badges.map(\.title) == ["main", "fix", "origin/fix", "upstream/main"])
+        #expect(badges[0].upstream == "refs/remotes/origin/main")
+        #expect(badges[0].otherRemoteBranches.isEmpty)
+        #expect(badges[1].cloudRefs.isEmpty)
+        #expect(badges[2].otherRemoteBranches == ["refs/remotes/upstream/fix"])
+
+        // A copy the bookmark tracks on another remote joins its badge, with
+        // a filled cloud.
+        let tracking = RepositoryModel.badges(
+            for: [
+                ref("refs/heads/main", upstream: "refs/remotes/origin/main"),
+                ref("refs/remotes/origin/main"),
+                ref("refs/remotes/upstream/main"),
+            ],
+            currentBranch: nil,
+            tracked: ["refs/remotes/origin/main", "refs/remotes/upstream/main"],
+            joinsUntrackedCopies: false
+        )
+        #expect(tracking.map(\.title) == ["main"])
+        #expect(tracking[0].cloudRefs == ["refs/remotes/origin/main", "refs/remotes/upstream/main"])
+        #expect(tracking[0].tracked == ["refs/remotes/upstream/main"])
+    }
+
     /// The remotes' branches of one name that no branch's badge takes share a
     /// badge, as they share a row in the refs panel (decision 135).
     @Test func theRemotesBranchesOfOneNameShareABadgeOfTheirOwn() {

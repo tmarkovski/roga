@@ -244,7 +244,7 @@ struct RefsModelTests {
     func clouds(_ line: BranchLine) -> [String] {
         line.copies.map { copy in
             let look = switch copy.kind {
-            case .upstream: "filled"
+            case .upstream, .alsoTracked: "filled"
             case .gone: "dashed"
             case .untracked: "outlined"
             }
@@ -342,6 +342,60 @@ struct RefsModelTests {
         #expect(main.untrackedCopiesDetails == ["origin has a branch of this name too, which it doesn't track"])
         #expect(BranchLine.listed(["origin"]) == "origin")
         #expect(BranchLine.listed(["origin", "upstream"]) == "origin and upstream")
+    }
+
+    // MARK: jj's tracking (decision 150)
+
+    /// In a jj workspace, a remote's copy that no bookmark tracks is a
+    /// bookmark of its own, as `jj bookmark list --all-remotes` lists it, so
+    /// it's under Only on remotes even when a bookmark here has its name.
+    @Test func inAJJWorkspaceACopyNothingTracksIsOnlyOnRemotes() throws {
+        var details = fork
+        details.followsJJ = true
+        let (local, onlyOnRemotes) = BranchLine.lines(of: details)
+        let rows = Dictionary(uniqueKeysWithValues: local.map { ($0.shortName, $0) })
+        #expect(clouds(try #require(rows["main"])) == ["upstream/main filled"])
+        #expect(clouds(try #require(rows["fix"])) == ["origin/tm/fix filled"])
+        #expect(clouds(try #require(rows["done"])) == ["origin/done dashed"])
+        #expect(try #require(rows["main"]).untrackedCopiesDetails.isEmpty)
+        let remoteRows = Dictionary(uniqueKeysWithValues: onlyOnRemotes.map { ($0.shortName, $0) })
+        #expect(Set(remoteRows.keys) == ["main", "fix", "release", "noor/x"])
+        #expect(clouds(try #require(remoteRows["main"])) == ["origin/main outlined"])
+        #expect(clouds(try #require(remoteRows["fix"])) == ["origin/fix outlined"])
+
+        // jj can track a bookmark's copy on another remote besides its
+        // upstream, which stays on the bookmark's row.
+        details.jjTracked = ["refs/remotes/upstream/main", "refs/remotes/origin/main"]
+        let (alsoLocal, alsoOnRemotes) = BranchLine.lines(of: details)
+        let main = try #require(alsoLocal.first { $0.shortName == "main" })
+        #expect(clouds(main) == ["upstream/main filled", "origin/main filled"])
+        #expect(main.copies[1].details(of: main.local, isJJ: true) == ["main tracks it too"])
+        #expect(!alsoOnRemotes.contains { $0.shortName == "main" })
+    }
+
+    @Test func inAJJWorkspaceTooltipsSayWhatJJTracks() {
+        let now = Date(timeIntervalSince1970: 1_000 + 7_200)
+        var main = branch("main")
+        main.main = BranchComparison(other: "main", ahead: 0, behind: 0)
+        #expect(main.details(isCurrent: false, isJJ: true, now: now) == ["Tracks no remote bookmark"])
+        #expect(main.details(isCurrent: false, now: now) == ["No upstream"])
+        main.upstream = "refs/remotes/origin/main"
+        main.comparison = BranchComparison(other: "main@origin", ahead: 0, behind: 0)
+        #expect(main.details(isCurrent: false, isJJ: true, now: now).first == "Up to date with main@origin")
+        main.upstream = nil
+        main.goneUpstream = "refs/remotes/origin/main"
+        #expect(main.details(isCurrent: false, isJJ: true, now: now).first == "Tracks main@origin, which origin doesn't have")
+        #expect(main.details(isCurrent: false, now: now).first == "Upstream branch origin/main is missing")
+
+        let gone = RemoteCopy(kind: .gone, remote: "origin", name: "refs/remotes/origin/done", branch: nil)
+        #expect(gone.details(of: branch("done"), isJJ: true, now: now) == ["done tracks it, and origin doesn't have it"])
+        let untracked = RemoteCopy(kind: .untracked, remote: "origin", name: "refs/remotes/origin/main", branch: remoteBranch("main"))
+        #expect(untracked.details(of: nil, isJJ: true, now: now) == ["No bookmark here tracks it"])
+
+        var details = fork
+        details.followsJJ = true
+        let release = BranchLine.lines(of: details).onlyOnRemotes.first { $0.shortName == "release" }
+        #expect(release?.detailsOnlyOnRemotes(isJJ: true, now: now) == ["On origin, backup and upstream, and no bookmark here tracks it"])
     }
 
     @Test func aFilterOpensTheFoldersThatHaveMatchesAndShowsOnlyThose() async throws {

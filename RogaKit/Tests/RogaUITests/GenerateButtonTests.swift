@@ -62,6 +62,19 @@ struct GenerateButtonTests {
         #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .nothingStaged) == "Stage changes to generate a commit message")
     }
 
+    /// In a jj workspace it describes the working copy, whatever's in the
+    /// box, and says to edit files while the working copy changes none
+    /// (decision 157).
+    @Test func describesAJJWorkingCopy() {
+        let state = GenerateButtonState(agent: .claude, hasText: true, isWriting: false, readiness: .ready, describes: true)
+        #expect(state == .shown(agent: .claude, rewrites: false, readiness: .ready, describes: true))
+        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: false, describes: true) == "Describe with Claude")
+        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: true, describes: true) == "Describe")
+        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .ready, describes: true) == "Describe the working copy with Claude Code (⌥\u{2009}⌘\u{2009}L)")
+        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .nothingChanged, describes: true) == "Edit files to describe the working copy")
+        #expect(AgentJob.describe(hasDraft: false).input(isCustom: false) == "Working copy's diff supplied via standard input")
+    }
+
     /// Grayed out, it doesn't offer a shortcut that can't run, and during a
     /// rebase it says why.
     @Test func saysWhyItWaits() {

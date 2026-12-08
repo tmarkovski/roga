@@ -16,6 +16,11 @@ public struct JJState: Sendable, Hashable {
     /// it out, for the changes `jj log` shows by default, by their commits.
     /// jj counts within those first, so the prefixes stay short.
     public var shortestPrefixes: [ObjectID: Int]
+    /// The changes jj lets be rewritten, by their commits, which are the ones
+    /// history's menu offers to edit (decision 149). They're read with
+    /// `shortestPrefixes`, since the changes `jj log` shows by default hold
+    /// every one of them.
+    public var mutable: Set<ObjectID>
     /// jj's newest operations when this was read, by ID, as its op heads
     /// folder lists them, which every operation changes. An operation that
     /// moves no ref git has, such as describing the working copy, says it
@@ -34,6 +39,7 @@ public struct JJState: Sendable, Hashable {
         visibleHeads: [ObjectID] = [],
         bookmarks: [JJBookmark] = [],
         shortestPrefixes: [ObjectID: Int] = [:],
+        mutable: Set<ObjectID> = [],
         operationHeads: [String] = [],
         conflicts: JJConflictStacks = JJConflictStacks(),
         trunk: JJTrunk? = nil
@@ -42,6 +48,7 @@ public struct JJState: Sendable, Hashable {
         self.visibleHeads = visibleHeads
         self.bookmarks = bookmarks
         self.shortestPrefixes = shortestPrefixes
+        self.mutable = mutable
         self.operationHeads = operationHeads
         self.conflicts = conflicts
         self.trunk = trunk
@@ -205,11 +212,19 @@ public struct JJBookmark: Sendable, Hashable {
         /// Whether the bookmark here follows this copy, so that a fetch moves it
         /// and a push updates it. An untracked copy was fetched, and that's all.
         public var isTracked: Bool
+        /// For a tracked copy, how many commits the bookmark here has that
+        /// the copy doesn't, as jj counts them, or nil for an untracked one.
+        public var ahead: Int?
+        /// For a tracked copy, how many commits it has that the bookmark here
+        /// doesn't, or nil for an untracked one.
+        public var behind: Int?
 
-        public init(name: String, targets: [ObjectID], isTracked: Bool) {
+        public init(name: String, targets: [ObjectID], isTracked: Bool, ahead: Int? = nil, behind: Int? = nil) {
             self.name = name
             self.targets = targets
             self.isTracked = isTracked
+            self.ahead = ahead
+            self.behind = behind
         }
     }
 
@@ -288,8 +303,11 @@ public struct JJOperation: Sendable, Hashable, Identifiable {
     /// Whether it only recorded the files on disk, which jj does before most
     /// commands.
     public var isSnapshot: Bool
+    /// The operations it came after, by ID: one, or more where concurrent
+    /// operations were merged.
+    public var parents: [String]
 
-    public init(id: String, started: Date, ended: Date, description: String, command: String?, workspace: String?, isSnapshot: Bool) {
+    public init(id: String, started: Date, ended: Date, description: String, command: String?, workspace: String?, isSnapshot: Bool, parents: [String] = []) {
         self.id = id
         self.started = started
         self.ended = ended
@@ -297,6 +315,31 @@ public struct JJOperation: Sendable, Hashable, Identifiable {
         self.command = command
         self.workspace = workspace
         self.isSnapshot = isSnapshot
+        self.parents = parents
+    }
+
+    /// What one command recorded, told from the operation jj was at before
+    /// it ran and its newest few after (decision 154).
+    public enum Made: Sendable, Equatable {
+        /// Nothing but the files on disk, if they'd changed.
+        case nothing
+        /// This operation.
+        case operation(String)
+        /// Something else ran meanwhile, such as an agent in this workspace,
+        /// so its operations can't be told apart from the command's.
+        case unclear
+    }
+
+    /// What one command recorded. Before most commands, jj records the files
+    /// on disk in an operation of its own when they've changed, and that's
+    /// left out, since the files were changed before the command ran. Any
+    /// other operation between the two makes it unclear.
+    public static func made(after before: String, newest: [JJOperation]) -> Made {
+        guard let latest = newest.first else { return .unclear }
+        if latest.id == before { return .nothing }
+        let snapshot = newest.first { $0.id == latest.parents.first && $0.isSnapshot && $0.parents == [before] }
+        guard latest.parents == [before] || (latest.parents.count == 1 && snapshot != nil) else { return .unclear }
+        return latest.isSnapshot ? .nothing : .operation(latest.id)
     }
 }
 
@@ -330,6 +373,21 @@ enum JJStateParser {
         var tracking_target: [String?]?
     }
 
+    /// A line of `bookmarkTemplate`: the bookmark as jj writes it in JSON,
+    /// and for a remote's copy it tracks, how far apart the two are.
+    private struct BookmarkListLine: Decodable {
+        var ref: BookmarkLine
+        var ahead: Int?
+        var behind: Int?
+    }
+
+    /// Lists each bookmark, then each remote's copy of it, with jj's counts
+    /// for the copies it tracks (decision 150). jj counts from the copy's
+    /// side, so its `tracking_behind_count` is what the bookmark here has
+    /// that the copy doesn't. Only a tracked copy has counts, since jj fails
+    /// on an untracked one and on a bookmark here.
+    static let bookmarkTemplate = #""{\"ref\":" ++ json(self) ++ if(remote && tracked, ",\"ahead\":" ++ tracking_behind_count.lower() ++ ",\"behind\":" ++ tracking_ahead_count.lower()) ++ "}\n""#
+
     private struct OperationLine: Decodable {
         struct Time: Decodable {
             var start: String
@@ -342,6 +400,7 @@ enum JJStateParser {
         var workspace_name: String?
         var is_snapshot: Bool?
         var attributes: [String: String]?
+        var parents: [String]?
     }
 
     static func workspaces(_ text: String, command: ProgramCommand) throws -> [JJWorkspace] {
@@ -432,22 +491,38 @@ enum JJStateParser {
         text.split(separator: "\n").compactMap { ObjectID(hex: $0) }
     }
 
+    /// Each change's commit ID, its change ID's shortest prefix, and whether
+    /// jj lets it be rewritten.
+    static let logTemplate = #"commit_id ++ "\t" ++ change_id.shortest().prefix() ++ "\t" ++ if(immutable, "immutable", "mutable") ++ "\n""#
+
     /// A commit ID and its change ID's shortest prefix on each line, with a tab
-    /// between them.
+    /// between them, from `logTemplate`.
     static func prefixLengths(_ text: String) -> [ObjectID: Int] {
         var lengths: [ObjectID: Int] = [:]
         for line in text.split(separator: "\n") {
             let parts = line.split(separator: "\t")
-            guard parts.count == 2, let id = ObjectID(hex: parts[0]), ChangeID(parts[1]) != nil else { continue }
+            guard parts.count >= 2, let id = ObjectID(hex: parts[0]), ChangeID(parts[1]) != nil else { continue }
             lengths[id] = parts[1].count
         }
         return lengths
     }
 
+    /// The commits `logTemplate` says jj lets be rewritten.
+    static func mutable(_ text: String) -> Set<ObjectID> {
+        var commits: Set<ObjectID> = []
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "\t")
+            guard parts.count == 3, parts[2] == "mutable", let id = ObjectID(hex: parts[0]) else { continue }
+            commits.insert(id)
+        }
+        return commits
+    }
+
     static func bookmarks(_ text: String, command: ProgramCommand) throws -> [JJBookmark] {
         var order: [String] = []
         var byName: [String: JJBookmark] = [:]
-        for line in try lines(text, as: BookmarkLine.self, command: command) {
+        for listed in try lines(text, as: BookmarkListLine.self, command: command) {
+            let line = listed.ref
             if byName[line.name] == nil {
                 order.append(line.name)
                 byName[line.name] = JJBookmark(name: line.name, targets: [], remotes: [])
@@ -464,7 +539,13 @@ enum JJStateParser {
                 // The colocated repository's own branch, which git lists.
                 continue
             case let remote?:
-                byName[line.name]!.remotes.append(.init(name: remote, targets: targets, isTracked: line.tracking_target != nil))
+                byName[line.name]!.remotes.append(.init(
+                    name: remote,
+                    targets: targets,
+                    isTracked: line.tracking_target != nil,
+                    ahead: listed.ahead,
+                    behind: listed.behind
+                ))
             }
         }
         return order.map { byName[$0]! }
@@ -482,7 +563,8 @@ enum JJStateParser {
                 description: line.description,
                 command: line.attributes?["args"],
                 workspace: line.workspace_name,
-                isSnapshot: line.is_snapshot ?? false
+                isSnapshot: line.is_snapshot ?? false,
+                parents: line.parents ?? []
             )
         }
     }

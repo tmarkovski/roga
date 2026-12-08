@@ -234,17 +234,56 @@ final class RepositoryModel {
     /// Reads the operation log once it's open, which tests wait for.
     @ObservationIgnored var readingOperationLog: Task<Void, Never>?
 
-    /// Whether another workspace rewrote the change this jj workspace's working
-    /// copy is on, which leaves it stale: jj has moved the working copy, but
-    /// not the files on disk, and refuses to run here until they're updated
-    /// (decision 142). jj keeps git's `HEAD` at the working copy's parent as
-    /// of the last time it updated the files, so it's stale when that's no
-    /// longer the parent.
+    /// Whether another workspace left this jj workspace stale: jj has moved
+    /// the working copy, but not the files on disk, and refuses to run here
+    /// until they're updated (decision 142).
+    ///
+    /// When another workspace rewrote the change the working copy is on,
+    /// Roga tells ahead of time: jj keeps git's `HEAD` at the working copy's
+    /// parent as of the last time it updated the files, so it's stale when
+    /// that's no longer the parent. When it put another working copy on the
+    /// same parent, as `jj abandon` and `jj op restore` can, `HEAD` stays as
+    /// it was, so Roga goes by jj's refusal instead (decision 152).
     var workspaceIsStale: Bool {
-        guard isJJWorkspace, let history, let own = history.jj?.workspace(at: worktree),
+        guard isJJWorkspace else { return false }
+        if staleRecord != nil { return true }
+        guard let history, let own = history.jj?.workspace(at: worktree),
               let parent = own.parents.first, let head = history.refs.head
         else { return false }
         return head != parent
+    }
+
+    /// What jj's record of this workspace's files said when jj refused to
+    /// run here because the working copy is stale, for as long as it still
+    /// says that (decision 152). jj rewrites the record whenever it updates
+    /// the files here, through Update or anywhere else.
+    private(set) var staleRecord: Data?
+
+    /// jj's record of which operation the files at `folder` were last
+    /// updated at, or nil when it can't be read.
+    nonisolated static func workingCopyRecord(in folder: String) -> Data? {
+        FileManager.default.contents(atPath: folder + "/.jj/working_copy/checkout")
+    }
+
+    /// Takes jj's word that this workspace is stale, which it says when it
+    /// refuses to run here.
+    func heardWorkingCopyIsStale() {
+        guard isJJWorkspace else { return }
+        staleRecord = Self.workingCopyRecord(in: worktree) ?? Data()
+    }
+
+    /// Stops going by jj's refusal once jj has updated the files here since,
+    /// which rewrites its record of them.
+    private func forgetStaleRecordIfUpdated() {
+        guard let staleRecord, (Self.workingCopyRecord(in: worktree) ?? Data()) != staleRecord else { return }
+        self.staleRecord = nil
+    }
+
+    /// Stops going by jj's refusal once Update has run here: jj doesn't
+    /// rewrite its record when the working copy turned out not to be stale
+    /// after all, as when the operation that left it stale was undone.
+    func workingCopyWasUpdated() {
+        staleRecord = nil
     }
 
     /// The description of this jj workspace's working copy, as of jj's last
@@ -469,11 +508,14 @@ final class RepositoryModel {
         composer.jjEdits = jjEdits
         composer.workingCopyDescription = { [weak self] in self?.workingCopyDescription ?? "" }
         composer.workspaceIsStale = { [weak self] in self?.workspaceIsStale ?? false }
+        composer.workingCopyWasUpdated = { [weak self] in self?.workingCopyWasUpdated() }
+        branch.heardWorkingCopyIsStale = { [weak self] in self?.heardWorkingCopyIsStale() }
         composer.workingCopyChangesFiles = { [weak self] in (self?.uncommittedFiles ?? 0) > 0 }
         composer.jjFix = { [weak self] in self?.jjFix }
         composer.squashFix = { [weak self] in self?.squashFix() }
         composer.cancelResolving = { [weak self] in self?.cancelResolving() }
         selectedChanges.jjWorkspaceIsStale = { [weak self] in self?.workspaceIsStale ?? false }
+        selectedChanges.jjFixTarget = { [weak self] in self?.resolvingChange?.letters }
         selectedChanges.jjMessage = { [weak composer] in
             guard let composer else { return "" }
             return composer.hasMessage ? composer.message : composer.workingCopyDescription()
@@ -483,6 +525,7 @@ final class RepositoryModel {
         branch.jjPull = { [weak self] in self?.jjPullChoice }
         branch.rebaseOntoTrunk = { [weak self] in self?.rebaseOntoTrunk() }
         branch.jjNewBookmark = { [weak self] in self?.jjNewBookmark }
+        branch.jjCreateBookmark = { [weak self] name, start in self?.createBookmark(name, at: start) }
         branch.jjConflict = { [weak self] in self?.jjConflictLine }
         branch.resolveJJConflict = { [weak self] in self?.resolveConflictUnderWorkingCopy() }
         branch.cancelJJResolving = { [weak self] in self?.cancelResolving() }
@@ -730,6 +773,9 @@ final class RepositoryModel {
     /// - Parameter change: The change's number, which lets the window share a
     ///   `git status` with the sidebar.
     func filesChangedOnDisk(asNewAs change: Int) {
+        // Updating a stale working copy rewrites its files, without always
+        // recording an operation that history would be read again for.
+        forgetStaleRecordIfUpdated()
         diskChanges.files = max(diskChanges.files ?? change, change)
         lookAtDiskChanges()
     }
@@ -792,9 +838,11 @@ final class RepositoryModel {
     }
 
     /// Checks out a branch by its full name, as its badge does. The refs panel's
-    /// rows come here, since they have no badge.
+    /// rows come here, since they have no badge. In a jj workspace, it starts a
+    /// new change where the bookmark is (decision 149).
     func checkOut(ref name: String, showWorktree: @escaping (String, ObjectID?) -> Void) {
-        guard !isJJWorkspace, checkout == nil, branch.action == nil else { return }
+        if isJJWorkspace { return startChange(onBookmark: name) }
+        guard checkout == nil, branch.action == nil else { return }
         let commit = history?.refs.refs.first { $0.name == name }?.peeled
         if isRemoteCopyOfCurrentBranch(name) {
             if let commit { goTo(commit: commit) }
@@ -850,11 +898,16 @@ final class RepositoryModel {
     /// Goes to the commit of a row someone double-clicked away from its badges
     /// (decision 37). The commit `HEAD` is on, and the row for uncommitted changes,
     /// have nowhere to go. A row with another branch on it goes to that branch, as
-    /// the branch's badge does.
+    /// the branch's badge does. In a jj workspace, it starts a new change on
+    /// the row's, named by the first bookmark on it, if any (decision 149).
     func goToRow(_ row: Int, showWorktree: @escaping (String, ObjectID?) -> Void) {
         guard let history, row >= rowOffset, row - rowOffset < listedRows.count else { return }
         let position = listedRows[row - rowOffset]
         guard position != history.head else { return }
+        if isJJWorkspace {
+            let bookmark = badges[position]?.first { $0.canCheckOut }?.refName.map(Ref.jjName)
+            return startChange(on: history.graph.id(at: position), named: bookmark)
+        }
         // Colored, so that a badge for more than one remote's branch goes to
         // the first in the order remotes take colors in, as double-clicking it does.
         let other = badges[position]?.lazy.map { $0.colored(by: self.remoteOrder) }.first { badge in
@@ -1339,13 +1392,14 @@ final class RepositoryModel {
                     firstSnapshot = false
                     graphGeneration += 1
                     texts = texts.filter { !$0.value.isMissing }
-                    badges = Self.badges(history, showsHead: !isJJWorkspace)
+                    badges = Self.badges(history, isJJ: isJJWorkspace)
                     remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
                     previewedCommits = []
                     reviewMain = Self.reviewMain(history.refs)
                     updateRefRelations(head: history.refs.head)
                 }
                 self.history = history
+                forgetStaleRecordIfUpdated()
                 updateWorkspaceBadges(history.jj)
                 updateBookmarkMarks(history.jj)
                 updateConflictStacks(history)
@@ -1937,16 +1991,20 @@ final class RepositoryModel {
         commits.map { commit in commit.map { ($0.subject, $0.bodyLine) } ?? ("", "") }
     }
 
-    /// - Parameter showsHead: Whether a detached `HEAD` has a badge, which it
-    ///   doesn't in a jj workspace, where it's always detached, at the working
-    ///   copy's parent, and the working copy's row has the workspace's badge.
-    private static func badges(_ history: History, showsHead: Bool = true) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
+    /// - Parameter isJJ: Whether it's a jj workspace. A detached `HEAD` has no
+    ///   badge there, since it's always detached, at the working copy's parent,
+    ///   and the working copy's row has the workspace's badge. A remote's
+    ///   branch that nothing tracks has a badge of its own there, as jj lists
+    ///   it, and so does one a bookmark tracks besides its upstream, with a
+    ///   filled cloud (decision 150).
+    private static func badges(_ history: History, isJJ: Bool = false) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
         let remoteBranches = Set(history.refs.refs.lazy.filter { $0.kind == .remoteBranch }.map(\.name))
-        let tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
+        var tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
+        if isJJ, let jj = history.jj { tracked.formUnion(jj.trackedRemoteBranches) }
         var badges = history.refsByCommit.mapValues {
-            Self.badges(for: $0, currentBranch: history.refs.currentBranch, remoteBranches: remoteBranches, tracked: tracked)
+            Self.badges(for: $0, currentBranch: history.refs.currentBranch, remoteBranches: remoteBranches, tracked: tracked, joinsUntrackedCopies: !isJJ)
         }
-        if showsHead, history.refs.currentBranch == nil, let head = history.head {
+        if !isJJ, history.refs.currentBranch == nil, let head = history.head {
             badges[head, default: []].insert(CommitRowContent.Badge(title: "HEAD", kind: .detachedHead), at: 0)
         }
         return badges
@@ -2042,11 +2100,18 @@ final class RepositoryModel {
     /// tracks, wherever that is, so `remoteBranches` says which ones exist,
     /// and a remote's branch fills its cloud when one of the branches here
     /// tracks it, which `tracked` says (decision 134).
+    ///
+    /// - Parameter joinsUntrackedCopies: Whether a remote's branch that
+    ///   nothing tracks joins the badge of the branch here of its name. In a
+    ///   jj workspace it doesn't, and only the copies `tracked` has join, each
+    ///   with a filled cloud, since jj tracks a bookmark's copy by its name
+    ///   (decision 150).
     static func badges(
         for refs: [Ref],
         currentBranch: String?,
         remoteBranches: Set<String> = [],
-        tracked: Set<String> = []
+        tracked: Set<String> = [],
+        joinsUntrackedCopies: Bool = true
     ) -> [CommitRowContent.Badge] {
         var upstreams: Set<String> = []
         if refs.contains(where: { $0.upstream != nil }) {
@@ -2057,7 +2122,7 @@ final class RepositoryModel {
         var others: [String: [String]] = [:]
         let sharing = Set(refs.lazy.filter { $0.kind == .branch }.map(\.shortName))
         if !sharing.isEmpty {
-            for ref in refs where ref.kind == .remoteBranch && !upstreams.contains(ref.name) {
+            for ref in refs where ref.kind == .remoteBranch && !upstreams.contains(ref.name) && (joinsUntrackedCopies || tracked.contains(ref.name)) {
                 if let name = Ref.nameOnItsRemote(ref.name), sharing.contains(name) {
                     others[name, default: []].append(ref.name)
                 }
@@ -2089,6 +2154,11 @@ final class RepositoryModel {
             case .branch: others[ref.shortName] ?? []
             case .tag, .other: []
             }
+            let trackedCopies: Set<String> = switch ref.kind {
+            case .remoteBranch: tracked.intersection([ref.name] + otherRemoteBranches)
+            case .branch where !joinsUntrackedCopies: tracked.intersection(otherRemoteBranches)
+            case .branch, .tag, .other: []
+            }
             return CommitRowContent.Badge(
                 title: ref.shortName,
                 kind: kind,
@@ -2096,7 +2166,7 @@ final class RepositoryModel {
                 upstream: upstream,
                 otherRemoteBranches: otherRemoteBranches,
                 tracks: ref.kind == .branch ? ref.upstream.flatMap { remoteBranches.contains($0) ? $0 : nil } : nil,
-                tracked: ref.kind == .remoteBranch ? tracked.intersection([ref.name] + otherRemoteBranches) : []
+                tracked: trackedCopies
             )
         }
     }

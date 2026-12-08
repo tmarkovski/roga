@@ -216,8 +216,19 @@ struct JJWorkspaceTests {
 
         // feature is on it, so the menu is about the bookmark, with nothing
         // that checks out, merges, resets or deletes through git (decision 143).
+        // The working copy is on it, so it has no new change, but it can be
+        // edited (decision 149), and the bookmark can be deleted through jj
+        // (decision 151). Abandoning the change deletes feature too, so it
+        // asks first (decision 155). Another bookmark can go on it, and main
+        // can move there (decision 158).
         #expect(titles(model.menuEntries(forRow: row, badge: nil, showWorktree: { _, _ in })) == [
             "# feature",
+            "Edit this change",
+            "—",
+            "New bookmark here…",
+            "Move bookmark here",
+            "  main",
+            "—",
             "Copy",
             "  Change ID",
             "  Commit ID",
@@ -226,12 +237,16 @@ struct JJWorkspaceTests {
             "Review against main",
             "—",
             "Replay history",
+            "—",
+            "Abandon this change…",
+            "Delete bookmark…",
         ])
         // Copying the change ID copies the letters the row shows.
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("roga.test.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         let entries = model.menuEntries(forRow: row, badge: nil, pasteboard: pasteboard, showWorktree: { _, _ in })
-        guard case .submenu(_, _, _, let copy) = entries[1], case .command(_, _, _, _, let copyChange) = copy[0] else {
+        let copyMenu = entries.first { if case .submenu(let title, _, _, _) = $0 { title.plain == "Copy" } else { false } }
+        guard case .submenu(_, _, _, let copy)? = copyMenu, case .command(_, _, _, _, let copyChange) = copy[0] else {
             Issue.record("No Copy submenu")
             return
         }

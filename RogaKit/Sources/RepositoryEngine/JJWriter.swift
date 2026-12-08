@@ -37,6 +37,10 @@ public enum JJEdit: Sendable, Hashable {
     case discardEverything
     /// Sets the working copy's description.
     case describe(String)
+    /// Sets a change's description, by its change ID, as when an agent
+    /// describes the change it read, which may no longer be the working copy
+    /// by the time it's done (decision 157).
+    case describeChange(String, message: String)
     /// Describes the working copy's change and starts a new one on top of it.
     case commit(String)
     /// Starts a new, empty change on top of the working copy's.
@@ -49,7 +53,7 @@ public enum JJEdit: Sendable, Hashable {
     /// Starts a new change on a conflicted one, by its change ID, with the
     /// conflicts written into the files as git writes them, which the diff
     /// panel reads, so that they can be resolved there and squashed into it
-    /// (decision 145).
+    /// (decisions 145 and 153).
     case resolve(String)
     /// Abandons a change, by its change ID. jj moves what's on top of it onto
     /// its parent.
@@ -59,14 +63,31 @@ public enum JJEdit: Sendable, Hashable {
     /// Updates the files of a workspace that another workspace's rewrite left
     /// behind, which jj calls stale.
     case updateStale
-    /// Moves every change between the trunk and the working copy onto the
-    /// trunk, with the bookmarks on them, as `jj rebase -b @` does. The trunk
-    /// is named as jj reads a revision (decision 148).
-    case rebaseOntoTrunk(String)
+    /// Moves every change between a destination and the working copy onto
+    /// the destination, with the bookmarks on them, as `jj rebase -b @` does:
+    /// onto the trunk from `↓` (decision 148), or onto a change from history
+    /// (decision 151). The destination is named as jj reads a revision.
+    case rebase(onto: String)
     /// Makes a bookmark here follow its copy on a remote, by their names, so
     /// that every later fetch moves it. jj makes the bookmark here when
     /// there's none, and moves it up when it's behind (decision 148).
     case track(bookmark: String, remote: String)
+    /// Deletes a bookmark here, by its name, and leaves its changes where
+    /// they are. jj marks the remotes' copies it tracks to be deleted by the
+    /// bookmark's next push (decision 151).
+    case deleteBookmark(String)
+    /// Makes a bookmark on a change, by its name and the change as jj reads
+    /// a revision. jj refuses a name that's taken (decision 158).
+    case createBookmark(String, at: String)
+    /// Points a bookmark here at a change, by its name and the change as jj
+    /// reads a revision, whichever way that is from where it was: jj moves
+    /// one backwards or sideways with only a warning (decision 158).
+    case moveBookmark(String, to: String)
+    /// Pushes a bookmark to a remote, by their names, or its deletion once
+    /// it's deleted here (decision 151). jj checks that the remote's copy is
+    /// where it last saw it, and refuses a change with no description or
+    /// with a conflict.
+    case push(bookmark: String, remote: String)
 
     /// jj's arguments, before the selection's.
     var arguments: [String] {
@@ -79,6 +100,7 @@ public enum JJEdit: Sendable, Hashable {
         case .discard(.hunk): ["diffedit", "--revision", "@"]
         case .discard(.files), .discardEverything: ["restore"]
         case .describe(let message): ["describe", "--message", message]
+        case .describeChange(let change, let message): ["describe", change, "--message", message]
         case .commit(let message): ["commit", "--message", message]
         case .new: ["new"]
         case .newOn(let changes): ["new"] + changes
@@ -87,8 +109,12 @@ public enum JJEdit: Sendable, Hashable {
         case .abandon(let change): ["abandon", change]
         case .revert(let operation): ["operation", "revert", operation]
         case .updateStale: ["workspace", "update-stale"]
-        case .rebaseOntoTrunk(let trunk): ["rebase", "--branch", "@", "--destination", trunk]
+        case .rebase(let destination): ["rebase", "--branch", "@", "--destination", destination]
         case .track(let bookmark, let remote): ["bookmark", "track", Self.pattern(bookmark), "--remote", Self.pattern(remote)]
+        case .deleteBookmark(let bookmark): ["bookmark", "delete", Self.pattern(bookmark)]
+        case .createBookmark(let bookmark, let change): ["bookmark", "create", Self.name(bookmark), "--revision", change]
+        case .moveBookmark(let bookmark, let change): ["bookmark", "set", Self.name(bookmark), "--revision", change]
+        case .push(let bookmark, let remote): ["git", "push", "--remote", remote, "--bookmark", "exact:" + bookmark]
         }
     }
 
@@ -97,6 +123,13 @@ public enum JJEdit: Sendable, Hashable {
     /// which git's names mostly can't have.
     static func pattern(_ name: String) -> String {
         name.contains(where: { "*?[]{}\\:".contains($0) }) ? "exact:" + name : name
+    }
+
+    /// A bookmark's name where jj reads one name, as `bookmark create` and
+    /// `bookmark set` do, which is as it reads a revision: as it is, unless
+    /// it has something else in it, such as `@`, which is then quoted.
+    public static func name(_ name: String) -> String {
+        NewWorkspace.revision(naming: name)
     }
 
     var selection: JJSelection? {
@@ -118,11 +151,11 @@ public enum JJEdit: Sendable, Hashable {
         switch self {
         case .squash, .squashEverything: "@-"
         case .split, .discard, .discardEverything, .describe, .commit: "@"
-        case .abandon(let change): change
-        // What `--branch` moves: the oldest changes the trunk doesn't have,
-        // and everything on top of them.
-        case .rebaseOntoTrunk(let trunk): "roots(\(trunk)..@)"
-        case .new, .newOn, .edit, .resolve, .revert, .updateStale, .track: nil
+        case .abandon(let change), .describeChange(let change, _): change
+        // What `--branch` moves: the oldest changes the destination doesn't
+        // have, and everything on top of them.
+        case .rebase(let destination): "roots(\(destination)..@)"
+        case .new, .newOn, .edit, .resolve, .revert, .updateStale, .track, .deleteBookmark, .createBookmark, .moveBookmark, .push: nil
         }
     }
 
@@ -159,6 +192,11 @@ struct JJWriter: Sendable {
     /// Makes one change through jj.
     func run(_ edit: JJEdit) async throws {
         var arguments = edit.arguments
+        if case .push = edit {
+            // jj runs git to push, so it's told the one Roga runs, as `push`
+            // explains.
+            arguments = Self.gitArguments(git) + arguments
+        }
         if case .squashEverything = edit {
             // A squash that empties a change with a description into one with
             // its own asks how to combine them, unless it's told.
@@ -180,18 +218,42 @@ struct JJWriter: Sendable {
             defer { editor.remove() }
             try await run(arguments + editor.arguments)
         }
+        if case .resolve = edit {
+            await writeGitConflictMarkers()
+        }
+    }
+
+    /// Writes git's markers over jj's own in the working copy's conflicted
+    /// files (decision 153). Told to use git's markers, `jj new` still only
+    /// writes the files that differ from the change it left, so a working
+    /// copy that already carried the conflict keeps jj's markers, which
+    /// the diff panel can't read. jj reads git's markers back as the same
+    /// conflict, so this records no change.
+    ///
+    /// A file that isn't as jj wrote it stays as it is, and so does one this
+    /// fails for: the fix has started either way.
+    private func writeGitConflictMarkers() async {
+        let reader = JJReader(jj: jj, programs: programs, workspace: workspace)
+        guard let paths = try? await reader.conflictedFiles(at: "@") else { return }
+        for path in paths {
+            guard let jjStyle = try? await reader.conflictedFile(path, at: "@", limit: ConflictCommands.fileLimit, gitMarkers: false),
+                  let gitStyle = try? await reader.conflictedFile(path, at: "@", limit: ConflictCommands.fileLimit),
+                  gitStyle != jjStyle
+            else { continue }
+            try? ConflictCommands.write(gitStyle, replacing: jjStyle, at: path, in: workspace)
+        }
     }
 
     /// Points a bookmark at a commit, making it if there's none. jj refuses to
     /// move one backwards or sideways unless it's allowed.
     func setBookmark(_ name: String, to commit: ObjectID, allowingBackwards: Bool) async throws {
-        try await run(["bookmark", "set", name, "--revision", commit.description] + (allowingBackwards ? ["--allow-backwards"] : []))
+        try await run(["bookmark", "set", JJEdit.name(name), "--revision", commit.description] + (allowingBackwards ? ["--allow-backwards"] : []))
     }
 
     /// Makes a bookmark at a commit. Unlike `setBookmark`, jj refuses a name
     /// that's taken rather than moving that bookmark (decision 146).
     func createBookmark(_ name: String, at commit: ObjectID) async throws {
-        try await run(["bookmark", "create", name, "--revision", commit.description])
+        try await run(["bookmark", "create", JJEdit.name(name), "--revision", commit.description])
     }
 
     /// Makes a workspace next to the one it runs in. jj runs git to make the
@@ -244,7 +306,7 @@ struct JJWriter: Sendable {
     /// workspace jj adds makes git's worktrees relative, which git before 2.48
     /// refuses.
     func push(bookmark: String, to remote: String) async throws {
-        try await run(Self.gitArguments(git) + ["git", "push", "--remote", remote, "--bookmark", "exact:" + bookmark])
+        try await run(.push(bookmark: bookmark, remote: remote))
     }
 
     /// What tells jj to run a particular git.
@@ -283,7 +345,8 @@ struct JJWriter: Sendable {
     /// The arguments every command starts with: nothing meant for a terminal.
     static let ownArguments = ["--no-pager", "--color=never"]
 
-    private func run(_ arguments: [String], environment: [String: String] = [:], priority: GitCommand.Priority = .normal) async throws {
+    @discardableResult
+    private func run(_ arguments: [String], environment: [String: String] = [:], priority: GitCommand.Priority = .normal) async throws -> (command: ProgramCommand, text: String) {
         var command = ProgramCommand(jj.executable, Self.ownArguments + arguments, in: workspace)
         // jj runs git to fetch and push, and git asks in the window for a
         // credential while someone waits for it, as with git's own commands
@@ -298,6 +361,44 @@ struct JJWriter: Sendable {
         guard result.succeeded else {
             throw JJError.failed(command, message: result.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+        return (command, result.text)
+    }
+}
+
+/// The working copy's change as jj recorded it a moment ago, for an agent to
+/// describe (decision 157).
+public struct JJWorkingCopy: Sendable, Hashable {
+    /// Its change ID, in full.
+    public var change: String
+    public var commit: ObjectID
+    /// Its parents' commits. A change on jj's root has the root's, which is
+    /// all zeros and isn't in git.
+    public var parents: [ObjectID]
+
+    public init(change: String, commit: ObjectID, parents: [ObjectID]) {
+        self.change = change
+        self.commit = commit
+        self.parents = parents
+    }
+}
+
+extension JJWriter {
+    /// The change ID, the commit and the parents' commits, on one line.
+    static let workingCopyTemplate = #"change_id ++ " " ++ commit_id ++ " " ++ parents.map(|p| p.commit_id()).join(" ") ++ "\n""#
+
+    /// Records the files on disk in the working copy's change, as any jj
+    /// command here does first, and says which change and commit that is now
+    /// (decision 157). That's an operation in jj's log only when the files
+    /// changed since jj last looked.
+    func workingCopy() async throws -> JJWorkingCopy {
+        let (command, text) = try await run(["log", "--no-graph", "-r", "@", "-T", Self.workingCopyTemplate])
+        let fields = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard fields.count >= 2, let commit = ObjectID(hex: fields[1]) else {
+            throw JJError.unexpectedOutput(command, text)
+        }
+        let parents = fields.dropFirst(2).compactMap { ObjectID(hex: $0) }
+        guard parents.count == fields.count - 2 else { throw JJError.unexpectedOutput(command, text) }
+        return JJWorkingCopy(change: fields[0], commit: commit, parents: parents)
     }
 }
 

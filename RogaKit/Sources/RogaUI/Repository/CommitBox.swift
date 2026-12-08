@@ -54,15 +54,16 @@ struct CommitBox: View {
     private var generator: MessageGenerator { composer.generator }
 
     private var generateButton: GenerateButtonState {
-        // An agent writes from what's staged, and jj has no staging area.
-        if composer.isJJWorkspace { return .hidden }
-        return GenerateButtonState(
+        GenerateButtonState(
             agent: agents?.defaultAgent.flatMap { agents?.named($0) },
             // What the box shows, which during a rebase is the message of the
             // commit it stopped on rather than the draft underneath.
             hasText: !composer.shownMessage.allSatisfy(\.isWhitespace),
             isWriting: generator.isWriting,
-            readiness: generator.readiness
+            readiness: generator.readiness,
+            // jj has no staging area, so an agent describes the working copy's
+            // whole change there (decision 157).
+            describes: composer.isJJWorkspace
         )
     }
 
@@ -279,8 +280,15 @@ struct CommitBox: View {
                 .lineLimit(1)
                 .padding(.leading, 4)
         } else {
-            if case .shown(let agent, let rewrites, let readiness) = generateButton, let agents {
-                GenerateButton(agent: agent, rewrites: rewrites, isCompact: fit.isGenerateCompact, readiness: readiness, isChoosing: $isChoosingAgent) {
+            if case .shown(let agent, let rewrites, let readiness, let describes) = generateButton, let agents {
+                GenerateButton(
+                    agent: agent,
+                    rewrites: rewrites,
+                    isCompact: fit.isGenerateCompact,
+                    describes: describes,
+                    readiness: readiness,
+                    isChoosing: $isChoosingAgent
+                ) {
                     // A click on it while the popover is open runs what was
                     // just picked there, and closes it.
                     isChoosingAgent = false
@@ -288,7 +296,7 @@ struct CommitBox: View {
                 } choices: {
                     AgentPopover(
                         agents: agents,
-                        job: .generate(hasDraft: composer.hasMessage),
+                        job: describes ? .describe(hasDraft: composer.hasDescriptionDraft) : .generate(hasDraft: composer.hasMessage),
                         worktree: composer.worktree,
                         openAgentSettings: { id in
                             isChoosingAgent = false
@@ -355,8 +363,8 @@ struct CommitBox: View {
         if case .writing = generator.phase {
             leading = CommitBoxStopWriting.width
         } else if !composer.isSlow {
-            if case .shown(let agent, let rewrites, _) = generateButton {
-                leading += GenerateButton<EmptyView>.width(agent: agent, rewrites: rewrites, isCompact: fit.isGenerateCompact)
+            if case .shown(let agent, let rewrites, _, let describes) = generateButton {
+                leading += GenerateButton<EmptyView>.width(agent: agent, rewrites: rewrites, isCompact: fit.isGenerateCompact, describes: describes)
             }
             if case .written = generator.phase {
                 leading += 6 + (fit.isUndoIcon ? CommitBoxUndo.iconWidth : CommitBoxUndo.wordWidth)
@@ -484,6 +492,9 @@ private struct JJFixBox: View {
                     .disabled(!canRun)
                     .help("Go back to where the working copy was and abandon the fix")
                 Spacer(minLength: 12)
+                // It waits for an agent resolving conflicts in the fix
+                // (decision 153).
+                let canSquash = canRun && fix.agentAtWork == nil
                 Button(action: squash) {
                     Text("Squash into \(fix.start.letters)")
                         .lineLimit(1)
@@ -493,14 +504,14 @@ private struct JJFixBox: View {
                 }
                 .buttonStyle(CommitButtonPartStyle())
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(canRun ? Color.white : Color.secondary)
+                .foregroundStyle(canSquash ? Color.white : Color.secondary)
                 .background {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(canRun ? Palette.actionFill : Palette.selection)
+                        .fill(canSquash ? Palette.actionFill : Palette.selection)
                 }
                 .fixedSize()
-                .disabled(!canRun)
-                .help("jj squash, then back to where the working copy was")
+                .disabled(!canSquash)
+                .help(fix.squashHelp)
             }
             .padding(.leading, 14)
             .padding(.trailing, 8)
@@ -647,14 +658,15 @@ private struct CommitBoxStopWriting: View {
             .overlay {
                 AgentOutline(shape: .outline(cornerRadius: 7), isLit: true)
             }
-            .help("Stop generation and restore the previous message")
-            .accessibilityLabel("Stop Generating")
+            .help(writing.describes ? "Stop describing and leave the description as it was" : "Stop generation and restore the previous message")
+            .accessibilityLabel(writing.describes ? "Stop Describing" : "Stop Generating")
             TimelineView(.periodic(from: writing.since, by: 1)) { context in
+                let words = MessageGenerator.writingWords(writing.agent, since: writing.since, now: context.date, describes: writing.describes)
                 Text(Self.seconds(since: writing.since, now: context.date))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .help(MessageGenerator.writingWords(writing.agent, since: writing.since, now: context.date))
-                    .accessibilityLabel(MessageGenerator.writingWords(writing.agent, since: writing.since, now: context.date))
+                    .help(words)
+                    .accessibilityLabel(words)
             }
         }
         .font(.system(size: 12, weight: .medium))
@@ -783,7 +795,7 @@ private struct CommitBoxGenerateFailure: View {
     var body: some View {
         // Each line wraps in a narrow panel rather than losing its end.
         VStack(alignment: .leading, spacing: 4) {
-            Text(MessageGenerator.failureTitle(failure.agent))
+            Text(MessageGenerator.failureTitle(failure.agent, describes: failure.describes))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Palette.red)
                 .fixedSize(horizontal: false, vertical: true)

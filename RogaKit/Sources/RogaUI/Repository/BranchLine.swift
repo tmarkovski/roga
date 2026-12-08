@@ -50,7 +50,9 @@ struct BranchLine: ListedBranch, Hashable {
     /// that only remotes have, each with all of its copies. A remote's branch
     /// goes with the branches that track it. One that nothing tracks goes with
     /// the branch here of the same name, and without one, it's only on
-    /// remotes, along with the other remotes' branches of that name.
+    /// remotes, along with the other remotes' branches of that name. In a jj
+    /// workspace, one that nothing tracks is only on remotes either way,
+    /// since jj lists it as a bookmark of its own (decision 150).
     ///
     /// - Parameter details: The lists, in the order the panel wants the
     ///   branches here.
@@ -82,7 +84,15 @@ struct BranchLine: ListedBranch, Hashable {
                     ?? RemoteDetails.remoteName(of: Ref.shortName(gone), amongLongestFirst: [])
                 copies.append(RemoteCopy(kind: .gone, remote: remote, name: gone, branch: nil))
             }
-            copies += untracked.removeValue(forKey: branch.shortName) ?? []
+            if !details.followsJJ {
+                copies += untracked.removeValue(forKey: branch.shortName) ?? []
+            } else if let same = untracked[branch.shortName] {
+                // jj can track a bookmark's copies on more than one remote.
+                let alsoTracked = same.filter { details.jjTracked.contains($0.name) }
+                copies += alsoTracked.map { RemoteCopy(kind: .alsoTracked, remote: $0.remote, name: $0.name, branch: $0.branch) }
+                let rest = same.filter { !details.jjTracked.contains($0.name) }
+                untracked[branch.shortName] = rest.isEmpty ? nil : rest
+            }
             return BranchLine(local: branch, copies: copies)
         }
         let onlyOnRemotes = untracked.values.map { BranchLine(local: nil, copies: $0) }
@@ -90,9 +100,12 @@ struct BranchLine: ListedBranch, Hashable {
     }
 
     /// The tooltip of a branch only on remotes, after its name: which remotes
-    /// have it, whether it's merged, and when it last changed.
-    func detailsOnlyOnRemotes(now: Date = Date()) -> [String] {
-        var lines = ["Only on \(Self.listed(copies.map(\.remote))), and no branch here tracks it"]
+    /// have it, whether it's merged, and when it last changed. In a jj
+    /// workspace, a bookmark here can have its name without tracking it
+    /// (decision 150), so it isn't "only" on them.
+    func detailsOnlyOnRemotes(isJJ: Bool = false, now: Date = Date()) -> [String] {
+        let remotes = Self.listed(copies.map(\.remote))
+        var lines = [isJJ ? "On \(remotes), and no bookmark here tracks it" : "Only on \(remotes), and no branch here tracks it"]
         if isMerged, let main = copies.first?.branch?.main {
             lines.append("Merged into \(main.other)")
         }
@@ -121,6 +134,10 @@ struct RemoteCopy: Hashable {
     enum Kind: Hashable {
         /// The branch here tracks it. Its cloud is filled.
         case upstream
+        /// In a jj workspace, the bookmark here tracks this copy as well as
+        /// its upstream, on another remote, and counts only against the
+        /// upstream (decision 150). Its cloud is filled.
+        case alsoTracked
         /// The branch here tracked it, and the remote doesn't have it any
         /// more. Its cloud is dashed.
         case gone
@@ -145,8 +162,12 @@ struct RemoteCopy: Hashable {
     /// here tracks it and how far apart they are, or that nothing does, and
     /// when it last changed.
     ///
-    /// - Parameter local: The branch here that the row is for, if any.
-    func details(of local: BranchDetails?, now: Date = Date()) -> [String] {
+    /// - Parameters:
+    ///   - local: The branch here that the row is for, if any.
+    ///   - isJJ: Whether it's a jj workspace, where jj still tracks a copy
+    ///     the remote doesn't have, which may be gone or not pushed yet
+    ///     (decision 150).
+    func details(of local: BranchDetails?, isJJ: Bool = false, now: Date = Date()) -> [String] {
         let here = local?.shortName ?? ""
         var lines: [String] = []
         switch kind {
@@ -160,10 +181,12 @@ struct RemoteCopy: Hashable {
                 }
             } ?? ""
             lines.append("\(here) tracks it" + apart)
+        case .alsoTracked:
+            lines.append("\(here) tracks it too")
         case .gone:
-            lines.append("\(here) tracked it, and it's gone from \(remote)")
+            lines.append(isJJ ? "\(here) tracks it, and \(remote) doesn't have it" : "\(here) tracked it, and it's gone from \(remote)")
         case .untracked:
-            lines.append("No branch here tracks it")
+            lines.append(isJJ ? "No bookmark here tracks it" : "No branch here tracks it")
             if let branch, branch.isMerged, let main = branch.main { lines.append("Merged into \(main.other)") }
         }
         if let date = branch?.date { lines.append("Last commit " + RefDates.relative(date, now: now)) }

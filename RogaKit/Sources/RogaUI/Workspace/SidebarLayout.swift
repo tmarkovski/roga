@@ -292,7 +292,9 @@ struct SidebarLayout {
             items.append(.worktree(repository, worktree, isLast: hidden.isEmpty && worktree.path == shown.last?.path))
         }
         guard !hidden.isEmpty else { return }
-        let noun = hidden.count == 1 ? "worktree" : "worktrees"
+        // A repository jj shares has workspaces (decisions 143 and 156).
+        let kind = repository.worktrees.first?.jjWorkspace == nil ? "worktree" : "workspace"
+        let noun = hidden.count == 1 ? kind : kind + "s"
         items.append(.hiddenWorktrees(
             repository,
             title: shown.isEmpty ? "\(hidden.count) \(noun)" : "\(hidden.count) more \(noun)",
@@ -304,12 +306,18 @@ struct SidebarLayout {
     }
 
     /// The folder it's in when another repository has the same name, or else
-    /// the main worktree's branch unless it's the usual one.
+    /// the main worktree's branch unless it's the usual one. In a repository
+    /// jj shares, it's always the main workspace's name followed by `@`, as
+    /// in `default@`, after the folder when there is one (decision 156).
     private func detail(of repository: ListedRepository) -> String? {
+        let main = repository.worktrees.first
+        let workspace = main?.jjWorkspace == nil ? nil : main?.sidebarTitle
         if groups.repeatedNames.contains(repository.name) {
-            return (repository.parentFolder as NSString).abbreviatingWithTildeInPath
+            let folder = (repository.parentFolder as NSString).abbreviatingWithTildeInPath
+            return workspace.map { folder + " · " + $0 } ?? folder
         }
-        guard let main = repository.worktrees.first, !main.isBare, !["main", "master"].contains(main.title) else { return nil }
+        if let workspace { return workspace }
+        guard let main, !main.isBare, !["main", "master"].contains(main.title) else { return nil }
         return main.title
     }
 
