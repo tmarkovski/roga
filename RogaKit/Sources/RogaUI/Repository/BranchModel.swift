@@ -375,7 +375,7 @@ final class BranchModel {
     private static let undoableDuration = Duration.seconds(8)
     /// What a refusal says above jj's own words when jj won't run because
     /// the workspace is stale (decision 152).
-    static let staleSummary: DialogText = "Another workspace changed this working copy, so jj won't run here until its files are updated. Click Update Working Copy at the top of the message box."
+    static let staleSummary: DialogText = "Another workspace changed this working copy, so jj won't run here until its files are updated. Click Update below the tabs."
 
     /// What kind of note says what just happened, which decides how long it
     /// stays in the title row.
@@ -566,6 +566,10 @@ final class BranchModel {
     /// Says that jj refused to run here because the workspace is stale,
     /// which Roga can't always tell ahead of time (decision 152).
     @ObservationIgnored var heardWorkingCopyIsStale: () -> Void = {}
+    /// Whether a jj workspace is stale, which the branch row says before
+    /// anything else, with Update (decision 163).
+    @ObservationIgnored var jjIsStale: () -> Bool = { false }
+    @ObservationIgnored var updateStaleWorkingCopy: () -> Void = {}
     /// The pushes `↑` offers in a jj workspace, which go through jj, since
     /// there's no branch checked out for git to push (decision 142).
     @ObservationIgnored var jjPushes: () -> [JJPushChoice] = { [] }

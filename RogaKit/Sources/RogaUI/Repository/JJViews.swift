@@ -225,33 +225,36 @@ nonisolated struct JJBranchLine: Equatable, Sendable {
     }
 }
 
-/// What the top of the message box says in a jj workspace whose working copy
-/// another workspace has rewritten under it: jj has moved the working copy,
-/// but not the files on disk, and refuses to run here until they're updated
-/// (decision 142).
-struct StaleWorkingCopy: View {
-    let canUpdate: Bool
-    let update: () -> Void
+/// The branch row's part for a jj workspace that's stale: another workspace
+/// moved its working copy without updating its files, and jj refuses to run
+/// here until they're updated. It shows the tab's amber arrow and Working copy
+/// stale, with Update, and comes before the conflict part, since nothing else
+/// jj does can start until then (decision 163).
+struct JJStaleControl: View {
+    let branch: BranchModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("This working copy is stale")
-                .font(.system(size: 12, weight: .semibold))
-            Text("Another workspace changed this working copy, so jj won't run here until its files are updated. Updating keeps edits made here.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Update Working Copy", action: update)
+        HStack(spacing: 4) {
+            HStack(spacing: 4) {
+                Icon.refreshCw.image
+                Text("Working copy stale")
+                    .fontWeight(.semibold)
+            }
+            .foregroundStyle(AgentColors.warn)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Working copy stale")
+            .help("Another workspace changed this working copy, so jj won't run here until its files are updated.")
+            Button("Update", action: branch.updateStaleWorkingCopy)
                 .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(canUpdate ? Palette.action : Color.secondary)
-                .disabled(!canUpdate)
+                .fontWeight(.medium)
+                .foregroundStyle(Palette.action)
+                .disabled(branch.isBusy)
                 .help("jj workspace update-stale")
+                .padding(.leading, 4)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.selection, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .padding(.horizontal, BranchBar.partPadding)
+        .frame(minHeight: BranchBar.buttonSize)
+        .fixedSize()
     }
 }
 

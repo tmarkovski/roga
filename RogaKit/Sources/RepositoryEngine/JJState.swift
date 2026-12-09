@@ -112,6 +112,18 @@ public struct JJState: Sendable, Hashable {
     }
 }
 
+/// A jj workspace by its name and its folder, as `jj log` names the
+/// workspaces whose working copies a change is.
+public struct JJWorkspaceFolder: Sendable, Hashable, Decodable {
+    public var name: String
+    public var root: String
+
+    public init(name: String, root: String) {
+        self.name = name
+        self.root = root
+    }
+}
+
 /// One of a repository's jj workspaces. Since jj 0.46 each one in a colocated
 /// repository is also a git worktree, with a detached `HEAD` at the working
 /// copy's parent.

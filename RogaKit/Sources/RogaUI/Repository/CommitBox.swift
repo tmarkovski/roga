@@ -111,7 +111,7 @@ struct CommitBox: View {
 
     /// Whether anything shows above the text.
     private var hasTop: Bool {
-        if composer.chip != nil || composer.note != nil || identity != nil || composer.isStale { return true }
+        if composer.chip != nil || composer.note != nil || identity != nil { return true }
         if case .failed = composer.phase { return true }
         switch generator.phase {
         case .failed: return true
@@ -130,9 +130,6 @@ struct CommitBox: View {
                     CommitBoxChip(chip: chip, isEnabled: composer.phase != .committing && !generator.isWriting) {
                         composer.setAmending(false)
                     }
-                }
-                if composer.isStale {
-                    StaleWorkingCopy(canUpdate: composer.canUpdateStale, update: composer.updateStaleWorkingCopy)
                 }
                 if let note = composer.note {
                     Text(note)

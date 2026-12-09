@@ -333,19 +333,49 @@ struct JJWriterTests {
         let repository = try await JJRepository.makeForEditing()
         let session = try await session(repository)
 
-        #expect(try await session.workspacesLeftStale(by: .squash(.files(["new.txt"])), in: repository.main) == ["agent"])
-        #expect(try await session.workspacesLeftStale(by: .describe("x"), in: repository.main) == [])
-        #expect(try await session.workspacesLeftStale(by: .new, in: repository.main) == [])
+        let moved = try await session.workspacesLeftStale(by: .squash(.files(["new.txt"])), in: repository.main)
+        #expect(moved.map(\.name) == ["agent"])
+        #expect(moved.map { ExecutableSearch.realPath($0.root) } == [ExecutableSearch.realPath(repository.agent)])
+        #expect(try await session.workspacesLeftStale(by: .describe("x"), in: repository.main).map(\.name) == [])
+        #expect(try await session.workspacesLeftStale(by: .new, in: repository.main).isEmpty)
 
         try await session.run(.squash(.files(["new.txt"])), in: repository.main)
         await #expect(throws: JJRepositoryError.self) {
             try await repository.jj("status", in: repository.agent)
         }
+        // A workspace that's stale already isn't recorded, and nor is one
+        // whose folder is gone.
+        #expect(await session.recordFiles(in: moved).isEmpty)
+        #expect(await session.recordFiles(in: [JJWorkspaceFolder(name: "gone", root: repository.agent + "-gone")]).isEmpty)
 
         try await session.run(.updateStale, in: repository.agent)
         try await repository.jj("status", in: repository.agent)
         #expect(try text("new.txt", in: repository.agent) == "brand new\n")
         #expect(try text("h.txt", in: repository.agent) == "from the agent\n")
+    }
+
+    /// Recording the agent's files before the squash and updating them after
+    /// keeps a file jj hadn't recorded on disk, in the one version of the
+    /// agent's change (decision 163). Updating without recording first would
+    /// put that file into the change as it was before the squash, which would
+    /// then have two versions, and take it off the disk.
+    @Test func recordingAWorkspaceFirstKeepsItsFilesThroughTheUpdate() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let session = try await session(repository)
+        try repository.write("not recorded yet\n", to: "late.txt", in: repository.agent)
+        let moved = try await session.workspacesLeftStale(by: .squash(.files(["new.txt"])), in: repository.main)
+        #expect(await session.recordFiles(in: moved) == moved)
+
+        try await session.run(.squash(.files(["new.txt"])), in: repository.main)
+        await session.updateFiles(in: moved)
+        try await repository.jj("status", in: repository.agent)
+        #expect(try text("late.txt", in: repository.agent) == "not recorded yet\n")
+        #expect(try text("new.txt", in: repository.agent) == "brand new\n")
+        #expect(try await repository.jj("log", "--no-graph", "--revisions=divergent()", "--template=change_id") == "")
+        // Updating a workspace that isn't stale changes nothing.
+        let operations = try repository.operationCount()
+        await session.updateFiles(in: moved)
+        #expect(try repository.operationCount() == operations)
     }
 
     @Test func revertingAnOperationPutsItBack() async throws {
@@ -464,7 +494,7 @@ struct JJWriterTests {
         #expect(trunk.missing == [ObjectID(hex: pushed)!])
         let edit = JJEdit.rebase(onto: trunk.revision)
         // The agent's working copy is on the parent, which moves too.
-        #expect(try await session.workspacesLeftStale(by: edit, in: repository.main) == ["agent"])
+        #expect(try await session.workspacesLeftStale(by: edit, in: repository.main).map(\.name) == ["agent"])
 
         try await session.run(edit, in: repository.main)
 

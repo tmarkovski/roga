@@ -119,13 +119,45 @@ extension RepositorySession {
     }
 
     /// The other workspaces whose working copies an edit would leave stale,
-    /// by name, as of jj's last operation. jj rebases what's on top of a
-    /// change it rewrites, and refuses to run in a workspace whose working
-    /// copy moved that way until it's updated.
+    /// as of jj's last operation. jj rebases what's on top of a change it
+    /// rewrites, and refuses to run in a workspace whose working copy moved
+    /// that way until it's updated.
     @concurrent
-    public nonisolated func workspacesLeftStale(by edit: JJEdit, in worktree: String) async throws -> [String] {
+    public nonisolated func workspacesLeftStale(by edit: JJEdit, in worktree: String) async throws -> [JJWorkspaceFolder] {
         guard let revision = edit.rewritten, let reader = await jjAccess?.reader(in: worktree) else { return [] }
         return try await reader.workspacesMoved(byRewriting: revision)
+    }
+
+    /// Records the files on disk in each of these workspaces, before an edit
+    /// elsewhere moves their working copies, and returns the ones it
+    /// recorded (decision 163). Updating a workspace afterwards would
+    /// otherwise put any file jj hadn't recorded into the change as it was
+    /// before the edit, which then has two versions, and take it off the
+    /// disk. A workspace that's already stale, whose folder is gone, or where
+    /// jj fails is left out.
+    @concurrent
+    public nonisolated func recordFiles(in workspaces: [JJWorkspaceFolder]) async -> [JJWorkspaceFolder] {
+        var recorded: [JJWorkspaceFolder] = []
+        for workspace in workspaces where FileManager.default.fileExists(atPath: workspace.root) {
+            do {
+                try await jjWriter(in: workspace.root).snapshot()
+                recorded.append(workspace)
+            } catch {
+                continue
+            }
+        }
+        return recorded
+    }
+
+    /// Updates the files in each of these workspaces once an edit elsewhere
+    /// has moved their working copies, so that jj runs there again
+    /// (decision 163). jj changes nothing in a workspace that isn't stale. A
+    /// workspace jj can't update stays stale, and its own window says so.
+    @concurrent
+    public nonisolated func updateFiles(in workspaces: [JJWorkspaceFolder]) async {
+        for workspace in workspaces {
+            try? await jjWriter(in: workspace.root).run(.updateStale)
+        }
     }
 
     /// The files a conflicted change has conflicts in, by their paths, or

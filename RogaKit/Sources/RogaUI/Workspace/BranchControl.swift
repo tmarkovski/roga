@@ -1021,10 +1021,18 @@ struct BranchWords: View {
             // A worktree that's stuck comes before anything else it could do,
             // and the house that aborts or goes on with it works in its place.
             if branch.isJJWorkspace {
+                // jj won't run in a stale workspace, so nothing else can
+                // start until it's updated (decision 163).
+                if branch.jjIsStale(), shown.house == nil {
+                    HStack(spacing: 0) {
+                        BranchBarDivider()
+                        JJStaleControl(branch: branch)
+                    }
+                    .transition(roomOpening(keepsTrailingEnd: false))
                 // jj records a conflict in the change and goes on, so nothing
                 // is stuck partway, and git's conflicts are the parent's
                 // (decision 145).
-                if let conflict = branch.jjConflict(), shown.house == nil {
+                } else if let conflict = branch.jjConflict(), shown.house == nil {
                     HStack(spacing: 0) {
                         BranchBarDivider()
                         JJConflictControl(branch: branch, line: conflict)

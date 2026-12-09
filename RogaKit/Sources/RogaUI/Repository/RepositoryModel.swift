@@ -286,6 +286,16 @@ final class RepositoryModel {
         staleRecord = nil
     }
 
+    /// Whether Update in the branch row can run now (decision 163).
+    var canUpdateStale: Bool { workspaceIsStale && jjEdits.canRun }
+
+    /// Brings a stale working copy's files up to date: `jj workspace
+    /// update-stale`, from Update in the branch row (decision 163).
+    func updateStaleWorkingCopy() {
+        guard canUpdateStale else { return }
+        jjEdits.run(.updateStale, .updateStale) { [weak self] in self?.workingCopyWasUpdated() }
+    }
+
     /// The description of this jj workspace's working copy, as of jj's last
     /// operation, which is empty until someone writes one.
     var workingCopyDescription: String {
@@ -510,8 +520,9 @@ final class RepositoryModel {
         composer.jjEdits = jjEdits
         composer.workingCopyDescription = { [weak self] in self?.workingCopyDescription ?? "" }
         composer.workspaceIsStale = { [weak self] in self?.workspaceIsStale ?? false }
-        composer.workingCopyWasUpdated = { [weak self] in self?.workingCopyWasUpdated() }
         branch.heardWorkingCopyIsStale = { [weak self] in self?.heardWorkingCopyIsStale() }
+        branch.jjIsStale = { [weak self] in self?.workspaceIsStale ?? false }
+        branch.updateStaleWorkingCopy = { [weak self] in self?.updateStaleWorkingCopy() }
         composer.workingCopyChangesFiles = { [weak self] in (self?.uncommittedFiles ?? 0) > 0 }
         composer.jjFix = { [weak self] in self?.jjFix }
         composer.squashFix = { [weak self] in self?.squashFix() }
