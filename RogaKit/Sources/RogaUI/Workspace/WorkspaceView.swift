@@ -227,6 +227,8 @@ public struct WorkspaceView: View {
     @State private var hostWindow = HostWindow()
     /// Whether the window is among the ones `folderRequests` sends folders to.
     @State private var takesFolderRequests = false
+    /// Why a standalone window couldn't open the folder it was asked for.
+    @State private var standaloneFailure: StandaloneFailure?
 
     public init(window: Binding<WorkspaceWindow?>) {
         _window = window
@@ -332,6 +334,16 @@ public struct WorkspaceView: View {
                 guard let request = folderRequest, list.isConnected else { return }
                 await show(request)
             }
+            // A standalone window keeps its repository open, which the sidebar
+            // may not list, until it closes or shows another.
+            .task(id: isStandalone ? window?.selection?.repository : nil) {
+                guard isStandalone, let path = window?.selection?.repository else { return }
+                list.hold(path)
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(3600))
+                }
+                list.release(path)
+            }
     }
 
     /// Tells `folderRequests` about the window. A new window, which shows
@@ -355,7 +367,10 @@ public struct WorkspaceView: View {
     /// sent.
     private func take(_ request: FolderRequests.Request) {
         if request.isStandalone, window?.isStandalone == false {
+            // It shows nothing until it shows the folder, rather than the
+            // worktree selected last.
             window?.isStandalone = true
+            window?.selection = nil
             if let id = window?.id { folderRequests?.windowBecameStandalone(id) }
         }
         folderRequest = request
@@ -368,17 +383,36 @@ public struct WorkspaceView: View {
     private func show(_ request: FolderRequests.Request) async {
         defer { folderRequest = nil }
         do {
-            var found = list.worktree(containing: request.folder)
-            if found == nil { found = try await list.add(folder: request.folder) }
+            var found: WorktreeSelection?
+            if request.isStandalone {
+                found = try await list.standaloneSelection(containing: request.folder)
+            } else {
+                found = list.worktree(containing: request.folder)
+                if found == nil { found = try await list.add(folder: request.folder) }
+            }
             selection.wrappedValue = found
             if let shown = hostWindow.window {
                 if shown.isMiniaturized { shown.deminiaturize(nil) }
                 shown.makeKeyAndOrderFront(nil)
             }
         } catch {
+            if request.isStandalone {
+                standaloneFailure = StandaloneFailure(folderName: (request.folder as NSString).lastPathComponent, message: error.dialogMessage)
+                return
+            }
             if window?.selection == nil { selection.wrappedValue = list.lastSelection }
             showAlert("Can't open this folder", error)
         }
+    }
+
+    /// What a standalone window says when git refused the folder.
+    private struct StandaloneFailure {
+        var folderName: String
+        var message: String
+    }
+
+    private func closeWindow() {
+        hostWindow.window?.performClose(nil)
     }
 
     /// When to look for the worktree of a folder asked for from outside Roga:
@@ -396,8 +430,67 @@ public struct WorkspaceView: View {
         var usesAgents: Bool
     }
 
-    /// The sidebar and the worktree selected in it.
+    /// The sidebar and the worktree selected in it, or in a standalone window,
+    /// the worktree alone (decision 169).
     private var workspace: some View {
+        Group {
+            if isStandalone {
+                worktreeColumn
+            } else {
+                sidebarAndWorktree
+            }
+        }
+        .dialog { tabDeletions.dialog ?? tabRepairs.dialog }
+        .navigationTitle(title)
+        .onAppear {
+            startTakingFolderRequests()
+            // A new window, or one macOS didn't restore, shows the worktree
+            // selected last, unless it's about to show a folder asked for.
+            if window?.selection == nil, folderRequest == nil, !isStandalone { selection.wrappedValue = list.lastSelection }
+            if settingsRequest?.isPending == true {
+                settingsRequest?.isPending = false
+                showsSettings = true
+            }
+        }
+        .sheet(isPresented: $showsSettings) {
+            SettingsSheet()
+        }
+        // What a standalone window shows changes neither, since the sidebar
+        // doesn't list it.
+        .onChange(of: window?.selection) { previous, selected in
+            guard !isStandalone else { return }
+            if let selected { list.lastSelection = selected }
+            if let previous { list.keepShowing(previous) }
+        }
+        .background {
+            AgentMarksSeen(monitor: agentMonitor, list: list, worktree: window?.selection?.worktree)
+        }
+        .onChange(of: list.resolve(window?.selection)) { _, resolved in
+            if resolved != window?.selection { selection.wrappedValue = resolved }
+        }
+        .onChange(of: shown?.0.deletionCount) {
+            shownModel?.refsChanged()
+        }
+        .background {
+            if let selected = window?.selection, let (repository, worktree) = shown, worktree != nil, let model = shownModel {
+                DiskChangesSeen(repository: repository, worktree: selected.worktree, model: model)
+                    .id(selected)
+            }
+        }
+        // Without these in a standalone window, Open… opens a new main
+        // window, and Clone… and the sidebar's command are off.
+        .focusedSceneValue(\.selection, focusedSelection)
+        .focusedSceneValue(\.worktreeCommands, worktreeCommands)
+        .focusedSceneValue(\.sidebarVisibility, focusedSidebarVisibility)
+        .focusedSceneValue(\.asksToClone, focusedAsksToClone)
+        .focusedSceneValue(\.refsPanelVisibility, refsPanelVisibility)
+        .focusedSceneValue(\.showsSettings, $showsSettings)
+        .environment(\.openSettings, openSettings)
+        .focusedSceneValue(\.openSettings, openSettings)
+    }
+
+    /// The sidebar beside the worktree.
+    private var sidebarAndWorktree: some View {
         NavigationSplitView(columnVisibility: $columns) {
             VStack(spacing: 0) {
                 // The sidebar's part of the title row, which the traffic
@@ -420,26 +513,7 @@ public struct WorkspaceView: View {
             // window with a sidebar 144 points wide.
             .navigationSplitViewColumnWidth(min: 256, ideal: 312, max: 560)
         } detail: {
-            SidePanelColumns(
-                isShown: refsPanelVisibility.isShowing,
-                width: $refsPanelWidth,
-                minimumWidth: RefsPanelVisibility.defaultWidth,
-                maximumWidth: RefsPanelVisibility.maximumWidth,
-                minimumMainWidth: RefsPanelVisibility.minimumMiddleWidth
-            ) {
-                VStack(spacing: 0) {
-                    titleRow
-                    detail
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } side: { _ in
-                refsPanel
-            }
-            // The title row and the refs panel's header go up to the top of
-            // the window, where the traffic lights are.
-            .ignoresSafeArea(.container, edges: .top)
-            .background(Palette.surface)
-            .onGeometryChange(for: Bool.self) { RefsPanelVisibility.fits(column: $0.size.width) } action: { refsPanelFits = $0 }
+            worktreeColumn
         }
         // The button that hides the sidebar stays beside the traffic lights,
         // over both columns, whether the sidebar shows or not, so that it
@@ -454,49 +528,40 @@ public struct WorkspaceView: View {
             PointerTracker { sidebarLine.pointerMoved(toX: $0) }
                 .ignoresSafeArea()
         }
-        .dialog { tabDeletions.dialog ?? tabRepairs.dialog }
-        .navigationTitle(title)
-        .onAppear {
-            startTakingFolderRequests()
-            // A new window, or one macOS didn't restore, shows the worktree
-            // selected last, unless it's about to show a folder asked for.
-            if window?.selection == nil, folderRequest == nil { selection.wrappedValue = list.lastSelection }
-            if settingsRequest?.isPending == true {
-                settingsRequest?.isPending = false
-                showsSettings = true
-            }
-        }
-        .sheet(isPresented: $showsSettings) {
-            SettingsSheet()
-        }
-        .onChange(of: window?.selection) { previous, selected in
-            if let selected { list.lastSelection = selected }
-            if let previous { list.keepShowing(previous) }
-        }
-        .background {
-            AgentMarksSeen(monitor: agentMonitor, list: list, worktree: window?.selection?.worktree)
-        }
-        .onChange(of: list.resolve(window?.selection)) { _, resolved in
-            if resolved != window?.selection { selection.wrappedValue = resolved }
-        }
-        .onChange(of: shown?.0.deletionCount) {
-            shownModel?.refsChanged()
-        }
-        .background {
-            if let selected = window?.selection, let (repository, worktree) = shown, worktree != nil, let model = shownModel {
-                DiskChangesSeen(repository: repository, worktree: selected.worktree, model: model)
-                    .id(selected)
-            }
-        }
-        .focusedSceneValue(\.selection, selection)
-        .focusedSceneValue(\.worktreeCommands, worktreeCommands)
-        .focusedSceneValue(\.sidebarVisibility, $columns)
-        .focusedSceneValue(\.asksToClone, $asksToClone)
-        .focusedSceneValue(\.refsPanelVisibility, refsPanelVisibility)
-        .focusedSceneValue(\.showsSettings, $showsSettings)
-        .environment(\.openSettings, openSettings)
-        .focusedSceneValue(\.openSettings, openSettings)
     }
+
+    /// The worktree, with the title row above it and the refs panel beside it.
+    private var worktreeColumn: some View {
+        SidePanelColumns(
+            isShown: refsPanelVisibility.isShowing,
+            width: $refsPanelWidth,
+            minimumWidth: RefsPanelVisibility.defaultWidth,
+            maximumWidth: RefsPanelVisibility.maximumWidth,
+            minimumMainWidth: RefsPanelVisibility.minimumMiddleWidth
+        ) {
+            VStack(spacing: 0) {
+                titleRow
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } side: { _ in
+            refsPanel
+        }
+        // The title row and the refs panel's header go up to the top of
+        // the window, where the traffic lights are.
+        .ignoresSafeArea(.container, edges: .top)
+        .background(Palette.surface)
+        .onGeometryChange(for: Bool.self) { RefsPanelVisibility.fits(column: $0.size.width) } action: { refsPanelFits = $0 }
+    }
+
+    /// Whether the window shows one repository with no sidebar (decision 169).
+    private var isStandalone: Bool { window?.isStandalone == true }
+
+    /// What the menu commands that need the sidebar act on, which a
+    /// standalone window doesn't have.
+    private var focusedSelection: Binding<WorktreeSelection?>? { isStandalone ? nil : selection }
+    private var focusedSidebarVisibility: Binding<NavigationSplitViewVisibility>? { isStandalone ? nil : $columns }
+    private var focusedAsksToClone: Binding<Bool>? { isStandalone ? nil : $asksToClone }
 
     /// Shows Settings on this window at a page or an agent's page. Storing the
     /// destination first means a sheet that's already showing goes there too.
@@ -588,7 +653,15 @@ public struct WorkspaceView: View {
         case .ready:
             if let selected = window?.selection, let repository = list.repository(at: selected.repository) {
                 detail(repository, selected)
-            } else if folderRequest != nil {
+            } else if let standaloneFailure {
+                ContentUnavailableView {
+                    Label("Can't Open \(standaloneFailure.folderName)", icon: .warning)
+                } description: {
+                    Text(standaloneFailure.message)
+                } actions: {
+                    Button("Close Window", action: closeWindow)
+                }
+            } else if folderRequest != nil || isStandalone {
                 ProgressView()
                     .controlSize(.small)
             } else if list.repositories.isEmpty {
@@ -621,8 +694,12 @@ public struct WorkspaceView: View {
             } description: {
                 Text("The repository may have been moved or deleted from \(repository.path).")
             } actions: {
-                Button("Locate…") { locate(repository) }
-                Button("Remove from Sidebar") { list.remove(repository) }
+                if isStandalone {
+                    Button("Close Window", action: closeWindow)
+                } else {
+                    Button("Locate…") { locate(repository) }
+                    Button("Remove from Sidebar") { list.remove(repository) }
+                }
             }
         case .failed(let message):
             ContentUnavailableView {
@@ -739,6 +816,7 @@ public struct WorkspaceView: View {
     /// the sidebar, once the row has moved out from under them: the split
     /// view moves the row a frame or two after the sidebar is asked to show.
     private var titleRowLeading: CGFloat {
+        if isStandalone { return TitleBar.standaloneCornerWidth(isFullScreen: isFullScreen) }
         let corner = TitleBar.cornerWidth(isFullScreen: isFullScreen)
         if columns == .detailOnly { return corner }
         return max(0, corner - titleRowMinX)
@@ -778,8 +856,9 @@ public struct WorkspaceView: View {
             show: { folder in
                 selection.wrappedValue = selected(folder)
             },
+            // A standalone window's worktrees open in standalone windows.
             openInNewWindow: { folder in
-                openWindow(value: WorkspaceWindow(selection: selected(folder)))
+                openWindow(value: WorkspaceWindow(selection: selected(folder), isStandalone: isStandalone))
             },
             createWorktree: { folder, name in
                 await createWorktree(from: selected(folder), named: name)
@@ -794,7 +873,7 @@ public struct WorkspaceView: View {
                 tabRepairs.unlock(worktree, in: repository, list: list)
             },
             locateRepository: { locate(repository) },
-            removeRepository: { list.remove(repository) }
+            removeRepository: isStandalone ? nil : { list.remove(repository) }
         )
     }
 

@@ -19,7 +19,9 @@ enum SidebarMenus {
         var newWorktree: () -> Void
         /// Asks where a repository that can't be found is now.
         var locate: () -> Void
-        var remove: () -> Void
+        /// Nil in a standalone window, where there's no sidebar (decision
+        /// 169).
+        var remove: (() -> Void)?
         var reveal: (String) -> Void
         var openInTerminal: (String) -> Void
     }
@@ -100,7 +102,11 @@ enum SidebarMenus {
         } else if cantOpen {
             entries += [.command("Locate…", action: actions.locate), .divider]
         }
-        entries.append(.command("Remove from sidebar", action: actions.remove))
+        if let remove = actions.remove {
+            entries.append(.command("Remove from sidebar", action: remove))
+        } else if case .divider? = entries.last {
+            entries.removeLast()
+        }
         return entries
     }
 

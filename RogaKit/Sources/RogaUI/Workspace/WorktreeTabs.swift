@@ -23,7 +23,8 @@ struct WorktreeTabActions {
     var unlock: (Worktree) -> Void
     /// Asks where the repository is now, when it can't be found.
     var locateRepository: () -> Void
-    var removeRepository: () -> Void
+    /// Nil in a standalone window, where there's no sidebar (decision 169).
+    var removeRepository: (() -> Void)?
 }
 
 /// The shown repository's worktrees as tabs, along the top of the window

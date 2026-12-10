@@ -15,6 +15,8 @@ enum TitleBar {
     /// the traffic lights. They end 77 points in, and the Claude app leaves 7
     /// points between them and the fill of its sidebar's button.
     static let sidebarButtonAfterLights: CGFloat = 84
+    /// How far from the window's leading edge the traffic lights reach.
+    static let trafficLightsEnd: CGFloat = 77
     /// The room at the row's trailing end, after the button that hides the
     /// refs panel, the same in the middle's row and in the panel's header,
     /// so that the button doesn't move when it's clicked (decision 85).
@@ -31,6 +33,13 @@ enum TitleBar {
     /// of wherever it is.
     static func cornerWidth(isFullScreen: Bool) -> CGFloat {
         sidebarButtonLeading(isFullScreen: isFullScreen) + IconButtonStyle().size
+    }
+
+    /// The same in a standalone window, which has no sidebar's button
+    /// (decision 169): the traffic lights, or nothing in full screen, where
+    /// they slide down with the menu bar.
+    static func standaloneCornerWidth(isFullScreen: Bool) -> CGFloat {
+        isFullScreen ? 0 : trafficLightsEnd
     }
 }
 
