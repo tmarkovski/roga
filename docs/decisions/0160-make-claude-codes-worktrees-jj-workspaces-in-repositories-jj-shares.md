@@ -1,6 +1,6 @@
 # 160. Make Claude Code's worktrees jj workspaces in repositories jj shares
 
-Accepted on 2026-12-08. It adds a second plugin to the `roga` marketplace that [decision 41](0041-agents-status-from-their-hooks-and-messages-from-their-clis.md) describes, and has Claude Code make the jj workspaces that [decision 146](0146-make-and-delete-jj-workspaces-in-a-jj-repository.md) has New workspace… make. It answers [issue 212](https://github.com/tmarkovski/roga/issues/212).
+Accepted on 2026-12-08. Partly superseded by [decision 166](0166-a-switch-for-jj-workspaces-apart-from-claude-codes-status-hooks.md), which turns the plugin on and off with a switch of its own on the Agents page, apart from Claude Code's status hooks, so Install… and Remove… no longer touch it. The rest of this decision still holds. It adds a second plugin to the `roga` marketplace that [decision 41](0041-agents-status-from-their-hooks-and-messages-from-their-clis.md) describes, and has Claude Code make the jj workspaces that [decision 146](0146-make-and-delete-jj-workspaces-in-a-jj-repository.md) has New workspace… make. It answers [issue 212](https://github.com/tmarkovski/roga/issues/212).
 
 ## Context
 

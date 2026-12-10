@@ -167,10 +167,26 @@ struct HookInstallerTests {
         #expect(off.arguments == ["plugin", "uninstall", "roga-jj-workspaces@roga", "--scope", "local"])
         #expect(off.directory == two)
 
+        // Turning it on adds the marketplace first, since the status hooks
+        // may not have (decision 166), and turning it off removes the
+        // marketplace only when asked to.
+        let marketplace = installer.marketplaceAddCommand(.claude, executable: claude).arguments
+        #expect(marketplace == ["plugin", "marketplace", "add", FakeAgent.path(installer.pluginsFolder)])
         try await installer.turnOnWorkspaces(in: [one, two], executable: claude)
         try await installer.turnOffWorkspaces(in: [two], executable: claude)
-        #expect(FakeAgent.runs(in: log) == [on.arguments, on.arguments, off.arguments])
-        #expect(try String(contentsOfFile: claude + ".folders", encoding: .utf8) == "\(one)\n\(two)\n\(two)\n")
+        try await installer.turnOffWorkspaces(in: [one], executable: claude, removingMarketplace: true)
+        #expect(FakeAgent.runs(in: log) == [marketplace, on.arguments, on.arguments, off.arguments, off.arguments, ["plugin", "marketplace", "remove", "roga"]])
+        // The plugin's commands run in each repository; the marketplace's
+        // run wherever Roga is, first and last.
+        let folders = try String(contentsOfFile: claude + ".folders", encoding: .utf8).split(separator: "\n").map(String.init)
+        #expect(folders.dropFirst().dropLast() == [one, two, two, one])
+    }
+
+    @Test func turnsJJWorkspacesOnInNoRepositoriesWithoutRunningAnything() {
+        let installer = HookInstaller(programs: FakeAgent.programs, supportFolder: URL(filePath: "/tmp/support"))
+        #expect(installer.workspacesOnCommands(in: [], executable: "/c").isEmpty)
+        #expect(installer.workspacesOffCommands(in: [], executable: "/c", removingMarketplace: false).isEmpty)
+        #expect(installer.workspacesOffCommands(in: [], executable: "/c", removingMarketplace: true).map(\.arguments) == [["plugin", "marketplace", "remove", "roga"]])
     }
 
     @Test func turningJJWorkspacesOffWhereTheyreOffCountsAsDone() async throws {
@@ -225,6 +241,11 @@ struct HookInstallerTests {
         #expect(installer.removeCommands(.codex, executable: codex).map(\.arguments) == [
             ["plugin", "remove", "roga-hooks@roga"],
             ["plugin", "marketplace", "remove", "roga"],
+        ])
+        // While the jj workspaces switch is on, Claude Code keeps the
+        // marketplace that plugin comes from (decision 166).
+        #expect(installer.removeCommands(.claude, executable: claude, keepingMarketplace: true).map(\.arguments) == [
+            ["plugin", "uninstall", "roga-hooks@roga", "--scope", "user"],
         ])
         #expect(installer.statusCommand(.claude, executable: claude).arguments == ["plugin", "list", "--json"])
         // Only Roga's marketplace, so that Codex doesn't download its remote catalog first.

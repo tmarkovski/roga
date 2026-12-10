@@ -138,6 +138,23 @@ struct AgentPreferencesTests {
         #expect(AgentPreferences.usesAgents(in: defaults))
     }
 
+    /// Before decision 166 there was no switch, and Install turned the jj
+    /// workspaces plugin on. Whoever Roga did that for starts with the
+    /// switch on, and everyone else with it off.
+    @Test func theJJWorkspacesSwitchStartsOffEvenWhereRogaHadTurnedThePluginOn() {
+        defer { clean() }
+        #expect(!AgentPreferences.makesJJWorkspaces(in: defaults))
+
+        // Where 0.0.18's Install turned the plugin on, the switch still
+        // starts off, and the repositories stay noted, so turning the
+        // switch on and off reaches them.
+        defaults.set(["/Users/me/roga"], forKey: AgentPreferences.jjWorkspacesKey)
+        AgentPreferences.migrate(defaults)
+        #expect(!AgentPreferences.makesJJWorkspaces(in: defaults))
+        #expect(defaults.object(forKey: AgentPreferences.makesJJWorkspacesKey) == nil)
+        #expect(defaults.stringArray(forKey: AgentPreferences.jjWorkspacesKey) == ["/Users/me/roga"])
+    }
+
     @Test func emptyInstructionsStayEmpty() {
         defer { clean() }
         defaults.set("", forKey: AgentPreferences.instructionsKey)
