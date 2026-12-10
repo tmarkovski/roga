@@ -27,6 +27,12 @@ public struct WorktreeSelection: Codable, Hashable, Sendable {
 @Observable
 public final class RepositoryList {
     public private(set) var repositories: [ListedRepository] = []
+    /// The repositories that standalone windows show and the sidebar doesn't
+    /// list (decision 169). Each one stays open while a window holds it, and
+    /// isn't saved.
+    private(set) var standalone: [ListedRepository] = []
+    /// How many standalone windows hold each repository, by its path.
+    @ObservationIgnored private var holds: [String: Int] = [:]
     /// The worktree selected last in any window.
     var lastSelection: WorktreeSelection? {
         didSet { if lastSelection != oldValue { save() } }
@@ -76,6 +82,10 @@ public final class RepositoryList {
 
     var isConnected: Bool { git != nil }
 
+    /// Every repository a window can show: the sidebar's, then those only
+    /// standalone windows show.
+    var allRepositories: [ListedRepository] { repositories + standalone }
+
     /// The repositories grouped by organization, as the sidebar lists them.
     var groups: RepositoryGroups { RepositoryGroups(repositories) }
 
@@ -107,7 +117,8 @@ public final class RepositoryList {
         Task { await readDefaultIdentity() }
         // Chosen before any opens, since opening one that moved changes its path.
         let first = showing.union(lastSelection.map { [$0.repository] } ?? [])
-        let early = repositories.filter { first.contains($0.path) }
+        // Standalone windows that macOS restored hold theirs already.
+        let early = repositories.filter { first.contains($0.path) } + standalone
         let later = repositories.filter { !first.contains($0.path) }
         let opening = early.map { repository in Task { await self.open(repository, git: git) } }
         await Self.waitForAll(opening, atMost: headStart)
@@ -158,13 +169,13 @@ public final class RepositoryList {
     }
 
     func repository(at path: String) -> ListedRepository? {
-        repositories.first { $0.path == path }
+        repositories.first { $0.path == path } ?? standalone.first { $0.path == path }
     }
 
     /// The main folders of the open repositories that jj shares, where
     /// Claude Code's worktrees become jj workspaces (decision 160).
     var jjFolders: [String] {
-        repositories.compactMap { $0.session?.location.isJJ == true ? $0.folder : nil }
+        allRepositories.compactMap { $0.session?.location.isJJ == true ? $0.folder : nil }
     }
 
     /// The listed worktree that a folder is in: the worktree whose folder it
@@ -244,11 +255,18 @@ public final class RepositoryList {
         guard let git else { throw RepositoryListError.gitNotFound }
         let found = try await RepositoryLocation.find(containing: folder, git: git)
         let selection = WorktreeSelection(repository: found.commonDirectory, worktree: found.worktree ?? found.commonDirectory)
-        if let listed = repository(at: found.commonDirectory) {
+        if let listed = repositories.first(where: { $0.path == found.commonDirectory }) {
             setExpanded(true, listed)
             // The folder may be a worktree that was added since the list
             // last looked.
             await refresh(listed, git: git)
+            return selection
+        }
+        // One that a standalone window shows joins the sidebar with the
+        // session it has.
+        if let shown = standalone.first(where: { $0.path == found.commonDirectory }) {
+            list(shown)
+            await refresh(shown, git: git)
             return selection
         }
 
@@ -262,9 +280,15 @@ public final class RepositoryList {
             await session.close()
             throw error
         }
-        // Another window may have added it while git was running.
-        if repository(at: found.commonDirectory) != nil {
+        // Another window may have added it while git was running, or shown
+        // it in a standalone window.
+        if repositories.contains(where: { $0.path == found.commonDirectory }) {
             await session.close()
+            return selection
+        }
+        if let shown = standalone.first(where: { $0.path == found.commonDirectory }) {
+            await session.close()
+            list(shown)
             return selection
         }
         let repository = ListedRepository(saved: RepositoryStore.SavedRepository(
@@ -281,6 +305,60 @@ public final class RepositoryList {
         listen(to: session, for: repository)
         look(at: repository, session: session)
         return selection
+    }
+
+    /// Moves a repository that standalone windows show into the sidebar.
+    private func list(_ repository: ListedRepository) {
+        standalone.removeAll { $0 === repository }
+        if repository.bookmark == nil { repository.bookmark = Self.bookmark(for: repository.path) }
+        repositories.append(repository)
+        save()
+    }
+
+    // MARK: - Standalone windows
+
+    /// The worktree that `folder` is in, for a standalone window to show,
+    /// without adding its repository to the sidebar (decision 169). The
+    /// window then holds the repository, which opens it if it isn't open.
+    func standaloneSelection(containing folder: String) async throws -> WorktreeSelection {
+        guard let git else { throw RepositoryListError.gitNotFound }
+        let found = try await RepositoryLocation.find(containing: folder, git: git)
+        // The folder may be a worktree that was added since the list last
+        // looked.
+        if let known = repository(at: found.commonDirectory) { await refresh(known, git: git) }
+        return WorktreeSelection(repository: found.commonDirectory, worktree: found.worktree ?? found.commonDirectory)
+    }
+
+    /// Keeps the repository at `path` open while a standalone window shows
+    /// it, until the window lets go with `release(_:)`. One that the sidebar
+    /// lists is open already. Any other opens without being listed, now, or
+    /// once the list has a git.
+    func hold(_ path: String) {
+        holds[path, default: 0] += 1
+        guard repository(at: path) == nil else { return }
+        let repository = ListedRepository(saved: RepositoryStore.SavedRepository(path: path, bookmark: nil, isExpanded: true))
+        standalone.append(repository)
+        guard let git else { return }
+        Task {
+            await open(repository, git: git)
+            await finishLooking(at: repository)
+        }
+    }
+
+    /// Lets go of a repository a standalone window held. Once no window
+    /// holds one that the sidebar doesn't list, its session closes.
+    func release(_ path: String) {
+        guard let count = holds[path] else { return }
+        guard count <= 1 else {
+            holds[path] = count - 1
+            return
+        }
+        holds[path] = nil
+        guard let index = standalone.firstIndex(where: { $0.path == path }) else { return }
+        let repository = standalone.remove(at: index)
+        if case .open(let session) = repository.state {
+            Task { await session.close() }
+        }
     }
 
     /// Lists the clones that could be added: the ones in the folders that
@@ -369,7 +447,10 @@ public final class RepositoryList {
     /// Takes the repository out of the list and closes its session.
     func remove(_ repository: ListedRepository) {
         repositories.removeAll { $0 === repository }
-        if case .open(let session) = repository.state {
+        // A standalone window that shows it keeps it open.
+        if holds[repository.path] != nil {
+            standalone.append(repository)
+        } else if case .open(let session) = repository.state {
             Task { await session.close() }
         }
         if lastSelection?.repository == repository.path {
@@ -535,14 +616,14 @@ public final class RepositoryList {
     /// the repositories that couldn't be opened. It returns once it has looked
     /// at all of them.
     func refresh() async {
-        await refresh(repositories)
+        await refresh(allRepositories)
     }
 
     /// Does what `refresh()` does for the repositories whose sessions aren't
     /// watching them, which is all that Roga becoming active needs, because
     /// the others say what changed as it happens.
     func refreshUnwatched() async {
-        await refresh(repositories.filter { !($0.session?.isWatching ?? false) })
+        await refresh(allRepositories.filter { !($0.session?.isWatching ?? false) })
     }
 
     private func refresh(_ repositories: [ListedRepository]) async {
@@ -644,7 +725,7 @@ public final class RepositoryList {
     private func readIdentitiesAgain() async {
         identityFiles.noteDates()
         await readDefaultIdentity()
-        for repository in repositories {
+        for repository in allRepositories {
             if let session = repository.session { await readIdentity(of: repository, session: session) }
         }
     }
@@ -985,7 +1066,7 @@ public final class RepositoryList {
                 try? await session.repairWorktrees()
             }
             let worktrees = try await session.worktrees()
-            guard repositories.contains(where: { $0 === repository }) else {
+            guard allRepositories.contains(where: { $0 === repository }) else {
                 await session.close()
                 return
             }

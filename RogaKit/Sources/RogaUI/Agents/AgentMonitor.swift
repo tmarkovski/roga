@@ -714,7 +714,7 @@ public final class AgentMonitor {
     private func placedMarks(in list: RepositoryList) -> [String: [Mark]] {
         let marks = marks
         let foldersVersion = foldersVersion
-        let worktrees = list.repositories.flatMap { repository in
+        let worktrees = list.allRepositories.flatMap { repository in
             repository.worktrees.lazy.filter { !$0.isBare && !$0.isPrunable }.map(\.path)
         }
         if let placement, placement.marksVersion == marksVersion, placement.foldersVersion == foldersVersion, placement.worktrees == worktrees {
