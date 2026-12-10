@@ -68,6 +68,7 @@ enum SettingsGroup: CaseIterable {
     case agents
     case generate
     case agentStatus
+    case jjWorkspaces
 
     var title: String {
         switch self {
@@ -83,6 +84,7 @@ enum SettingsGroup: CaseIterable {
         case .generate: "Commit messages"
         case .agents: "Agents"
         case .agentStatus: "Status"
+        case .jjWorkspaces: "jj workspaces"
         }
     }
 
@@ -91,7 +93,7 @@ enum SettingsGroup: CaseIterable {
         case .openIn, .updates: .general
         case .interface, .motion, .lists: .appearance
         case .installation, .identity, .signing, .background: .git
-        case .agents, .generate, .agentStatus: .agents
+        case .agents, .generate, .agentStatus, .jjWorkspaces: .agents
         }
     }
 
@@ -120,7 +122,7 @@ enum SettingsGroup: CaseIterable {
     var showsHeading: Bool {
         switch self {
         case .installation, .identity, .agents, .generate, .agentStatus: true
-        case .openIn, .updates, .interface, .motion, .lists, .signing, .background: false
+        case .openIn, .updates, .interface, .motion, .lists, .signing, .background, .jjWorkspaces: false
         }
     }
 
@@ -146,7 +148,7 @@ enum SettingsGroup: CaseIterable {
     /// The groups Settings shows, in order, with what's about agents only
     /// while Roga uses them (decision 89).
     static func shown(usesAgents: Bool = true) -> [SettingsGroup] {
-        allCases.filter { $0.isShown && (usesAgents || ($0 != .generate && $0 != .agentStatus)) }
+        allCases.filter { $0.isShown && (usesAgents || ![.generate, .agentStatus, .jjWorkspaces].contains($0)) }
     }
 
     /// What a search finds: each group Settings shows that has a setting
@@ -192,6 +194,7 @@ enum SettingsItem: CaseIterable {
     case instructions
     case hooks
     case marksLegend
+    case makesJJWorkspaces
 
     var group: SettingsGroup {
         switch self {
@@ -207,6 +210,7 @@ enum SettingsItem: CaseIterable {
         case .matchesStyle, .instructions: .generate
         case .usesAgents, .agentList, .defaultAgent: .agents
         case .hooks, .marksLegend: .agentStatus
+        case .makesJJWorkspaces: .jjWorkspaces
         }
     }
 
@@ -239,6 +243,7 @@ enum SettingsItem: CaseIterable {
         case .defaultAgent: "Default agent"
         case .hooks: "Hooks"
         case .marksLegend: "Status indicators"
+        case .makesJJWorkspaces: "Create Claude Code's worktrees as jj workspaces"
         case .keepsCommitGraphCurrent: "Keep commit-graph files up to date"
         }
     }
@@ -286,6 +291,8 @@ enum SettingsItem: CaseIterable {
             "Use a coding agent to generate commit messages, resolve conflicts and fix Git errors. Agent status appears in the sidebar."
         case .keepsCommitGraphCurrent:
             "Runs git commit-graph write in the background, without changing Git configuration."
+        case .makesJJWorkspaces:
+            "In repositories that use jj. Saved in each repository's .claude/settings.local.json."
         case .gitProgram, .agentList, .hooks, .marksLegend, .identityName, .identityEmail, .signsCommits,
              .signingFormat, .signingKey:
             ""
@@ -333,6 +340,7 @@ enum SettingsItem: CaseIterable {
         case .defaultAgent: ["Claude Code", "Codex", "Generate", "Resolve", "Fix", "conflicts", "commit message"]
         case .hooks: ["Install", "Remove", "roga-hooks", "plugin", "Claude Code", "Codex", "Agent status", "sidebar"]
         case .marksLegend: ["Working", "Finished", "Waiting", "approval", "response", "sidebar"]
+        case .makesJJWorkspaces: ["Jujutsu", "worktree", "workspace", "roga-jj-workspaces", "plugin", "Claude Code", "WorktreeCreate", "hooks"]
         default: []
         }
     }
@@ -593,6 +601,8 @@ struct SettingsSheet: View {
             AgentListSection(items: items, namesPage: namesPage, show: show)
         case .agentStatus:
             AgentStatusSection(items: items, namesPage: namesPage)
+        case .jjWorkspaces:
+            JJWorkspacesSection(namesPage: namesPage)
         case .interface, .motion, .lists, .background:
             if namesPage {
                 SettingsSection(title: group.title) {
@@ -747,8 +757,9 @@ struct SettingsSheet: View {
                 Toggle(item.title, isOn: $keepsCommitGraphCurrent)
                     .toggleStyle(.settings)
             case .terminal, .checksForUpdates, .downloadsUpdates, .gitProgram, .matchesStyle, .instructions,
-                 .usesAgents, .agentList, .defaultAgent, .hooks, .marksLegend, .codeFont, .identityName, .identityEmail,
-                 .signsCommits, .signingFormat, .signingKey, .identityRepositories, .checksSignatures:
+                 .usesAgents, .agentList, .defaultAgent, .hooks, .marksLegend, .makesJJWorkspaces, .codeFont,
+                 .identityName, .identityEmail, .signsCommits, .signingFormat, .signingKey, .identityRepositories,
+                 .checksSignatures:
                 // The General and Agents pages and Git's own sections draw
                 // their own, and the code font's row has two controls.
                 EmptyView()

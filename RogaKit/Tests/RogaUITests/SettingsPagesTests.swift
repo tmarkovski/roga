@@ -900,7 +900,12 @@ struct SettingsPagesTests {
         #expect(found("response") == [.marksLegend])
         // A page's name finds everything on it.
         #expect(Set(found("Agents")).isSuperset(of: [.usesAgents, .agentList, .defaultAgent, .hooks, .marksLegend]))
-        #expect(SettingsGroup.allCases.filter { $0.page == .agents } == [.agents, .generate, .agentStatus])
+        #expect(SettingsGroup.allCases.filter { $0.page == .agents } == [.agents, .generate, .agentStatus, .jjWorkspaces])
+        // The jj workspaces switch is found by what it is and where it's
+        // saved (decision 166).
+        #expect(found("Jujutsu") == [.makesJJWorkspaces])
+        #expect(found("settings.local.json") == [.makesJJWorkspaces])
+        #expect(found("roga-jj-workspaces") == [.makesJJWorkspaces])
         #expect(found("Resolve").contains(.defaultAgent))
         #expect(found("model").contains(.agentList))
     }
@@ -911,6 +916,7 @@ struct SettingsPagesTests {
         #expect(SettingsGroup.shown(usesAgents: false).filter { $0.page == .agents } == [.agents])
         #expect(!SettingsGroup.shown(usesAgents: false).contains(.generate))
         #expect(!SettingsGroup.shown(usesAgents: false).contains(.agentStatus))
+        #expect(!SettingsGroup.shown(usesAgents: false).contains(.jjWorkspaces))
         #expect(SettingsGroup.found("Agents", usesAgents: false).map(\.items) == [[.usesAgents]])
         #expect(SettingsGroup.found("Custom instructions", usesAgents: false).isEmpty)
         #expect(SettingsGroup.found("Custom instructions").map(\.group) == [.generate])

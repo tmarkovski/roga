@@ -32,9 +32,14 @@ enum AgentPreferences {
     /// The instructions for the message's style. While it's absent, they're
     /// Roga's own, `CommitMessagePrompt.defaultStyle`.
     static let instructionsKey = "generateInstructions"
+    /// Whether Claude Code's worktrees become jj workspaces in the
+    /// repositories jj shares, through the plugin Roga turns on in each one
+    /// (decision 166). A Bool, off unless someone turned it on.
+    static let makesJJWorkspacesKey = "makesJJWorkspaces"
     /// The main folders of the repositories where Roga turned on the plugin
     /// that makes Claude Code's worktrees jj workspaces, as an array of
-    /// paths, so that it does that by itself only once in each (decision 160).
+    /// paths, so that it does that by itself only once in each (decision
+    /// 160). Turning the switch off empties it.
     static let jjWorkspacesKey = "jjWorkspacesTurnedOn"
 
     /// The program someone chose for an agent, as a path. While it's absent,
@@ -54,6 +59,11 @@ enum AgentPreferences {
     /// Whether Roga uses agents.
     static func usesAgents(in defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: usesAgentsKey) as? Bool ?? true
+    }
+
+    /// Whether Claude Code's worktrees become jj workspaces.
+    static func makesJJWorkspaces(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: makesJJWorkspacesKey) as? Bool ?? false
     }
 
     /// Whether Generate sends recent subjects.

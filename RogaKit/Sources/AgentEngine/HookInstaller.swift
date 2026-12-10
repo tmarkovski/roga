@@ -172,17 +172,16 @@ public struct HookInstaller: Sendable {
     /// points it at this one instead, but Codex's `marketplace add` fails until
     /// the other copy's is removed (see `HookStatus.anotherCopy`).
     public func installCommands(_ kind: AgentKind, executable: String) -> [ProgramCommand] {
-        let folder = Self.plainPath(pluginsFolder)
         switch kind {
         case .claude:
             return [
-                command(kind, executable, ["plugin", "marketplace", "add", folder]),
+                marketplaceAddCommand(kind, executable: executable),
                 command(kind, executable, ["plugin", "install", HookPlugin.pluginID, "--scope", "user"]),
                 command(kind, executable, ["plugin", "update", HookPlugin.pluginID, "--scope", "user"]),
             ]
         case .codex:
             return [
-                command(kind, executable, ["plugin", "marketplace", "add", folder]),
+                marketplaceAddCommand(kind, executable: executable),
                 command(kind, executable, ["plugin", "add", HookPlugin.pluginID]),
             ]
         case .opencode:
@@ -194,21 +193,29 @@ public struct HookInstaller: Sendable {
 
     /// The exact commands Remove runs, in order. Removing the marketplace
     /// after the plugin leaves nothing of Roga's in the agent.
-    public func removeCommands(_ kind: AgentKind, executable: String) -> [ProgramCommand] {
+    ///
+    /// - Parameter keepingMarketplace: Whether the marketplace stays, as it
+    ///   does in Claude Code while the jj workspaces plugin is on, which
+    ///   comes from the same marketplace (decision 166).
+    public func removeCommands(_ kind: AgentKind, executable: String, keepingMarketplace: Bool = false) -> [ProgramCommand] {
+        let removal: ProgramCommand
         switch kind {
-        case .claude:
-            [
-                command(kind, executable, ["plugin", "uninstall", HookPlugin.pluginID, "--scope", "user"]),
-                command(kind, executable, ["plugin", "marketplace", "remove", HookPlugin.marketplaceName]),
-            ]
-        case .codex:
-            [
-                command(kind, executable, ["plugin", "remove", HookPlugin.pluginID]),
-                command(kind, executable, ["plugin", "marketplace", "remove", HookPlugin.marketplaceName]),
-            ]
-        case .opencode:
-            []
+        case .claude: removal = command(kind, executable, ["plugin", "uninstall", HookPlugin.pluginID, "--scope", "user"])
+        case .codex: removal = command(kind, executable, ["plugin", "remove", HookPlugin.pluginID])
+        case .opencode: return []
         }
+        return [removal] + (keepingMarketplace ? [] : [marketplaceRemoveCommand(kind, executable: executable)])
+    }
+
+    /// The command that adds the `roga` marketplace from this copy's folder.
+    /// Adding it again from the same folder succeeds.
+    func marketplaceAddCommand(_ kind: AgentKind, executable: String) -> ProgramCommand {
+        command(kind, executable, ["plugin", "marketplace", "add", Self.plainPath(pluginsFolder)])
+    }
+
+    /// The command that removes the `roga` marketplace.
+    func marketplaceRemoveCommand(_ kind: AgentKind, executable: String) -> ProgramCommand {
+        command(kind, executable, ["plugin", "marketplace", "remove", HookPlugin.marketplaceName])
     }
 
     /// The command that lists the agent's plugins, which `status` reads.
@@ -276,8 +283,8 @@ public struct HookInstaller: Sendable {
     /// - Throws: `HookInstallError` with the failing command and what it
     ///   printed, or `CancellationError`.
     @concurrent
-    public func remove(_ kind: AgentKind, executable: String) async throws {
-        for command in removeCommands(kind, executable: executable) {
+    public func remove(_ kind: AgentKind, executable: String, keepingMarketplace: Bool = false) async throws {
+        for command in removeCommands(kind, executable: executable, keepingMarketplace: keepingMarketplace) {
             try await run(command, toleratingAbsence: true)
         }
     }
@@ -334,8 +341,8 @@ public struct HookInstaller: Sendable {
     // MARK: - jj workspaces
 
     /// The command that turns the workspaces plugin on in a repository jj
-    /// shares, run in its main folder (decision 160). Claude Code installs it
-    /// at local scope, which it records in that folder's
+    /// shares, run in its main folder (decisions 160 and 166). Claude Code
+    /// installs it at local scope, which it records in that folder's
     /// `.claude/settings.local.json`, and sessions in every worktree of the
     /// repository read it from there.
     public func workspacesOnCommand(in folder: String, executable: String) -> ProgramCommand {
@@ -352,25 +359,44 @@ public struct HookInstaller: Sendable {
         return command
     }
 
-    /// Turns the workspaces plugin on in each repository, by its main folder,
-    /// in turn, and stops at the first that fails.
+    /// The commands that turn the workspaces plugin on in each repository,
+    /// by its main folder: adding the `roga` marketplace first, since the
+    /// switch works whether or not Roga's status hooks are installed
+    /// (decision 166), then installing the plugin in each. Nothing, for no
+    /// repositories.
+    public func workspacesOnCommands(in folders: [String], executable: String) -> [ProgramCommand] {
+        guard !folders.isEmpty else { return [] }
+        return [marketplaceAddCommand(.claude, executable: executable)]
+            + folders.map { workspacesOnCommand(in: $0, executable: executable) }
+    }
+
+    /// The commands that turn the workspaces plugin off in each repository,
+    /// then remove the `roga` marketplace when `removingMarketplace` says to,
+    /// which is when Roga's status hooks aren't installed either.
+    public func workspacesOffCommands(in folders: [String], executable: String, removingMarketplace: Bool) -> [ProgramCommand] {
+        folders.map { workspacesOffCommand(in: $0, executable: executable) }
+            + (removingMarketplace ? [marketplaceRemoveCommand(.claude, executable: executable)] : [])
+    }
+
+    /// Runs `workspacesOnCommands` in turn, and stops at the first that
+    /// fails.
     ///
     /// - Throws: `HookInstallError`, or `CancellationError`.
     @concurrent
     public func turnOnWorkspaces(in folders: [String], executable: String) async throws {
-        for folder in folders {
-            try await run(workspacesOnCommand(in: folder, executable: executable), toleratingAbsence: false)
+        for command in workspacesOnCommands(in: folders, executable: executable) {
+            try await run(command, toleratingAbsence: false)
         }
     }
 
-    /// Turns the workspaces plugin off in each repository in turn. One where
-    /// it's already off counts as done.
+    /// Runs `workspacesOffCommands` in turn. A repository where the plugin is
+    /// already off, or a marketplace that's already gone, counts as done.
     ///
     /// - Throws: `HookInstallError`, or `CancellationError`.
     @concurrent
-    public func turnOffWorkspaces(in folders: [String], executable: String) async throws {
-        for folder in folders {
-            try await run(workspacesOffCommand(in: folder, executable: executable), toleratingAbsence: true)
+    public func turnOffWorkspaces(in folders: [String], executable: String, removingMarketplace: Bool = false) async throws {
+        for command in workspacesOffCommands(in: folders, executable: executable, removingMarketplace: removingMarketplace) {
+            try await run(command, toleratingAbsence: true)
         }
     }
 

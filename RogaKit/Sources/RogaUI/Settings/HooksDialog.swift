@@ -186,7 +186,6 @@ struct HooksDialog: View {
             return [
                 ("roga-hooks", "Plugin stored in Roga's Application Support folder."),
                 (file, "Register and enable the plugin using \(name)'s CLI."),
-            ] + workspacesFact(request, agents: agents) + [
                 ("Remove", removal),
             ]
         case .remove:
@@ -198,31 +197,8 @@ struct HooksDialog: View {
             return [
                 ("roga-hooks", "Uninstalled from \(name). Plugin files remain in Roga's Application Support folder."),
                 (file, loses),
-            ] + workspacesFact(request, agents: agents) + [
                 ("Install…", "Reinstall to restore sidebar status updates."),
             ]
-        }
-    }
-
-    /// The row about jj workspaces, for Claude Code while there are open
-    /// repositories that jj shares to turn them on or off in (decision 160).
-    static func workspacesFact(_ request: Request, agents: AgentProvider) -> [(name: String, what: String)] {
-        guard request.kind == .claude else { return [] }
-        switch request.action {
-        case .install:
-            let count = agents.workspacesToTurnOn.count
-            guard count > 0 else { return [] }
-            return [(
-                count == 1 ? "1 jj repository" : "\(count) jj repositories",
-                "Claude Code's new worktrees there become jj workspaces. The setting goes in .claude/settings.local.json."
-            )]
-        case .remove:
-            let count = agents.workspacesToTurnOff.count
-            guard count > 0 else { return [] }
-            return [(
-                count == 1 ? "1 jj repository" : "\(count) jj repositories",
-                "Claude Code's new worktrees there are git worktrees again. Existing jj workspaces stay."
-            )]
         }
     }
 
@@ -278,7 +254,7 @@ struct HooksDialog: View {
             case .remove: agents.removeCommands(kind) ?? []
             }
         }
-        var lines = commands(request.kind).flatMap { Self.lines(for: $0, agents: agents) }
+        var lines = commands(request.kind).map { Self.line(for: $0, agents: agents) }
         if request.action == .install, let other = request.offers {
             for command in commands(other) {
                 let showsPath = agents.showsPath(command.executable)
@@ -288,13 +264,10 @@ struct HooksDialog: View {
         return lines
     }
 
-    /// A command's line, after a comment naming the folder it runs in when
-    /// it has one of its own, as the commands that turn jj workspaces on or
-    /// off in a repository do (decision 160).
-    static func lines(for command: ProgramCommand, agents: AgentProvider) -> [TerminalLine] {
-        let line = TerminalLine.program(command, showsPath: agents.showsPath(command.executable))
-        guard let folder = command.directory else { return [line] }
-        return [.comment("In " + ProgramSource.abbreviated(folder)), line]
+    /// A command's line, with the program's path when its name alone
+    /// wouldn't find it.
+    static func line(for command: ProgramCommand, agents: AgentProvider) -> TerminalLine {
+        .program(command, showsPath: agents.showsPath(command.executable))
     }
 
     /// The agents whose commands failed, in the order they ran, and how. The

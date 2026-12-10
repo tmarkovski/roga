@@ -8,9 +8,10 @@ import SwiftUI
 /// Settings › Agents (decision 89): Use agents, which turns everything about
 /// agents on or off, and while it's on, the agents Roga found and the ones
 /// someone added as commands, the default agent that Generate, Resolve and
-/// Fix run, how Generate writes a commit message (decision 110), and Status,
+/// Fix run, how Generate writes a commit message (decision 110), Status,
 /// the hooks through which Claude Code and Codex tell Roga what they're
-/// doing, for the sidebar's marks.
+/// doing, for the sidebar's marks, and the switch that makes Claude Code's
+/// worktrees jj workspaces (decision 166).
 struct AgentsPage: View {
     let show: (SettingsDestination) -> Void
     @Environment(AgentProvider.self) private var agents
@@ -27,6 +28,7 @@ struct AgentsPage: View {
                 AgentListSection(show: show)
                 CommitSection()
                 AgentStatusSection()
+                JJWorkspacesSection()
             }
         }
     }
@@ -314,6 +316,55 @@ struct AgentStatusSection: View {
 
     private func open(_ kind: AgentKind, _ action: HooksDialog.Action) {
         dialog = HooksDialog.Request(kind: kind, action: action, offers: HooksDialog.otherAgent(for: kind, action: action, agents: agents))
+    }
+}
+
+/// The switch that makes Claude Code's worktrees jj workspaces in the
+/// repositories jj shares (decision 166), leading a group of its own, with
+/// how turning it on or off last failed under it, and Try Again. Search
+/// shows it too.
+struct JJWorkspacesSection: View {
+    var namesPage = false
+    @Environment(AgentProvider.self) private var agents
+
+    var body: some View {
+        if namesPage {
+            SettingsSection(title: SettingsGroup.jjWorkspaces.title) {
+                Text(SettingsPage.agents.title)
+                    .foregroundStyle(SettingsColors.note)
+            } content: {
+                row
+                failure
+            }
+        } else {
+            SettingsLeadGroup {
+                row
+            } rest: {
+                failure
+            }
+        }
+    }
+
+    private var row: some View {
+        let item = SettingsItem.makesJJWorkspaces
+        return SettingsRow(title: item.title, help: AgentSummaries.workspacesHelp(agents.workspacesBlock)) {
+            Toggle(item.title, isOn: Binding { agents.makesJJWorkspaces } set: { agents.setMakesJJWorkspaces($0) })
+                .toggleStyle(.settings)
+                // It waits while Claude Code turns the plugin on or off, so
+                // that one flip finishes before the next starts.
+                .disabled(agents.workspacesBlock != nil || agents.workspacesWork?.isWorking == true)
+        }
+    }
+
+    @ViewBuilder private var failure: some View {
+        if let words = AgentSummaries.workspacesFailure(agents.workspacesWork) {
+            SettingsNotice(text: words) {
+                Button("Try Again") {
+                    agents.applyJJWorkspaces()
+                }
+                .buttonStyle(.settings(small: true))
+            }
+        }
     }
 }
 
@@ -658,6 +709,26 @@ enum AgentSummaries {
         if hours < 24 { return count(hours, "hour") + " ago" }
         let days = hours / 24
         return days == 1 ? "yesterday" : "\(days) days ago"
+    }
+
+    /// The words under the jj workspaces switch: where it applies and where
+    /// it's saved, or what it needs that Roga didn't find.
+    static func workspacesHelp(_ block: AgentProvider.WorkspacesBlock?) -> String {
+        switch block {
+        case nil: SettingsItem.makesJJWorkspaces.help
+        case .noClaudeCode?: "Requires Claude Code."
+        case .noJJ?: "Requires jj."
+        case .noHelper?: "Couldn't find the helper needed to install hooks."
+        }
+    }
+
+    /// How turning jj workspaces on or off last failed, naming the
+    /// repository it failed in, then Claude Code's own words, or nil when it
+    /// didn't fail.
+    static func workspacesFailure(_ work: AgentProvider.WorkspacesWork?) -> String? {
+        guard case .failed(let turningOn, let folder, let words)? = work else { return nil }
+        let place = folder.map { " in " + ($0 as NSString).lastPathComponent } ?? ""
+        return "Couldn't turn jj workspaces \(turningOn ? "on" : "off")\(place): \(sentence(abbreviatingPaths(in: words)))"
     }
 
     /// Why the sidebar can't show marks, or nil when it can.

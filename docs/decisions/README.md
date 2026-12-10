@@ -167,12 +167,13 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [157](0157-describe-a-jj-workspaces-working-copy-with-an-agent.md) | Describe a jj workspace's working copy with an agent | Accepted |
 | [158](0158-make-or-move-a-bookmark-from-a-changes-menu-in-a-jj-workspace.md) | Make or move a bookmark from a change's menu in a jj workspace | Accepted |
 | [159](0159-draw-changes-jj-wont-rewrite-as-diamonds.md) | Draw changes jj won't rewrite as diamonds, and stress every change ID's prefix | Accepted |
-| [160](0160-make-claude-codes-worktrees-jj-workspaces-in-repositories-jj-shares.md) | Make Claude Code's worktrees jj workspaces in repositories jj shares | Accepted |
+| [160](0160-make-claude-codes-worktrees-jj-workspaces-in-repositories-jj-shares.md) | Make Claude Code's worktrees jj workspaces in repositories jj shares | How the plugin is turned on and off replaced by a switch of its own by [166](0166-a-switch-for-jj-workspaces-apart-from-claude-codes-status-hooks.md) |
 | [161](0161-show-an-agents-icon-in-place-of-its-name.md) | Show an agent's icon in place of its name | Its rule that Settings, setup and menus keep the names changed to show the icon beside the name by [165](0165-show-an-agents-icon-beside-its-name-where-its-set-up.md) |
 | [162](0162-set-jjs-identity-and-signing-from-the-identity-popover.md) | Set jj's identity and signing from the identity popover | Accepted |
 | [163](0163-update-the-workspaces-an-edit-moves-and-say-when-one-is-stale-in-the-branch-row.md) | Update the workspaces an edit moves, and say when one is stale in the branch row | Accepted |
 | [164](0164-support-opencode-with-its-status-from-its-servers-events.md) | Support OpenCode, with its status from its server's events | Accepted |
 | [165](0165-show-an-agents-icon-beside-its-name-where-its-set-up.md) | Show an agent's icon beside its name where it's set up | Accepted |
+| [166](0166-a-switch-for-jj-workspaces-apart-from-claude-codes-status-hooks.md) | A switch for jj workspaces, apart from Claude Code's status hooks | Accepted |
 | [167](0167-require-macos-15-or-later.md) | Require macOS 15 or later | Accepted |
 | [168](0168-name-the-chosen-terminal-in-open-in.md) | Name the chosen terminal in Open in | Accepted |
 | [169](0169-open-a-repository-from-the-terminal-with-roga.md) | Open a repository from the terminal with `roga` | Accepted |
