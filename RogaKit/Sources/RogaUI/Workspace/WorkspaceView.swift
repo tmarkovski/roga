@@ -13,9 +13,26 @@ import SwiftUI
 public struct WorkspaceWindow: Codable, Hashable, Sendable {
     public var id = UUID()
     public var selection: WorktreeSelection?
+    /// Whether the window shows one repository with no sidebar, as
+    /// `roga --standalone` asks for (decision 169).
+    public var isStandalone = false
 
-    public init(selection: WorktreeSelection? = nil) {
+    public init(selection: WorktreeSelection? = nil, isStandalone: Bool = false) {
         self.selection = selection
+        self.isStandalone = isStandalone
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, selection, isStandalone
+    }
+
+    /// Windows saved before standalone windows existed have no
+    /// `isStandalone`, and come back as main windows.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        selection = try container.decodeIfPresent(WorktreeSelection.self, forKey: .selection)
+        isStandalone = try container.decodeIfPresent(Bool.self, forKey: .isStandalone) ?? false
     }
 }
 
@@ -200,6 +217,16 @@ public struct WorkspaceView: View {
     /// shows.
     @Environment(IssueReportRequest.self) private var issueReportRequest: IssueReportRequest?
     @Environment(\.openURL) private var openURL
+    /// Folders asked for from outside Roga, such as by `roga` in a terminal
+    /// (decision 169).
+    @Environment(FolderRequests.self) private var folderRequests: FolderRequests?
+    /// The folder this window took from them and is finding the worktree of.
+    @State private var folderRequest: FolderRequests.Request?
+    /// The NSWindow the view is in, for bringing it to the front once it shows
+    /// the folder asked for.
+    @State private var hostWindow = HostWindow()
+    /// Whether the window is among the ones `folderRequests` sends folders to.
+    @State private var takesFolderRequests = false
 
     public init(window: Binding<WorkspaceWindow?>) {
         _window = window
@@ -216,7 +243,9 @@ public struct WorkspaceView: View {
     }
 
     public var body: some View {
-        Group {
+        // On the window rather than the workspace, so that a folder asked
+        // for while setup shows waits in this window for setup to end.
+        takingFolderRequests(Group {
             // Setup fades out before the app fades in, since the two are
             // laid out differently and neither reads through the other.
             if setup.isShowing {
@@ -226,7 +255,7 @@ public struct WorkspaceView: View {
                 workspace
                     .transition(SetupMotion.fade)
             }
-        }
+        })
         .frame(minWidth: 720, minHeight: 480)
         .background(WindowFitsScreen())
         // Roga's own traffic lights, in the title row's middle (decision 96).
@@ -270,7 +299,8 @@ public struct WorkspaceView: View {
             // The repositories open with one git and keep it, so they wait
             // for setup, where someone may choose another.
             if !setup.isShowing {
-                await list.connect(git: git, showing: Set([window?.selection?.repository].compactMap(\.self)))
+                let requested = folderRequest.flatMap { list.listedRepositoryPath(holding: $0.folder) }
+                await list.connect(git: git, showing: Set([window?.selection?.repository, requested].compactMap(\.self)))
             }
         }
         // Claude Code's worktrees become jj workspaces in the repositories
@@ -278,6 +308,84 @@ public struct WorkspaceView: View {
         .onChange(of: list.jjFolders, initial: true) { _, folders in
             agents.setJJRepositories(folders)
         }
+    }
+
+    /// Takes folders asked for from outside Roga that are sent to this
+    /// window, and shows each one (decision 169).
+    private func takingFolderRequests(_ content: some View) -> some View {
+        content
+            .onAppear { startTakingFolderRequests() }
+            .onDisappear {
+                takesFolderRequests = false
+                if let id = window?.id { folderRequests?.windowDisappeared(id) }
+            }
+            .background {
+                WindowReader { found in
+                    hostWindow.window = found
+                    if let id = window?.id { folderRequests?.window(id, is: found) }
+                }
+            }
+            .onChange(of: folderRequests?.pending, initial: true) {
+                if let id = window?.id, let request = folderRequests?.take(for: id) { take(request) }
+            }
+            .task(id: FolderRequestTurn(request: folderRequest, isConnected: list.isConnected)) {
+                guard let request = folderRequest, list.isConnected else { return }
+                await show(request)
+            }
+    }
+
+    /// Tells `folderRequests` about the window. A new window, which shows
+    /// nothing yet, may take a folder that waits for one. It's called from
+    /// the window's `onAppear` and the workspace's, whichever SwiftUI calls
+    /// first, so that the workspace doesn't show the worktree selected last
+    /// in a window that is about to show a folder.
+    private func startTakingFolderRequests() {
+        guard !takesFolderRequests, let folderRequests else { return }
+        takesFolderRequests = true
+        if window == nil { window = WorkspaceWindow() }
+        guard let id = window?.id,
+              let request = folderRequests.windowAppeared(id, window: hostWindow.window, isNew: window?.selection == nil, isStandalone: window?.isStandalone == true)
+        else { return }
+        take(request)
+    }
+
+    /// Starts showing a folder asked for from outside Roga. A standalone
+    /// request turns the window into a standalone window, which only the
+    /// window SwiftUI opened at launch, or one opened for the request, is
+    /// sent.
+    private func take(_ request: FolderRequests.Request) {
+        if request.isStandalone, window?.isStandalone == false {
+            window?.isStandalone = true
+            if let id = window?.id { folderRequests?.windowBecameStandalone(id) }
+        }
+        folderRequest = request
+    }
+
+    /// Shows the worktree a folder asked for from outside Roga is in, adding
+    /// its repository to the sidebar if it isn't there, and brings the window
+    /// to the front. A folder git can't open is explained in a dialog, as
+    /// File › Open… explains it.
+    private func show(_ request: FolderRequests.Request) async {
+        defer { folderRequest = nil }
+        do {
+            var found = list.worktree(containing: request.folder)
+            if found == nil { found = try await list.add(folder: request.folder) }
+            selection.wrappedValue = found
+            if let shown = hostWindow.window {
+                if shown.isMiniaturized { shown.deminiaturize(nil) }
+                shown.makeKeyAndOrderFront(nil)
+            }
+        } catch {
+            if window?.selection == nil { selection.wrappedValue = list.lastSelection }
+            showAlert("Can't open this folder", error)
+        }
+    }
+
+    /// When to look for the worktree of a folder asked for from outside Roga:
+    /// once the window has taken one, and once the list can run git.
+    private struct FolderRequestTurn: Hashable {
+        var request: FolderRequests.Request?
+        var isConnected: Bool
     }
 
     /// When to start what needs git: once there's a git, and again once
@@ -349,9 +457,10 @@ public struct WorkspaceView: View {
         .dialog { tabDeletions.dialog ?? tabRepairs.dialog }
         .navigationTitle(title)
         .onAppear {
+            startTakingFolderRequests()
             // A new window, or one macOS didn't restore, shows the worktree
-            // selected last.
-            if window?.selection == nil { selection.wrappedValue = list.lastSelection }
+            // selected last, unless it's about to show a folder asked for.
+            if window?.selection == nil, folderRequest == nil { selection.wrappedValue = list.lastSelection }
             if settingsRequest?.isPending == true {
                 settingsRequest?.isPending = false
                 showsSettings = true
@@ -479,6 +588,9 @@ public struct WorkspaceView: View {
         case .ready:
             if let selected = window?.selection, let repository = list.repository(at: selected.repository) {
                 detail(repository, selected)
+            } else if folderRequest != nil {
+                ProgressView()
+                    .controlSize(.small)
             } else if list.repositories.isEmpty {
                 ContentUnavailableView {
                     Label("No Repository Open", icon: .folder)
@@ -829,4 +941,10 @@ final class RecentWorktrees {
     func existingModel(for selection: WorktreeSelection) -> RepositoryModel? {
         models[selection]
     }
+}
+
+/// The NSWindow a view is in, kept weakly, so that holding it in a view's
+/// state doesn't keep a closed window alive.
+@MainActor private final class HostWindow {
+    weak var window: NSWindow?
 }

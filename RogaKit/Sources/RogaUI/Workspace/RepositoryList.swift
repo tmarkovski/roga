@@ -191,6 +191,15 @@ public final class RepositoryList {
         return Self.deepest(holding: Self.comparablePath(folder), in: places)
     }
 
+    /// The listed repository whose main folder holds `folder`, which it can
+    /// tell before git has listed any worktrees, so that the repository a
+    /// folder asked for from outside Roga is in opens first at launch
+    /// (decision 97).
+    func listedRepositoryPath(holding folder: String) -> String? {
+        let places = repositories.map { (folder: Self.comparablePath($0.folder), value: $0.path) }
+        return Self.deepest(holding: Self.comparablePath(folder), in: places)
+    }
+
     /// Of some folders, each with what it stands for, what stands for the
     /// deepest one that holds `target`: `target` itself, or a folder it's
     /// under. Both sides have to be comparable already, as
