@@ -17,6 +17,11 @@ enum Palette {
     /// window's content. In the dark it's as close to the sidebar's gray, which
     /// is a step lighter than the content there.
     static let titleRow = gray(light: 0.96, dark: 0.155)
+    /// Behind the sidebar, a shade darker than the panels in the light theme
+    /// and a shade lighter in the dark. It's the gray macOS 27's own sidebar
+    /// showed, which Roga drew on until it drew the sidebar itself (decision
+    /// 170), without the tint that one took from the desktop picture.
+    static let sidebar = gray(light: 0.953, dark: 0.157)
     /// The fill under a row while the pointer is over it. It darkens whatever
     /// is behind it, such as the sidebar's material.
     static let hover = Color.primary.opacity(0.075)
@@ -230,13 +235,22 @@ struct PanelColumns<Leading: View, Trailing: View>: View {
 /// The main content, and a panel beside it that shows and hides, with a thin
 /// line between them that drags to resize the panel. The panel gets narrower
 /// as the window does, to leave the main content its minimum, and goes back to
-/// its width when there's room.
+/// its width when there's room. The refs panel is one on the trailing side,
+/// and the sidebar one on the leading side (decision 170).
 struct SidePanelColumns<Main: View, Side: View>: View {
     let isShown: Bool
     @Binding var width: Double
     let minimumWidth: Double
     let maximumWidth: Double
     let minimumMainWidth: Double
+    /// Which side of the main content the panel is on.
+    var edge = HorizontalEdge.trailing
+    /// Whether the panel stays in the window while it's hidden, closed to no
+    /// width, rather than going. The sidebar does, so that what it's in the
+    /// middle of, such as deleting a worktree and the dialog that says how it
+    /// went, carries on, as it did in macOS's own split view. A hidden panel
+    /// takes no clicks, keys or VoiceOver.
+    var keepsHiddenPanel = false
     @ViewBuilder var main: Main
     /// The panel, given how wide it is.
     @ViewBuilder var side: (Double) -> Side
@@ -252,26 +266,49 @@ struct SidePanelColumns<Main: View, Side: View>: View {
             let widest = max(minimumWidth, min(maximumWidth, geometry.size.width - minimumMainWidth - 1))
             let shownWidth = min(max(draggedWidth ?? width, minimumWidth), widest)
             HStack(spacing: 0) {
+                if edge == .leading {
+                    panel(width: shownWidth)
+                    if isShown { divider(shownWidth: shownWidth, widest: widest) }
+                }
                 main
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if isShown {
-                    PanelDivider(axis: .horizontal) { moved in
-                        let start = widthAtStart ?? shownWidth
-                        widthAtStart = start
-                        draggedWidth = min(max(start - moved, minimumWidth), widest)
-                    } ended: {
-                        widthAtStart = nil
-                        if let draggedWidth { width = draggedWidth }
-                        draggedWidth = nil
-                    }
-                    // Like the line after the sidebar, it goes up to the top of
-                    // the window.
-                    .ignoresSafeArea(edges: .top)
-                    side(shownWidth)
-                        .frame(width: shownWidth)
+                if edge == .trailing {
+                    if isShown { divider(shownWidth: shownWidth, widest: widest) }
+                    panel(width: shownWidth)
                 }
             }
         }
+    }
+
+    /// The panel, which is the same view whether it shows or not, so that one
+    /// kept while hidden keeps what it holds. Hidden, it has no width and
+    /// hangs off the window's edge, out of sight.
+    @ViewBuilder private func panel(width shownWidth: Double) -> some View {
+        if isShown || keepsHiddenPanel {
+            side(shownWidth)
+                .frame(width: shownWidth)
+                .frame(width: isShown ? shownWidth : 0, alignment: edge == .leading ? .trailing : .leading)
+                .opacity(isShown ? 1 : 0)
+                .allowsHitTesting(isShown)
+                .disabled(!isShown)
+                .accessibilityHidden(!isShown)
+        }
+    }
+
+    private func divider(shownWidth: Double, widest: Double) -> some View {
+        PanelDivider(axis: .horizontal) { moved in
+            let start = widthAtStart ?? shownWidth
+            widthAtStart = start
+            // A panel on the trailing side gets wider as the line moves left.
+            let dragged = edge == .leading ? start + moved : start - moved
+            draggedWidth = min(max(dragged, minimumWidth), widest)
+        } ended: {
+            widthAtStart = nil
+            if let draggedWidth { width = draggedWidth }
+            draggedWidth = nil
+        }
+        // It goes up to the top of the window, beside the title row.
+        .ignoresSafeArea(edges: .top)
     }
 }
 
@@ -321,9 +358,6 @@ struct PanelLine: View {
     let axis: Axis
     let isPointerOver: Bool
     var isDragging = false
-    /// Where the line stands out from, for one at the edge of what draws it. Its
-    /// extra thickness goes over the panels and doesn't move them.
-    var alignment = Alignment.center
     @State private var hasRested = false
 
     private var standsOut: Bool { hasRested || isDragging }
@@ -332,7 +366,8 @@ struct PanelLine: View {
         Rectangle()
             .fill(Palette.separator)
             .frame(width: axis == .horizontal ? 1 : nil, height: axis == .vertical ? 1 : nil)
-            .overlay(alignment: alignment) {
+            // Its extra thickness goes over the panels and doesn't move them.
+            .overlay {
                 Rectangle()
                     .fill(Palette.ink)
                     .frame(width: axis == .horizontal ? 2 : nil, height: axis == .vertical ? 2 : nil)

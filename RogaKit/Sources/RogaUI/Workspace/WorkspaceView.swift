@@ -36,76 +36,6 @@ public struct WorkspaceWindow: Codable, Hashable, Sendable {
     }
 }
 
-/// Whether the pointer is over the area that drags the line after the sidebar.
-/// macOS handles that drag and takes the mouse there from the views on both
-/// sides, so this goes by where the pointer is, in the area macOS 26 drags from.
-/// Only the line reads it, so that the window doesn't update each time.
-@MainActor @Observable private final class SidebarLineHover {
-    private(set) var isPointerOver = false
-    @ObservationIgnored var sidebarWidth = 0.0
-
-    func pointerMoved(toX x: Double?) {
-        let isOver = x.map { (-2.5 ..< 3).contains($0 - sidebarWidth) } ?? false
-        if isOver != isPointerOver { isPointerOver = isOver }
-    }
-}
-
-/// Says how far the pointer is from the leading edge of the window, or nil once
-/// it has left. It's an AppKit tracking area behind the window's views rather
-/// than SwiftUI's hover, which hit-tests the views under the pointer again
-/// whenever they move, as they all do on every frame while the sidebar's line
-/// is dragged.
-private struct PointerTracker: NSViewRepresentable {
-    let moved: (Double?) -> Void
-
-    func makeNSView(context: Context) -> TrackingView {
-        let view = TrackingView()
-        view.moved = moved
-        return view
-    }
-
-    func updateNSView(_ view: TrackingView, context: Context) {
-        view.moved = moved
-    }
-
-    final class TrackingView: NSView {
-        var moved: (Double?) -> Void = { _ in }
-
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            addTrackingArea(NSTrackingArea(
-                rect: .zero,
-                options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                owner: self
-            ))
-        }
-
-        required init?(coder: NSCoder) {
-            fatalError("The tracker is made in code.")
-        }
-
-        /// Lets every click through to the views in front.
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        override func mouseEntered(with event: NSEvent) { report(event) }
-        override func mouseMoved(with event: NSEvent) { report(event) }
-        override func mouseExited(with event: NSEvent) { moved(nil) }
-
-        private func report(_ event: NSEvent) {
-            moved(convert(event.locationInWindow, from: nil).x)
-        }
-    }
-}
-
-private struct SidebarLine: View {
-    let hover: SidebarLineHover
-
-    var body: some View {
-        // Nothing can draw past the sidebar, so it stands out from the edge inward.
-        PanelLine(axis: .horizontal, isPointerOver: hover.isPointerOver, alignment: .trailing)
-    }
-}
-
 /// Showing a worktree is looking at it, so this tells the agent monitor that
 /// what finished there has been seen: when it's selected, when an agent
 /// finishes in it while the window is in front, and when the window comes to
@@ -176,7 +106,8 @@ public struct WorkspaceView: View {
     /// Setup, which takes the window over the first time Roga runs.
     @Environment(SetupModel.self) private var setup
     @State private var recent = RecentWorktrees()
-    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var sidebarVisibility = SidebarVisibility()
+    @AppStorage(SidebarWidth.key) private var sidebarWidth = SidebarWidth.initial
     @SceneStorage("showsRefsPanel") private var wantsRefsPanel = true
     /// How much room the panels under history take in this window.
     @SceneStorage("lowerPanelSize") private var lowerPanelSize = LowerPanelSize.regular
@@ -191,7 +122,6 @@ public struct WorkspaceView: View {
     /// Where the middle's part of the title row starts, from the window's
     /// leading edge, which moves as the sidebar shows or hides.
     @State private var titleRowMinX: CGFloat = 0
-    @State private var sidebarLine = SidebarLineHover()
     @State private var showsSettings = false
     /// The sidebar row whose popover for a new worktree is open (decision 82).
     @State private var newWorktreeRow: WorktreeSelection?
@@ -501,9 +431,23 @@ public struct WorkspaceView: View {
         .focusedSceneValue(\.openSettings, openSettings)
     }
 
-    /// The sidebar beside the worktree.
+    /// The sidebar beside the worktree, with a line between them that drags
+    /// to resize the sidebar. It's a column Roga draws itself, as the refs
+    /// panel is, rather than macOS's split view, which macOS 26 floats as a
+    /// panel of glass under the title bar, away from the traffic lights and
+    /// the window's edges (decision 170).
     private var sidebarAndWorktree: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        SidePanelColumns(
+            isShown: sidebarVisibility.isShown,
+            width: $sidebarWidth,
+            minimumWidth: SidebarWidth.minimum,
+            maximumWidth: SidebarWidth.maximum,
+            minimumMainWidth: RefsPanelVisibility.minimumMiddleWidth,
+            edge: .leading,
+            keepsHiddenPanel: true
+        ) {
+            worktreeColumn
+        } side: { _ in
             VStack(spacing: 0) {
                 // The sidebar's part of the title row, which the traffic
                 // lights and the sidebar's button sit over.
@@ -511,34 +455,18 @@ public struct WorkspaceView: View {
                     .frame(height: TitleBar.height)
                 Sidebar(list: list, monitor: agentMonitor, selection: selection, showsSettings: $showsSettings, locate: locate, newWorktreeRow: $newWorktreeRow, createWorktree: createWorktree, asksToClone: $asksToClone)
             }
-            .ignoresSafeArea(.container, edges: .top)
-            .overlay(alignment: .trailing) {
-                // A line between the sidebar and the worktree, from the
-                // top of the window to the bottom.
-                SidebarLine(hover: sidebarLine)
-                    .ignoresSafeArea()
-            }
-            .onGeometryChange(for: Double.self) { $0.size.width } action: { sidebarLine.sidebarWidth = $0 }
-            // Or macOS adds a button of its own, and a toolbar to hold it.
-            .toolbar(removing: .sidebarToggle)
-            // It has to come last, or macOS ignores it and opens a new
-            // window with a sidebar 144 points wide.
-            .navigationSplitViewColumnWidth(min: 256, ideal: 312, max: 560)
-        } detail: {
-            worktreeColumn
+            .background(Palette.sidebar)
         }
+        // The sidebar and the line after it go up to the top of the window.
+        .ignoresSafeArea(.container, edges: .top)
         // The button that hides the sidebar stays beside the traffic lights,
         // over both columns, whether the sidebar shows or not, so that it
         // doesn't move when it's clicked and nothing slides under it.
         .overlay(alignment: .topLeading) {
             TitleRowCorner {
-                SidebarToggle(visibility: $columns)
+                SidebarToggle(visibility: $sidebarVisibility)
                     .padding(.leading, TitleBar.sidebarButtonLeading(isFullScreen: isFullScreen))
             }
-        }
-        .background {
-            PointerTracker { sidebarLine.pointerMoved(toX: $0) }
-                .ignoresSafeArea()
         }
     }
 
@@ -572,7 +500,7 @@ public struct WorkspaceView: View {
     /// What the menu commands that need the sidebar act on, which a
     /// standalone window doesn't have.
     private var focusedSelection: Binding<WorktreeSelection?>? { isStandalone ? nil : selection }
-    private var focusedSidebarVisibility: Binding<NavigationSplitViewVisibility>? { isStandalone ? nil : $columns }
+    private var focusedSidebarVisibility: Binding<SidebarVisibility>? { isStandalone ? nil : $sidebarVisibility }
     private var focusedAsksToClone: Binding<Bool>? { isStandalone ? nil : $asksToClone }
 
     /// Shows Settings on this window at a page or an agent's page. Storing the
@@ -825,12 +753,12 @@ public struct WorkspaceView: View {
     /// How much of the middle's row, from its leading end, the traffic lights
     /// and the sidebar's button cover. While the sidebar is hidden, the row
     /// starts at the window's edge, under both. While it shows, they're over
-    /// the sidebar, once the row has moved out from under them: the split
-    /// view moves the row a frame or two after the sidebar is asked to show.
+    /// the sidebar, once the row has moved out from under them, which the
+    /// row's position says only after the frame where the sidebar shows.
     private var titleRowLeading: CGFloat {
         if isStandalone { return TitleBar.standaloneCornerWidth(isFullScreen: isFullScreen) }
         let corner = TitleBar.cornerWidth(isFullScreen: isFullScreen)
-        if columns == .detailOnly { return corner }
+        if !sidebarVisibility.isShown { return corner }
         return max(0, corner - titleRowMinX)
     }
 

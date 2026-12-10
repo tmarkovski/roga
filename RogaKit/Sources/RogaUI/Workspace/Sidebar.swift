@@ -55,6 +55,8 @@ struct Sidebar: View {
     @State private var deletions = WorktreeDeletionModel()
     @State private var repairs = WorktreeRepairModel()
     @FocusState private var isFocused: Bool
+    /// Off while the window hides the sidebar.
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     /// A new version of Roga, which shows as a row under Settings.
@@ -206,6 +208,16 @@ struct Sidebar: View {
             .focusable()
             .focused($isFocused)
             .focusEffectDisabled()
+            // The list takes the keys as the window opens. With keyboard
+            // navigation on, the window would give them to the first control
+            // at the top left, the button that hides the sidebar.
+            .task { isFocused = true }
+            // The window turns the sidebar off while it's hidden, and the
+            // keys then go elsewhere, rather than moving a selection out of
+            // sight.
+            .onChange(of: isEnabled) { _, isEnabled in
+                if !isEnabled { isFocused = false }
+            }
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
                 handle(press.key, items: items, scroller)
             }
@@ -1189,32 +1201,60 @@ private struct HiddenWorktreesRow: View {
 /// Hides or shows the sidebar. It's a plain icon like the sidebar's other
 /// buttons, rather than the glass button macOS puts in the toolbar.
 struct SidebarToggle: View {
-    @Binding var visibility: NavigationSplitViewVisibility
+    @Binding var visibility: SidebarVisibility
 
     var body: some View {
         Button {
-            visibility.toggleSidebar()
+            visibility.toggle()
         } label: {
             Icon.panelLeft.image
         }
         .buttonStyle(.icon)
-        .help(visibility.sidebarCommandTitle)
-        .accessibilityLabel(visibility.sidebarCommandTitle)
+        .help(visibility.commandTitle)
+        .accessibilityLabel(visibility.commandTitle)
     }
 }
 
-extension NavigationSplitViewVisibility {
-    /// What the button and the View menu call hiding or showing the
-    /// sidebar. Both change the window's visibility, rather than the menu
-    /// collapsing the split view behind SwiftUI's back as `SidebarCommands`
-    /// does, which leaves the button's state and the menu's title wrong.
-    var sidebarCommandTitle: String {
-        self == .detailOnly ? "Show Sidebar" : "Hide Sidebar"
+/// Whether a window shows its sidebar. The sidebar is Roga's own column
+/// rather than macOS's split view, which macOS 26 floats as a panel of glass
+/// under the title bar (decision 170). Like the refs panel, it shows and hides
+/// at once.
+struct SidebarVisibility: Equatable {
+    var isShown = true
+
+    /// What the button and the View menu call hiding or showing the sidebar.
+    var commandTitle: String {
+        isShown ? "Hide Sidebar" : "Show Sidebar"
     }
 
-    mutating func toggleSidebar() {
-        let next: Self = self == .detailOnly ? .all : .detailOnly
-        withAnimation { self = next }
+    mutating func toggle() {
+        isShown.toggle()
+    }
+}
+
+/// How wide the sidebar is: 312 points at first, and dragged anywhere from 256
+/// to 560. It's one setting for every window, as the refs panel's width is.
+enum SidebarWidth {
+    static let minimum = 256.0
+    static let ideal = 312.0
+    static let maximum = 560.0
+    static let key = "sidebarWidth"
+
+    /// The width the sidebar starts at before it's ever dragged: the one macOS's
+    /// split view saved for the first window, while Roga used it, so that the
+    /// sidebar keeps the width someone gave it.
+    static let initial = splitViewWidth(UserDefaults.standard.array(forKey: splitViewKey)) ?? ideal
+
+    /// Where macOS's split view saved the first window's sidebar.
+    static let splitViewKey = "NSSplitView Subview Frames workspace-AppWindow-1, SidebarNavigationSplitView"
+
+    /// The sidebar's width in what the split view saved: a line for each of its
+    /// panes, the sidebar first, as "x, y, width, height, collapsed, hidden".
+    static func splitViewWidth(_ saved: [Any]?) -> Double? {
+        guard let line = saved?.first as? String else { return nil }
+        let fields = line.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard fields.count >= 4, let width = Double(fields[2]), width > 0, !fields.dropFirst(4).contains("YES") else { return nil }
+        return min(max(width, minimum), maximum)
     }
 }
 
@@ -1228,7 +1268,7 @@ extension EnvironmentValues {
 
 extension FocusedValues {
     /// Whether the focused window shows its sidebar, for the View menu.
-    @Entry var sidebarVisibility: Binding<NavigationSplitViewVisibility>?
+    @Entry var sidebarVisibility: Binding<SidebarVisibility>?
     /// What asks to delete the worktree selected in the sidebar, while the keyboard is
     /// in the sidebar. Anywhere else Command-Delete has to stay what it is in text.
     @Entry var deleteSelectedWorktree: (() -> Void)?
