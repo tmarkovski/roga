@@ -376,26 +376,38 @@ public struct WorkspaceView: View {
         folderRequest = request
     }
 
-    /// Shows the worktree a folder asked for from outside Roga is in, adding
-    /// its repository to the sidebar if it isn't there, and brings the window
-    /// to the front. A folder git can't open is explained in a dialog, as
-    /// File › Open… explains it.
+    /// Brings the window to the front and shows the worktree a folder asked
+    /// for from outside Roga is in, adding its repository to the sidebar if
+    /// it isn't there. A folder git can't open is explained in a dialog, as
+    /// File › Open… explains it, or in a standalone window itself.
+    ///
+    /// When it's cancelled, it leaves the request to the turn that replaced
+    /// it. A window that takes a request as it appears starts its task twice,
+    /// and SwiftUI cancels the first, which would otherwise report git's
+    /// cancellation as a failure and clear the request the second one shows.
     private func show(_ request: FolderRequests.Request) async {
-        defer { folderRequest = nil }
+        let found: Result<WorktreeSelection, any Error>
         do {
-            var found: WorktreeSelection?
             if request.isStandalone {
-                found = try await list.standaloneSelection(containing: request.folder)
+                found = .success(try await list.standaloneSelection(containing: request.folder))
+            } else if let listed = list.worktree(containing: request.folder) {
+                found = .success(listed)
             } else {
-                found = list.worktree(containing: request.folder)
-                if found == nil { found = try await list.add(folder: request.folder) }
-            }
-            selection.wrappedValue = found
-            if let shown = hostWindow.window {
-                if shown.isMiniaturized { shown.deminiaturize(nil) }
-                shown.makeKeyAndOrderFront(nil)
+                found = .success(try await list.add(folder: request.folder))
             }
         } catch {
+            found = .failure(error)
+        }
+        guard !Task.isCancelled else { return }
+        folderRequest = nil
+        if let window = hostWindow.window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        }
+        switch found {
+        case .success(let shown):
+            selection.wrappedValue = shown
+        case .failure(let error):
             if request.isStandalone {
                 standaloneFailure = StandaloneFailure(folderName: (request.folder as NSString).lastPathComponent, message: error.dialogMessage)
                 return
