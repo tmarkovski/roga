@@ -47,6 +47,12 @@ brew install --cask tmarkovski/roga/roga
 
 It keeps itself up to date with Sparkle.
 
+Roga runs your own git, which has to be 2.45 or later. On macOS 15, the git that comes with Xcode 16's Command Line Tools is 2.39.5, so if that's the one you have, install a newer git with Homebrew:
+
+```bash
+brew install git
+```
+
 ## Finding your way around
 
 | Read | To find out |

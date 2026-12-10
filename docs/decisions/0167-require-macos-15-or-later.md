@@ -30,5 +30,5 @@ The three places that needed something newer change:
 - We test on all three supported releases. Roga looks different on macOS 15: the title bar, toolbar, sidebar and standard controls are macOS 15's, without Liquid Glass, and the design's measurements were taken on macOS 27, so some may need adjusting there.
 - CI builds and tests only on the `xcode-27` runner, so nothing checks Roga on macOS 15 automatically yet. Checks there are by hand, on a Mac or in a virtual machine running macOS 15.
 - The Homebrew cask depends on macOS Sequoia. Sparkle's feed takes the minimum from the app, so people on macOS 15 are offered updates once a release with this target is out.
-- Apple's git comes with the Command Line Tools, and an older install of them can have a git older than 2.45, the minimum in [decision 8](0008-require-git-2-45.md). Roga's setup already says when git is too old.
+- Apple's git comes with the Command Line Tools, and Xcode 16's, which many Macs on macOS 15 have, install git 2.39.5. That's older than 2.45, the minimum in [decision 8](0008-require-git-2-45.md), so on such a Mac Roga says "Can't Use Git" and points to its Git settings until a newer git is installed. The README says to install one with Homebrew.
 - When macOS 28 ships, the yearly review will probably drop macOS 15.
