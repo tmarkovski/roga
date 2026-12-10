@@ -341,7 +341,7 @@ Sizes are explicit points on the Mac scale, not text styles. The iPhone guidance
 
 ## Layout
 
-The window has three columns. The sidebar on the left is 312 points wide by default and can be dragged from 256 to 560. The middle column holds history above and the panels for the selected commit, changes or branch below, split at a divider that both panels can maximize or minimize, with each panel at least 100 points tall. The refs panel on the right is 288 points wide by default, at most 560, and the middle column keeps at least 400. The window's minimum size is 720 by 480.
+The window has three columns. The sidebar on the left is 312 points wide by default and can be dragged from 256 to 560. The middle column holds history above and the panels for the selected commit, changes or branch below, split at a divider that both panels can maximize or minimize, with each panel at least 100 points tall. The refs panel on the right is 288 points wide by default, at most 560, and the middle column keeps at least 400. A new window opens at 1,280 by 800 points, or as much of that as the screen has, and the window's minimum size is 720 by 480.
 
 A 44-point title row runs along the top of the middle and right columns, holding the worktrees as 32-point tabs. Under it, a 44-point branch bar holds the branch and what acts on it. Panel headers are also 44 points tall, with 10 points of padding at each side, a title on the left and 32-point icon buttons on the right. Headings that stay in view while a list scrolls are 32 points tall.
 
