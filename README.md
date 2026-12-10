@@ -53,6 +53,16 @@ Roga runs your own git, which has to be 2.45 or later. On macOS 15, the git that
 brew install git
 ```
 
+## Opening a repository from the terminal
+
+Type `roga` in a repository to open it in Roga, which adds it to the sidebar if it isn't there yet. `roga <path>` opens the repository that folder is in. `roga --standalone`, or `-s`, opens it in a window of its own, with no sidebar, and leaves the sidebar's list alone.
+
+Homebrew puts `roga` on your PATH. If you downloaded Roga, link it yourself:
+
+```bash
+sudo mkdir -p /usr/local/bin && sudo ln -sf /Applications/Roga.app/Contents/Helpers/roga /usr/local/bin/roga
+```
+
 ## Finding your way around
 
 | Read | To find out |

@@ -4,6 +4,8 @@ import RogaUI
 
 @main
 struct RogaApplication: App {
+    /// Takes the folders Roga is asked to open from outside (decision 169).
+    @NSApplicationDelegateAdaptor(RogaAppDelegate.self) private var appDelegate
     /// Sparkle, which finds new versions of Roga and installs them.
     private let sparkle: SparkleUpdates
     /// What every window and Settings show of Sparkle: a new version waiting,
@@ -59,6 +61,7 @@ struct RogaApplication: App {
                 .environment(agentMonitor)
                 .environment(updates)
                 .environment(setup)
+                .environment(FolderRequests.shared)
         }
         // Wide enough for the sidebar, the refs panel and the panels between
         // them. On a smaller screen, `WindowFitsScreen` trims it to fit.
@@ -73,6 +76,7 @@ struct RogaApplication: App {
             RepositoryCommands(list: repositories, agents: agents)
             SettingsCommands(request: settingsRequest)
             HelpCommands(request: issueReportRequest)
+            FolderRequestCommands(requests: .shared)
         }
         // Roga's own About window, in place of the standard panel (decision
         // 130). It opens from the app menu only, so it isn't listed in the

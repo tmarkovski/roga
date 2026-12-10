@@ -106,6 +106,15 @@ struct SidebarMenusTests {
         #expect(titles(worktree) == ["Open in new window", "—", "New worktree…", "Show in Finder", "Open in Ghostty", "—", "Delete…"])
     }
 
+    /// A standalone window's repository tab has no sidebar to remove it
+    /// from (decision 169).
+    @Test func aStandaloneWindowsRepositoryOffersNoRemove() {
+        var actions = repositoryActions()
+        actions.remove = nil
+        let entries = SidebarMenus.entries(forRepository: main, cantOpen: false, actions: actions)
+        #expect(titles(entries) == ["Open in new window", "—", "New worktree…", "Show in Finder", "Open in Terminal"])
+    }
+
     @Test func aRepositoryThatCantOpenOffersOnlyToLocateOrRemoveIt() {
         let entries = SidebarMenus.entries(forRepository: nil, cantOpen: true, actions: repositoryActions())
         #expect(titles(entries) == ["Locate…", "—", "Remove from sidebar"])
