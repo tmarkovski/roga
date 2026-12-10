@@ -490,7 +490,7 @@ def cask(archive_zip: Path, out: Path) -> None:
   end
 
   auto_updates true
-  depends_on macos: :tahoe
+  depends_on macos: :sequoia
 
   app "{APP_NAME}.app"
 

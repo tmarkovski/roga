@@ -18,7 +18,7 @@ let viewSettings = settings + [.defaultIsolation(MainActor.self)]
 
 let package = Package(
     name: "RogaKit",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "RogaUI", targets: ["RogaUI"]),
         // What the `roga` helper inside Roga.app is built from. Each agent hook

@@ -119,8 +119,10 @@ final class ChildProcess: Sendable {
         }
         posix_spawn_file_actions_adddup2(&actions, outputPipe.write, STDOUT_FILENO)
         posix_spawn_file_actions_adddup2(&actions, errorPipe.write, STDERR_FILENO)
+        // macOS 15 has this only under its `_np` name. The standard name came
+        // in macOS 26.
         if let directory {
-            posix_spawn_file_actions_addchdir(&actions, directory)
+            posix_spawn_file_actions_addchdir_np(&actions, directory)
         }
 
         var attributes: posix_spawnattr_t?

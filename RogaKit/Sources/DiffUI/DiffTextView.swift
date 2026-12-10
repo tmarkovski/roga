@@ -15,7 +15,9 @@ final class DiffTextView: NSTextView {
         let menu = (super.menu(for: event)?.copy() as? NSMenu) ?? NSMenu()
         // Otherwise macOS 27 puts Ask Siri above everything else in it.
         menu.allowsContextMenuPlugIns = false
-        menu.automaticallyInsertsWritingToolsItems = false
+        if #available(macOS 15.2, *) {
+            menu.automaticallyInsertsWritingToolsItems = false
+        }
         let items = menuItems?(convert(event.locationInWindow, from: nil)) ?? []
         if !items.isEmpty {
             for (index, item) in items.enumerated() {

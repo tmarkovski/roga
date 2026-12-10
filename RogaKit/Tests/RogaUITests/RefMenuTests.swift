@@ -61,7 +61,9 @@ struct RefMenuTests {
         let inner = try #require(menu.items[0].submenu)
         for level in [menu, inner] {
             #expect(!level.allowsContextMenuPlugIns)
-            #expect(!level.automaticallyInsertsWritingToolsItems)
+            if #available(macOS 15.2, *) {
+                #expect(!level.automaticallyInsertsWritingToolsItems)
+            }
         }
     }
 
