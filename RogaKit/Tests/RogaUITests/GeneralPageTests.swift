@@ -87,4 +87,14 @@ struct GeneralPageTests {
             #expect(TerminalApp.chosen(in: defaults) == (app.url == nil ? .terminal : app))
         }
     }
+
+    @Test func openInNamesTheTerminalItOpens() {
+        #expect(TerminalApp.terminal.openTitle == "Open in Terminal")
+        #expect(TerminalApp.rex.openTitle == "Open in Rex")
+        // The title follows the one that opens, so one that's gone says
+        // Terminal.
+        for app in TerminalApp.allCases {
+            #expect(app.installedOrTerminal == (app.url == nil ? .terminal : app))
+        }
+    }
 }

@@ -52,6 +52,9 @@ struct WorktreeTabStrip: View {
     /// Whether the tabs show what agents are doing. It follows the sidebar's
     /// marks, so that turning agents off hides them here too.
     var marks = AgentMarksSetting()
+    /// The terminal the tabs' menus name in their Open in row, which redraws
+    /// the strip when Settings changes it.
+    @AppStorage(TerminalApp.key) private var terminal = TerminalApp.terminal
 
     var body: some View {
         let tabs = facts
@@ -152,6 +155,7 @@ struct WorktreeTabStrip: View {
                 forRepository: repository.session == nil ? nil : worktree,
                 cantOpen: false,
                 makesJJWorkspaces: repository.makesJJWorkspaces,
+                terminal: terminal.installedOrTerminal,
                 actions: SidebarMenus.RepositoryActions(
                     openInNewWindow: { actions.openInNewWindow(worktree.path) },
                     newWorktree: { newWorktreeFrom = selection },
@@ -166,6 +170,7 @@ struct WorktreeTabStrip: View {
             forWorktree: worktree,
             isDeleting: repository.deletingWorktrees.contains(worktree.path),
             makesJJWorkspaces: repository.makesJJWorkspaces,
+            terminal: terminal.installedOrTerminal,
             actions: SidebarMenus.WorktreeActions(
                 openInNewWindow: { actions.openInNewWindow(worktree.path) },
                 newWorktree: { newWorktreeFrom = selection },

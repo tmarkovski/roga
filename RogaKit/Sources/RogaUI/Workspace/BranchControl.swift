@@ -262,7 +262,7 @@ struct CheckoutPopover: View {
                             reveal(worktree.path)
                             close()
                         }
-                        Button("Open in Terminal", icon: .terminal) {
+                        Button(TerminalApp.chosen().openTitle, icon: .terminal) {
                             openInTerminal(worktree.path)
                             close()
                         }

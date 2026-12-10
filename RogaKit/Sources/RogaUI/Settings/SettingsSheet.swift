@@ -249,7 +249,7 @@ enum SettingsItem: CaseIterable {
     var help: String {
         switch self {
         case .terminal:
-            "Default app for Open in Terminal."
+            "Default app for opening worktrees in a terminal."
         case .theme:
             "Use the Mac's appearance, or always light or dark."
         case .codeFont:

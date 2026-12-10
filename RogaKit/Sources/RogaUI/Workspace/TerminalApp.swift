@@ -35,9 +35,22 @@ enum TerminalApp: String, CaseIterable, Identifiable {
         allCases.filter { $0 == .terminal || $0.url != nil }
     }
 
+    /// This one, or Terminal while this one is gone from this Mac, which is the
+    /// one Open in Terminal uses. A lookup takes a few microseconds, so a view
+    /// can ask each time it draws.
+    var installedOrTerminal: TerminalApp {
+        url == nil ? .terminal : self
+    }
+
+    /// The command that opens a folder in it, which names it because the one
+    /// the Mac comes with is called Terminal too (decision 168).
+    var openTitle: String {
+        "Open in \(name)"
+    }
+
     /// The one chosen in Settings, or Terminal while that's gone from this Mac.
     static func chosen(in defaults: UserDefaults = .standard) -> TerminalApp {
-        defaults.string(forKey: key).flatMap(TerminalApp.init).flatMap { $0.url == nil ? nil : $0 } ?? .terminal
+        (defaults.string(forKey: key).flatMap(TerminalApp.init) ?? .terminal).installedOrTerminal
     }
 }
 
