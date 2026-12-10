@@ -13,11 +13,11 @@ import SwiftUI
 /// window. A standalone request, which `roga --standalone` makes, always goes
 /// to a new window.
 ///
-/// AppKit hands the event that launched Roga to the app delegate just after
-/// SwiftUI's first window has appeared, and the request goes to that window.
-/// Once Roga has launched, the delegate takes the events itself
-/// (`handle(_:)`), because SwiftUI otherwise opens a window of its own for
-/// each one, on top of the window the request goes to.
+/// The app delegate takes these events itself (`handle(_:)`), from before
+/// Roga finishes launching, so the one that launched Roga comes here too.
+/// Left to AppKit, each one made SwiftUI open a window of its own, on top of
+/// the window the request goes to, and the launch event did as well when
+/// macOS had restored windows.
 @MainActor @Observable
 public final class FolderRequests {
     /// The one the app delegate hands events to. Windows read it from the
@@ -62,17 +62,9 @@ public final class FolderRequests {
     /// for a standalone window. The `roga` helper sends it.
     public nonisolated static let standaloneMarker = "standalone"
 
-    /// Takes an open-documents event once Roga has launched. AppKit's own
-    /// handler is replaced then, so this one is the only one to see it.
+    /// Takes an open-documents event, in place of AppKit's own handler.
     public func handle(_ event: NSAppleEventDescriptor) {
         add(Self.folders(in: event), isStandalone: Self.asksForStandalone(event))
-    }
-
-    /// Takes the folders of the event that launched Roga, which AppKit hands
-    /// to the app delegate's `application(_:open:)`. The event is AppKit's
-    /// current one while that runs.
-    public func handleLaunchEvent(_ urls: [URL], event: NSAppleEventDescriptor?) {
-        add(urls.filter(\.isFileURL).map { $0.path(percentEncoded: false) }, isStandalone: event.map(Self.asksForStandalone) ?? false)
     }
 
     /// Called once Roga has launched. A moment later, once SwiftUI's own
@@ -122,11 +114,11 @@ public final class FolderRequests {
     /// Picks the window a request goes to.
     ///
     /// - A request for the main window goes to the one highest on screen.
-    /// - A standalone request goes to the window SwiftUI opened at launch,
-    ///   which turns into the standalone window, so that `roga --standalone`
-    ///   with Roga not running shows that one window.
-    /// - Otherwise it waits for a new window. While Roga is launching, that's
-    ///   the first window to appear. Once it has launched, it opens one.
+    /// - A standalone request that comes while Roga is launching goes to a
+    ///   window SwiftUI opened new as Roga launched, if there is one, which
+    ///   turns into the standalone window rather than leaving an empty one.
+    /// - Otherwise it waits for a new window: one that appears while Roga is
+    ///   launching, or one it opens once Roga has launched.
     ///
     /// A window opens before this returns, and may take a request then, so
     /// it looks each one up as it comes to it, and has no hold on `pending`

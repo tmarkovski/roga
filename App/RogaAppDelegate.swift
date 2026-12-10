@@ -5,21 +5,20 @@ import RogaUI
 /// `open -a Roga <folder>` or by a folder dropped on the Dock icon (decision
 /// 169). `FolderRequests` decides which window shows each one.
 final class RogaAppDelegate: NSObject, NSApplicationDelegate {
-    /// The event that launched Roga, which AppKit hands on once SwiftUI's
-    /// first window has appeared. That window takes the folder.
-    func application(_ application: NSApplication, open urls: [URL]) {
-        FolderRequests.shared.handleLaunchEvent(urls, event: NSAppleEventManager.shared().currentAppleEvent)
-    }
-
-    /// From now on Roga takes open-documents events itself. Left to AppKit,
-    /// each one would also make SwiftUI open a window of its own.
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    /// Roga takes open-documents events itself, the one that launched it
+    /// included. Left to AppKit, each one would also make SwiftUI open a
+    /// window of its own, as the launch event does when macOS has restored
+    /// windows.
+    func applicationWillFinishLaunching(_ notification: Notification) {
         NSAppleEventManager.shared().setEventHandler(
             self,
             andSelector: #selector(openDocuments(_:withReply:)),
             forEventClass: AEEventClass(kCoreEventClass),
             andEventID: AEEventID(kAEOpenDocuments)
         )
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
         FolderRequests.shared.didFinishLaunching()
     }
 

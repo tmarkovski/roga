@@ -57,11 +57,11 @@ struct FolderRequestsTests {
 
     // MARK: - While launching
 
-    @Test func theLaunchWindowTakesTheLaunchEventsFolder() {
+    @Test func theLaunchWindowTakesTheFolderRogaLaunchedFor() {
         let requests = FolderRequests()
         let window = UUID()
         #expect(requests.windowAppeared(window, window: nil, isNew: true, isStandalone: false) == nil)
-        requests.handleLaunchEvent([URL(filePath: "/work/api/Sources/")], event: event(["/work/api/Sources"]))
+        requests.handle(event(["/work/api/Sources/"]))
         let taken = requests.take(for: window)
         #expect(taken?.folder == "/work/api/Sources")
         #expect(taken?.isStandalone == false)
@@ -70,7 +70,7 @@ struct FolderRequestsTests {
 
     @Test func aFirstWindowThatAppearsLaterTakesIt() {
         let requests = FolderRequests()
-        requests.handleLaunchEvent([URL(filePath: "/work/api")], event: nil)
+        requests.handle(event(["/work/api"]))
         let taken = requests.windowAppeared(UUID(), window: nil, isNew: true, isStandalone: false)
         #expect(taken?.folder == "/work/api")
         #expect(requests.pending.isEmpty)
@@ -80,7 +80,7 @@ struct FolderRequestsTests {
         let requests = FolderRequests()
         let window = UUID()
         _ = requests.windowAppeared(window, window: nil, isNew: true, isStandalone: false)
-        requests.handleLaunchEvent([URL(filePath: "/work/api")], event: event(["/work/api"], standalone: true))
+        requests.handle(event(["/work/api"], standalone: true))
         let taken = requests.take(for: window)
         #expect(taken?.isStandalone == true)
         requests.windowBecameStandalone(window)
@@ -96,7 +96,7 @@ struct FolderRequestsTests {
         _ = requests.windowAppeared(window, window: nil, isNew: true, isStandalone: false)
         requests.windowDisappeared(window)
         _ = requests.windowAppeared(window, window: nil, isNew: false, isStandalone: false)
-        requests.handleLaunchEvent([URL(filePath: "/work/api")], event: event(["/work/api"], standalone: true))
+        requests.handle(event(["/work/api"], standalone: true))
         #expect(requests.take(for: window)?.isStandalone == true)
         let opened = await launched(requests)
         #expect(opened.windows.isEmpty)
@@ -106,7 +106,7 @@ struct FolderRequestsTests {
         let requests = FolderRequests()
         let restored = UUID()
         _ = requests.windowAppeared(restored, window: nil, isNew: false, isStandalone: false)
-        requests.handleLaunchEvent([URL(filePath: "/work/api")], event: event(["/work/api"], standalone: true))
+        requests.handle(event(["/work/api"], standalone: true))
         #expect(requests.take(for: restored) == nil)
         let opened = await launched(requests)
         #expect(opened.windows.map(\.isStandalone) == [true])
@@ -179,7 +179,7 @@ struct FolderRequestsTests {
 
     @Test func aNewStandaloneWindowLeavesRequestsForTheMainWindow() async {
         let requests = FolderRequests()
-        requests.handleLaunchEvent([URL(filePath: "/work/api")], event: nil)
+        requests.handle(event(["/work/api"]))
         #expect(requests.windowAppeared(UUID(), window: nil, isNew: true, isStandalone: true) == nil)
         #expect(requests.pending.count == 1)
     }
