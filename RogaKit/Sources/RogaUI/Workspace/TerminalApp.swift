@@ -8,6 +8,7 @@ enum TerminalApp: String, CaseIterable, Identifiable {
     case iTerm = "com.googlecode.iterm2"
     case ghostty = "com.mitchellh.ghostty"
     case warp = "dev.warp.Warp-Stable"
+    case rex = "com.superlogical.rex"
 
     /// Where the choice is kept, as the app's bundle identifier.
     static let key = "terminal"
@@ -20,6 +21,7 @@ enum TerminalApp: String, CaseIterable, Identifiable {
         case .iTerm: "iTerm"
         case .ghostty: "Ghostty"
         case .warp: "Warp"
+        case .rex: "Rex"
         }
     }
 

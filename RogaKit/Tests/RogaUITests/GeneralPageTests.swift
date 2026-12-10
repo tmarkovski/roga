@@ -25,6 +25,7 @@ struct GeneralPageTests {
 
     @Test func searchFindsTheTerminalAndUpdatesByWhatTheyDo() {
         #expect(SettingsItem.terminal.matches("Ghostty"))
+        #expect(SettingsItem.terminal.matches("Rex"))
         #expect(SettingsItem.terminal.matches("Open in Terminal"))
         #expect(SettingsItem.checksForUpdates.matches("updates"))
         #expect(SettingsItem.downloadsUpdates.matches("Restart to Update"))

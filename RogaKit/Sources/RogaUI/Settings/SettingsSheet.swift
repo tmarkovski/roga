@@ -307,7 +307,7 @@ enum SettingsItem: CaseIterable {
     /// More words that find it, for what a block shows besides its title.
     private var keywords: [String] {
         switch self {
-        case .terminal: ["Open in Terminal", "iTerm", "Ghostty", "Warp", "Default app"]
+        case .terminal: ["Open in Terminal", "Default app"] + TerminalApp.allCases.map(\.name)
         case .checksForUpdates: ["Sparkle", "version"]
         case .downloadsUpdates: ["install", "Restart to Update", "version"]
         case .theme: AppTheme.allCases.map(\.title) + ["Dark mode", "Light mode"]
