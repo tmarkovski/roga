@@ -208,6 +208,26 @@ struct SettingsPagesTests {
         #expect(line(.claude, agents, heard: folderless).text == "Installed (roga-hooks plugin). Last activity less than a minute ago.")
     }
 
+    @Test func openCodesLineSaysWhetherRogaReadsItsServer() {
+        let opencode = AgentLookup.found(AgentInstallation(kind: .opencode, executable: "/nonexistent/bin/opencode", version: AgentVersion(major: 2, minor: 5, patch: 1)))
+        func line(_ lookup: AgentLookup?, _ connection: OpenCodeReader.Connection?, heard: AgentProvider.Heard? = nil) -> HookLine {
+            AgentSummaries.openCodeLine(lookup: lookup, connection: connection, heard: heard, now: now) { "in " + ($0 as NSString).lastPathComponent }
+        }
+        #expect(line(nil, nil).text == "Checking…")
+        #expect(line(.notFound, nil).text == "Install or select OpenCode to show its sessions.")
+        #expect(line(opencode, .starting).text == "Checking…")
+        #expect(line(opencode, .serverStopped) == HookLine(tone: .plain, text: "OpenCode isn't running. Roga connects when you open it."))
+        let reading = line(opencode, .reading, heard: AgentProvider.Heard(date: now.addingTimeInterval(-130), cwd: "/git/acme/api"))
+        #expect(reading == HookLine(tone: .connected, text: "Connected to OpenCode's server. Last activity 2 minutes ago in api."))
+        #expect(line(opencode, .reading).text == "Connected to OpenCode's server.")
+        #expect(line(opencode, .failed("Error: Unable to connect")) == HookLine(
+            tone: .warn,
+            text: "Couldn't read OpenCode's sessions: Error: Unable to connect. Roga tries again shortly."
+        ))
+        // There's nothing to install, so never a button.
+        #expect([nil, .starting, .serverStopped, .reading, .failed("x")].allSatisfy { line(opencode, $0).button == nil })
+    }
+
     @Test func installedButNotRunningSaysWhatToDo() {
         defer { clean() }
         let agents = provider(
@@ -635,7 +655,7 @@ struct SettingsPagesTests {
         both.deleteCustomAgent(ollama.id)
         // A provider reads the custom agents only as it starts (decision
         // 123), so this one starts once Ollama is gone.
-        let neither = provider(lookups: [.claude: .notFound, .codex: .notFound])
+        let neither = provider(lookups: [.claude: .notFound, .codex: .notFound, .opencode: .notFound])
         #expect(AgentSummaries.defaultOptions(neither).isEmpty)
         #expect(AgentSummaries.noAgentTitle(neither) == "None found")
         #expect(AgentSummaries.noAgentTitle(provider(lookups: [:])) == "Searching…")

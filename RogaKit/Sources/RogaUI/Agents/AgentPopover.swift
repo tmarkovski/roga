@@ -121,7 +121,8 @@ extension AgentPopover {
     /// The second line of a usable agent's card: its model and its effort, as
     /// in "Haiku · low effort".
     static func detail(_ kind: AgentKind, model: String, effort: String, codexDefaultModel: String?) -> String {
-        "\(modelWords(kind, model: model, codexDefaultModel: codexDefaultModel)) · \(effortWords(effort))"
+        let model = modelWords(kind, model: model, codexDefaultModel: codexDefaultModel)
+        return kind.takesEffort ? "\(model) · \(effortWords(effort))" : model
     }
 
     /// The model's half of an agent's second line, as in "Haiku". Codex's own
@@ -159,17 +160,20 @@ extension AgentPopover {
         var models: [RefMenu.Entry] = GenerateChoices.models(for: kind, stored: model).map { value in
             .option(RefMenu.Title(modelTitle(value, kind: kind, codexDefaultModel: codexDefaultModel)), isChecked: value == model) { setModel(value) }
         }
-        // Codex's models come from the account, so they're typed on its page.
-        if kind == .codex, let openSettings {
+        // Codex's and OpenCode's models come from the account and the
+        // providers, so they're typed on its page.
+        if kind.typesModel, let openSettings {
             models += [.divider, .command("Another model…", action: openSettings)]
         }
         let efforts: [RefMenu.Entry] = GenerateChoices.efforts(stored: effort).map { value in
             .option(RefMenu.Title(AgentKind.effortTitle(value)), isChecked: value == effort) { setEffort(value) }
         }
-        let entries: [RefMenu.Entry] = [
+        var entries: [RefMenu.Entry] = [
             .submenu("Model", value: modelTitle(model, kind: kind, codexDefaultModel: codexDefaultModel), entries: models),
-            .submenu("Effort", value: AgentKind.effortTitle(effort), entries: efforts),
         ]
+        if kind.takesEffort {
+            entries.append(.submenu("Effort", value: AgentKind.effortTitle(effort), entries: efforts))
+        }
         let settings = settingsEntries(kind.name, open: openSettings)
         return settings.isEmpty ? entries : entries + [.divider] + settings
     }

@@ -696,6 +696,8 @@ struct SettingsSelect<Value: Hashable>: View {
     /// What it says when there's nothing to choose.
     var emptyTitle = ""
     var width: CGFloat = 200
+    /// The icon before an option's title, if it has one, such as an agent's.
+    var icon: (Value) -> Icon? = { _ in nil }
 
     /// What it shows: the chosen value's title, or `emptyTitle`. VoiceOver
     /// reads it as the value too, because the row names the select by its
@@ -705,8 +707,8 @@ struct SettingsSelect<Value: Hashable>: View {
     }
 
     var body: some View {
-        SettingsDropdown(items: DropdownItem.choices($selection, options), width: width) {
-            Text(shownTitle)
+        SettingsDropdown(items: DropdownItem.choices($selection, options, icon: icon), width: width) {
+            DropdownItem.words(shownTitle, icon: options.contains { $0.value == selection } ? icon(selection) : nil)
                 .foregroundStyle(options.isEmpty ? SettingsColors.note : .primary)
         }
         .disabled(options.isEmpty)

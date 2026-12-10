@@ -67,7 +67,7 @@ struct RescanButton: View {
         }
         .buttonStyle(.settings(small: true))
         .disabled(agents.isLooking)
-        .help("Scan for Claude Code and Codex installations, and check their hooks")
+        .help("Scan for Claude Code, Codex and OpenCode, and check their hooks")
     }
 }
 
@@ -131,7 +131,8 @@ struct AgentListSection: View {
                         SettingsSelect(
                             selection: Binding { agents.defaultAgent } set: { if let id = $0 { agents.setDefaultAgent(id) } },
                             options: AgentSummaries.defaultOptions(agents),
-                            emptyTitle: AgentSummaries.noAgentTitle(agents)
+                            emptyTitle: AgentSummaries.noAgentTitle(agents),
+                            icon: { $0?.kind?.icon }
                         )
                     }
                 }
@@ -157,7 +158,7 @@ private struct AgentRow: View {
 
     var body: some View {
         let line = AgentSummaries.programLine(agents.lookups[kind])
-        AgentListRow(name: kind.name, isDimmed: agents.installation(kind) == nil, spoken: line.text) {
+        AgentListRow(name: kind.name, icon: kind.icon, isDimmed: agents.installation(kind) == nil, spoken: line.text) {
             show(.agent(.known(kind)))
         } detail: {
             ProgramLineText(line: line)
@@ -183,6 +184,7 @@ private struct CustomAgentRow: View {
 /// A row of the agents' list, which goes to the agent's page.
 private struct AgentListRow<Detail: View>: View {
     let name: String
+    var icon: Icon?
     var isDimmed = false
     var isCustom = false
     /// What the second line says, for VoiceOver.
@@ -195,7 +197,7 @@ private struct AgentListRow<Detail: View>: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
-                        AgentName(name: name, isDimmed: isDimmed)
+                        AgentName(name: name, icon: icon, isDimmed: isDimmed)
                         if isCustom {
                             CustomTag()
                         }
@@ -275,11 +277,17 @@ struct AgentStatusSection: View {
             TimelineView(.everyMinute) { _ in
                 SetupCard(isOutlined: true) {
                     ForEach(AgentKind.allCases) { kind in
+                        let line = kind.installsHooks
+                            ? AgentSummaries.hookLine(kind, agents: agents, heard: heard(kind), now: .now) {
+                                places.place(of: $0, in: list)
+                            }
+                            : AgentSummaries.openCodeLine(lookup: agents.lookups[kind], connection: monitor.openCode, heard: heard(kind), now: .now) {
+                                places.place(of: $0, in: list)
+                            }
                         HookRow(
                             kind: kind,
-                            line: AgentSummaries.hookLine(kind, agents: agents, heard: heard(kind), now: .now) {
-                                places.place(of: $0, in: list)
-                            },
+                            line: line,
+                            isDimmed: kind.installsHooks ? line.button == nil : agents.installation(kind) == nil,
                             open: open
                         )
                     }
@@ -315,13 +323,15 @@ struct AgentStatusSection: View {
 private struct HookRow: View {
     let kind: AgentKind
     let line: HookLine
+    /// Whether the name is gray, because there's nothing to do in the row.
+    let isDimmed: Bool
     let open: (AgentKind, HooksDialog.Action) -> Void
     @Environment(\.isOnGrayCard) private var isOnGrayCard
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                AgentName(name: kind.name, isDimmed: line.button == nil)
+                AgentName(name: kind.name, icon: kind.icon, isDimmed: isDimmed)
                 HookLineText(line: line, size: 12)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -374,8 +384,15 @@ struct HookLineText: View {
         case .warn:
             Text(line.text).foregroundStyle(AgentColors.warn)
         case .installed:
-            Text("\(Text(HookLine.installed).fontWeight(.medium).foregroundStyle(AgentColors.ok))\(Text(line.text.dropFirst(HookLine.installed.count)).foregroundStyle(SettingsColors.note))")
+            green(HookLine.installed)
+        case .connected:
+            green(HookLine.connected)
         }
+    }
+
+    /// The line with its first word in green, as in Installed.
+    private func green(_ word: String) -> Text {
+        Text("\(Text(word).fontWeight(.medium).foregroundStyle(AgentColors.ok))\(Text(line.text.dropFirst(word.count)).foregroundStyle(SettingsColors.note))")
     }
 }
 
@@ -406,14 +423,16 @@ private struct ProgramLineText: View {
     }
 }
 
-/// An agent's name at the top of its row, which is gray while Roga can't use
-/// the agent, because Roga didn't find it.
+/// An agent's name at the top of its row, after its icon, so that the
+/// icons the rest of Roga shows in its place can be learned here (decision
+/// 165). It's gray while Roga can't use the agent, because Roga didn't find it.
 private struct AgentName: View {
     let name: String
+    var icon: Icon?
     var isDimmed = false
 
     var body: some View {
-        Text(name)
+        AgentWords(icon: icon, words: name, spoken: name).text
             .fontWeight(.medium)
             .foregroundStyle(isDimmed ? SettingsColors.note : .primary)
     }
@@ -442,6 +461,8 @@ struct HookLine: Equatable {
         case plain
         /// It starts with "Installed", which is green.
         case installed
+        /// It starts with "Connected", which is green.
+        case connected
         /// Something to do something about, in amber.
         case warn
     }
@@ -481,6 +502,7 @@ struct HookLine: Equatable {
     }
 
     static let installed = "Installed"
+    static let connected = "Connected"
 }
 
 /// What Settings says about agents, from the provider's and the monitor's
@@ -575,6 +597,33 @@ enum AgentSummaries {
             }
         }
         return HookLine(tone: tone, text: text, button: button, note: note, problems: (failure.map { [$0] } ?? []) + filesError)
+    }
+
+    /// What OpenCode's line on the Status card says. It has no hooks to
+    /// install, so it says whether Roga reads its server's events instead,
+    /// and has no button (decision 164).
+    static func openCodeLine(
+        lookup: AgentLookup?,
+        connection: OpenCodeReader.Connection?,
+        heard: AgentProvider.Heard?,
+        now: Date,
+        place: (String) -> String
+    ) -> HookLine {
+        guard case .found? = lookup else {
+            let text = lookup == nil ? "Checking…" : "Install or select OpenCode to show its sessions."
+            return HookLine(tone: .plain, text: text)
+        }
+        switch connection {
+        case nil, .starting?:
+            return HookLine(tone: .plain, text: "Checking…")
+        case .serverStopped?:
+            return HookLine(tone: .plain, text: "OpenCode isn't running. Roga connects when you open it.")
+        case .reading?:
+            let last = heardSentence(heard, now: now, place: place).map { " " + $0 } ?? ""
+            return HookLine(tone: .connected, text: "\(HookLine.connected) to OpenCode's server.\(last)")
+        case .failed(let words)?:
+            return HookLine(tone: .warn, text: "Couldn't read OpenCode's sessions: \(sentence(words)) Roga tries again shortly.")
+        }
     }
 
     /// The agent's last activity, or nil when Roga hasn't

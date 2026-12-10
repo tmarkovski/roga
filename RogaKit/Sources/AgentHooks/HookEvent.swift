@@ -1,10 +1,12 @@
-/// The agents whose hooks report to Roga (decision 41). The helper is told
-/// which one ran it, with `--host`, because a plugin folder that serves both
-/// agents can't tell from the payload alone, and GitKraken's single plugin
-/// labels Codex sessions as Claude's for exactly that reason.
+/// The agents that report to Roga (decision 41). The helper is told which
+/// one ran it, with `--host`, because a plugin folder that serves both agents
+/// can't tell from the payload alone, and GitKraken's single plugin labels
+/// Codex sessions as Claude's for exactly that reason. OpenCode's events come
+/// from its server rather than through the helper (decision 164).
 public enum AgentHost: String, Codable, Sendable, Hashable, CaseIterable {
     case claude
     case codex
+    case opencode
 }
 
 /// What the helper tells Roga about one hook event, as one line of JSON on

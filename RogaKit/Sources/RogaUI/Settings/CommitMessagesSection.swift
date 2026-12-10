@@ -73,9 +73,10 @@ struct CommitSection: View {
     }
 }
 
-/// The model Claude Code or Codex runs with, on its own page, which the
-/// Generate popover changes too: a popup of the models Claude Code knows, or
-/// a field to type one for Codex, since Codex's models depend on the account.
+/// The model Claude Code, Codex or OpenCode runs with, on its own page, which
+/// the Generate popover changes too: a popup of the models Claude Code knows,
+/// or a field to type one for Codex and OpenCode, since their models depend
+/// on the account and the providers connected.
 struct AgentModelControl: View {
     let kind: AgentKind
     @Environment(AgentProvider.self) private var agents
@@ -87,8 +88,12 @@ struct AgentModelControl: View {
     }
 
     var body: some View {
-        if kind == .codex {
-            SettingsTextField(text: $model, placeholder: GenerateChoices.codexModelPlaceholder(agents.codexDefaultModel), width: 170)
+        if kind.typesModel {
+            SettingsTextField(
+                text: $model,
+                placeholder: kind == .codex ? GenerateChoices.codexModelPlaceholder(agents.codexDefaultModel) : "Default",
+                width: 170
+            )
         } else {
             SettingsPopup(
                 selection: $model,

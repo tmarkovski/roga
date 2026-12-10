@@ -103,6 +103,10 @@ enum AgentPreferences {
     /// agents now (decision 110).
     static let legacyShowsGenerateButtonKey = "generateShowsButton"
 
+    /// The agents Settings had switches for before decision 89. OpenCode
+    /// came later, so it had none, and it doesn't count as switched on.
+    static let legacyKinds: [AgentKind] = [.claude, .codex]
+
     /// Turns what Settings kept before decision 89 into Use agents and the
     /// default agent, and removes it, with the Generate button's switch that
     /// decision 110 took out. It changes nothing once it's gone, so it's safe
@@ -112,18 +116,18 @@ enum AgentPreferences {
     /// the default while it was switched on, and with only one switched on,
     /// that one is. What's already stored the new way wins.
     static func migrate(_ defaults: UserDefaults = .standard) {
-        let switches = AgentKind.allCases.compactMap { kind in
+        let switches = legacyKinds.compactMap { kind in
             (defaults.object(forKey: legacyEnabledKey(kind)) as? Bool).map { (kind: kind, isOn: $0) }
         }
         let generate = defaults.string(forKey: legacyGenerateAgentKey)
-        let others = [legacyShowsMarksKey, legacyShowsGenerateButtonKey] + AgentKind.allCases.flatMap { [legacyExtraArgumentsKey($0), legacyTimeLimitKey($0)] }
+        let others = [legacyShowsMarksKey, legacyShowsGenerateButtonKey] + legacyKinds.flatMap { [legacyExtraArgumentsKey($0), legacyTimeLimitKey($0)] }
         defer {
-            for kind in AgentKind.allCases { defaults.removeObject(forKey: legacyEnabledKey(kind)) }
+            for kind in legacyKinds { defaults.removeObject(forKey: legacyEnabledKey(kind)) }
             defaults.removeObject(forKey: legacyGenerateAgentKey)
             for key in others { defaults.removeObject(forKey: key) }
         }
         guard !switches.isEmpty || generate != nil else { return }
-        let on = AgentKind.allCases.filter { kind in switches.first { $0.kind == kind }?.isOn ?? true }
+        let on = legacyKinds.filter { kind in switches.first { $0.kind == kind }?.isOn ?? true }
         if on.isEmpty {
             if defaults.object(forKey: usesAgentsKey) == nil { defaults.set(false, forKey: usesAgentsKey) }
             return
@@ -230,32 +234,49 @@ struct NamedAgent: Hashable, Sendable {
 
     static let claude = NamedAgent(.claude)
     static let codex = NamedAgent(.codex)
+    static let opencode = NamedAgent(.opencode)
 }
 
 extension AgentKind {
     /// The model Roga suggests for writing commit messages, where "" stands
     /// for the agent's own default. Claude Code's Haiku is fast and plenty for
-    /// a message. Codex's models depend on the account, so Roga leaves the
-    /// choice to Codex.
+    /// a message. Codex's and OpenCode's models depend on the account and
+    /// the providers connected, so Roga leaves the choice to them.
     var recommendedModel: String {
         switch self {
         case .claude: "haiku"
-        case .codex: ""
+        case .codex, .opencode: ""
         }
     }
 
     /// The models the pickers offer, with "" for the agent's own default
     /// first. Claude Code takes these aliases for its newest models. Codex's
-    /// names change with the account, so it's Default or a name someone types.
+    /// names change with the account, and OpenCode's with the providers
+    /// connected, as `provider/model`, so it's Default or a name someone types.
     var modelChoices: [String] {
         switch self {
         case .claude: ["", "haiku", "sonnet", "opus"]
-        case .codex: [""]
+        case .codex, .opencode: [""]
+        }
+    }
+
+    /// Whether someone types the model's name, rather than picking it.
+    var typesModel: Bool {
+        modelChoices == [""]
+    }
+
+    /// Whether Roga can set how hard the model thinks. OpenCode's effort is a
+    /// variant of a model, as in `provider/model#high`, which differs from one
+    /// model to the next, so Roga leaves it to the model's name.
+    var takesEffort: Bool {
+        switch self {
+        case .claude, .codex: true
+        case .opencode: false
         }
     }
 
     /// The efforts the pickers offer, with "" for the agent's own default
-    /// first. Both agents take the same three.
+    /// first. Claude Code and Codex take the same three.
     static let effortChoices = ["", "low", "medium", "high"]
 
     /// What a picker calls a model: Default for the agent's own, and

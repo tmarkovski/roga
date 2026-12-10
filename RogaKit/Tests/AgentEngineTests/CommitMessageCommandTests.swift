@@ -1,3 +1,4 @@
+import Foundation
 import GitRunner
 import Testing
 @testable import AgentEngine
@@ -102,6 +103,40 @@ struct CommitMessageCommandTests {
         ])
     }
 
+    @Test func asksOpenCodeWithItsOwnDefaults() {
+        let agent = CommitMessageAgent(kind: .opencode, executable: "/Users/ana/.opencode/bin/opencode")
+        let command = CommitMessageCommand.command(for: agent, worktree: "/repository", style: "Be brief.", hasDraft: false)
+        #expect(command.executable == "/Users/ana/.opencode/bin/opencode")
+        #expect(command.arguments == [
+            "run", "--standalone", "--archived", "--format", "json", "--agent", "plan", "--", instructions + "\n\n" + task,
+        ])
+        #expect(command.directory == "/repository")
+        #expect(command.environment == CommitMessageCommand.openCodeEnvironment.merging(["ROGA_GENERATING": "1"]) { $1 })
+        #expect(command.timeout == .seconds(60))
+    }
+
+    @Test func asksOpenCodeWithAModelAndADraftButNoEffort() {
+        // OpenCode's effort is a variant of a model, so Roga sets none.
+        let agent = CommitMessageAgent(kind: .opencode, executable: "/bin/opencode", model: "anthropic/claude-haiku-4-5", effort: "low")
+        let command = CommitMessageCommand.command(for: agent, worktree: "/repository", style: "Be brief.", hasDraft: true)
+        #expect(command.arguments == [
+            "run", "--standalone", "--archived", "--format", "json", "--agent", "plan", "-m", "anthropic/claude-haiku-4-5",
+            "--", instructions + "\n\n" + draftTask,
+        ])
+    }
+
+    @Test func turnsOffOpenCodesToolsAndTheWorktreesOwnSettings() throws {
+        let environment = CommitMessageCommand.openCodeEnvironment
+        #expect(environment["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1")
+        #expect(environment["OPENCODE_DISABLE_CLAUDE_CODE"] == "1")
+        #expect(environment["OPENCODE_DISABLE_AUTOUPDATE"] == "1")
+        // Every tool is refused.
+        let config = try #require(environment["OPENCODE_CONFIG_CONTENT"])
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(config.utf8)) as? [String: Any])
+        let rules = try #require(object["permissions"] as? [[String: String]])
+        #expect(rules == [["action": "*", "resource": "*", "effect": "deny"]])
+    }
+
     @Test func treatsABlankModelOrEffortAsTheAgentsDefault() {
         for kind in AgentKind.allCases {
             let blank = CommitMessageAgent(kind: kind, executable: "/bin/agent", model: " ", effort: "")
@@ -133,7 +168,7 @@ struct CommitMessageCommandTests {
         #expect(String(decoding: input, as: UTF8.self) == instructions + "\n\n" + task + "\n\n<diff-1>\n</diff-1>\n")
     }
 
-    @Test func givesClaudeCodeAndCodexTheDataAloneOnStandardInput() {
+    @Test func givesTheKnownAgentsTheDataAloneOnStandardInput() {
         for kind in AgentKind.allCases {
             let agent = CommitMessageAgent(kind: kind, executable: "/bin/agent")
             #expect(CommitMessageCommand.standardInput(for: agent, instructions: instructions, task: task, data: "data") == Array("data".utf8))

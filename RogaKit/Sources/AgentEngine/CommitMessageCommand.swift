@@ -4,9 +4,9 @@ import GitRunner
 /// also what Settings and the Generate popover show, so what people see is
 /// what runs (decision 29).
 ///
-/// Both commands turn off everything the agent could do besides answer: its
+/// The commands turn off everything the agent could do besides answer: its
 /// tools, the user's and the repository's hooks, plugins and MCP servers, and
-/// saving the session. Without that, a click on Generate would run the
+/// saving the session, as far as each agent lets them. Without that, a click on Generate would run the
 /// repository's hooks, and Roga's own hooks would show the run in the sidebar
 /// as an agent at work. The `ROGA_GENERATING` variable is a second guard: a hook
 /// inherits it, and Roga's hook helper drops its event when it sees it.
@@ -99,22 +99,52 @@ public enum CommitMessageCommand {
             if let model { arguments += ["-m", model] }
             if let effort { arguments += ["-c", "model_reasoning_effort=" + effort] }
             arguments.append(instructions + "\n\n" + task)
+        case .known(.opencode, let path):
+            executable = path
+            // OpenCode has no system prompt to set from the command line
+            // either, so the instructions and the task are its prompt, and it
+            // reads standard input after them. `--standalone` gives the run a
+            // server of its own, so it never shows in the events Roga reads
+            // from the shared one, and `--archived` keeps it out of
+            // OpenCode's list of sessions. The plan agent can't edit files,
+            // and `openCodeEnvironment` turns its tools off. Its effort is a
+            // variant of a model, so there's none to set without one.
+            arguments = ["run", "--standalone", "--archived", "--format", "json", "--agent", "plan"]
+            if let model { arguments += ["-m", model] }
+            arguments += ["--", instructions + "\n\n" + task]
         }
 
         var command = ProgramCommand(executable, arguments, in: worktree)
         command.environment = [generatingVariable: "1"]
+        if case .known(.opencode, _) = agent.program {
+            command.environment.merge(openCodeEnvironment) { $1 }
+        }
         command.timeout = agent.timeLimit
         command.priority = .normal
         return command
     }
 
+    /// What keeps an OpenCode run small, since its command line has no flags
+    /// for it: a rule that denies every tool, no settings from the
+    /// repository, which could otherwise send the request elsewhere just
+    /// because someone pressed Generate in a clone, and none of Claude Code's
+    /// instructions and skills, which OpenCode reads too. It doesn't look for
+    /// an update while it writes.
+    public static let openCodeEnvironment = [
+        "OPENCODE_CONFIG_CONTENT": #"{"permissions":[{"action":"*","resource":"*","effect":"deny"}]}"#,
+        "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+        "OPENCODE_DISABLE_CLAUDE_CODE": "1",
+        "OPENCODE_DISABLE_AUTOUPDATE": "1",
+    ]
+
     /// The shell that runs a custom agent's command, which finds its program
     /// in the same `PATH` as git's.
     public static let shell = "/bin/sh"
 
-    /// What goes on the agent's standard input: the data alone for Claude Code
-    /// and Codex, which take the instructions and the task on the command
-    /// line, and for a custom agent, the instructions and the task first.
+    /// What goes on the agent's standard input: the data alone for Claude
+    /// Code, Codex and OpenCode, which take the instructions and the task on
+    /// the command line, and for a custom agent, the instructions and the
+    /// task first.
     public static func standardInput(for agent: CommitMessageAgent, instructions: String, task: String, data: String) -> [UInt8] {
         guard agent.kind == nil else { return Array(data.utf8) }
         return Array((instructions + "\n\n" + task + "\n\n" + data).utf8)

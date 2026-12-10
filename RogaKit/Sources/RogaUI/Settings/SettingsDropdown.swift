@@ -81,6 +81,8 @@ struct SettingsFocusRing: View {
 /// One row of a dropdown's list.
 struct DropdownItem {
     let title: String
+    /// The icon before the title, such as an agent's.
+    var icon: Icon?
     /// Gray words after the title, as in "SF Mono · Default".
     var detail: String?
     var isChosen = false
@@ -93,13 +95,20 @@ struct DropdownItem {
     static func choices<Value: Hashable>(
         _ selection: Binding<Value>,
         _ options: [(value: Value, title: String)],
-        detail: (Value) -> String? = { _ in nil }
+        detail: (Value) -> String? = { _ in nil },
+        icon: (Value) -> Icon? = { _ in nil }
     ) -> [DropdownItem] {
         options.map { option in
-            DropdownItem(title: option.title, detail: detail(option.value), isChosen: option.value == selection.wrappedValue) {
+            DropdownItem(title: option.title, icon: icon(option.value), detail: detail(option.value), isChosen: option.value == selection.wrappedValue) {
                 selection.wrappedValue = option.value
             }
         }
+    }
+
+    /// A title with its icon in front, as part of the text, so that it takes
+    /// the font and color around it.
+    static func words(_ title: String, icon: Icon?) -> Text {
+        icon.map { Text("\($0.image) \(title)") } ?? Text(title)
     }
 }
 
@@ -194,8 +203,9 @@ enum DropdownMetrics {
     /// How wide the list needs to be for its longest row.
     static func width(of items: [DropdownItem]) -> CGFloat {
         let font = NSFont.systemFont(ofSize: fontSize)
+        let iconWidth = AgentWords.iconWidth(size: fontSize) + NSAttributedString(string: " ", attributes: [.font: font]).size().width
         let widest = items.map { item in
-            NSAttributedString(string: words(of: item), attributes: [.font: font]).size().width
+            NSAttributedString(string: words(of: item), attributes: [.font: font]).size().width + (item.icon == nil ? 0 : iconWidth)
         }.max() ?? 0
         // A point more than the words measure, for rounding where they're drawn.
         return ceil(widest) + 1 + 2 * inset + 2 * rowPadding + checkSpacing + checkWidth
@@ -539,7 +549,8 @@ private struct DropdownRow: View {
     }
 
     private var words: Text {
-        guard let detail = item.detail else { return Text(item.title) }
-        return Text("\(item.title) \(Text("· \(detail)").foregroundStyle(SettingsColors.note))")
+        let title = DropdownItem.words(item.title, icon: item.icon)
+        guard let detail = item.detail else { return title }
+        return Text("\(title) \(Text("· \(detail)").foregroundStyle(SettingsColors.note))")
     }
 }

@@ -37,7 +37,7 @@ It was planned as a read-only viewer, and it grew while it was built. Several of
 - The refs panel adds a remote, with its own push URL if it needs one, and removes one (decision 67).
 - The sidebar makes new worktrees, repairs a worktree whose folder moved, and deletes linked worktrees.
 
-Roga also follows the agents working in each worktree. Settings installs hooks for Claude Code and Codex, and the sidebar then marks the worktrees where an agent is working, waiting or finished, with a line saying what it's doing (decisions 41, 46 and 47). Either agent can write the commit message (decision 41).
+Roga also follows the agents working in each worktree. Settings installs hooks for Claude Code and Codex, and Roga reads OpenCode's sessions from its server (decision 164). The sidebar then marks the worktrees where an agent is working, waiting or finished, with a line saying what it's doing (decisions 41, 46 and 47). Any of them can write the commit message (decision 41), and so can an agent added as a command (decision 89).
 
 The work for reading the repository happened in this order:
 

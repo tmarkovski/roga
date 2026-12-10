@@ -240,12 +240,30 @@ struct AgentInstallationTests {
             "/opt/homebrew/bin/codex", "/usr/local/bin/codex", "/Users/me/.local/bin/codex",
             "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
         ])
+        #expect(AgentKind.opencode.wellKnownPaths(home: "/Users/me") == [
+            "/Users/me/.opencode/bin/opencode", "/opt/homebrew/bin/opencode", "/usr/local/bin/opencode",
+            "/Users/me/.local/bin/opencode", "/Users/me/.bun/bin/opencode",
+        ])
         #expect(AgentKind.claude.executableName == "claude")
         #expect(AgentKind.codex.executableName == "codex")
+        #expect(AgentKind.opencode.executableName == "opencode")
         #expect(AgentKind.claude.minimumVersion == AgentVersion(major: 2, minor: 1, patch: 169))
         #expect(AgentKind.codex.minimumVersion == AgentVersion(major: 0, minor: 137, patch: 0))
+        #expect(AgentKind.opencode.minimumVersion == AgentVersion(major: 2, minor: 5, patch: 1))
         #expect(!AgentKind.claude.prefersNewest)
         #expect(AgentKind.codex.prefersNewest)
+        #expect(!AgentKind.opencode.prefersNewest)
+    }
+
+    @Test func findsTheCopiesTheOpenCodeAppKeepsNewestFirst() throws {
+        let home = try FakeAgent.folder().path(percentEncoded: false)
+        let folder = home + "/Library/Application Support/ai.opencode.desktop/cli"
+        for version in ["2.5.1-arm64", "2.10.0-arm64", "2.4.9-arm64"] {
+            try FileManager.default.createDirectory(atPath: folder + "/" + version, withIntermediateDirectories: true)
+        }
+        #expect(Array(AgentKind.opencode.wellKnownPaths(home: home).suffix(3)) == [
+            folder + "/2.10.0-arm64/opencode-cli", folder + "/2.5.1-arm64/opencode-cli", folder + "/2.4.9-arm64/opencode-cli",
+        ])
     }
 
     @Test func findsTheDefaultWellKnownPathsUnderHome() async throws {

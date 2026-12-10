@@ -1125,4 +1125,122 @@ struct AgentMonitorTests {
             return next.listening == .listening
         })
     }
+
+    // MARK: OpenCode
+
+    private func running(_ sessions: [OpenCodeReader.Running.Session], waiting: Set<String> = [], at seconds: Double) -> OpenCodeReader.Update {
+        .running(OpenCodeReader.Running(asked: start.addingTimeInterval(seconds), sessions: sessions, waiting: waiting, pid: nil))
+    }
+
+    @Test func openCodesEventsMarkItsSessionsAsHooksDo() {
+        let monitor = monitor()
+        monitor.apply(.connection(.reading))
+        #expect(monitor.openCode == .reading)
+        monitor.apply(.events([
+            event("SessionStart", "ses_a", host: .opencode, in: "/git/api", at: 0),
+            event("UserPromptSubmit", "ses_a", host: .opencode, in: "/git/api", at: 10),
+        ]))
+        #expect(monitor.summary(forWorktree: "/git/api", in: list)?.description == "OpenCode is working")
+        monitor.apply(.events([event("Stop", "ses_a", host: .opencode, in: "/git/api", at: 20)]))
+        #expect(monitor.summary(forWorktree: "/git/api", in: list)?.state == .finished)
+        #expect(monitor.lastHeard[.opencode]?.cwd == "/git/api")
+    }
+
+    @Test func whatOpenCodesServerRunsShowsTheSessionsRogaMissed() {
+        let monitor = monitor()
+        monitor.apply(running([
+            .init(id: "ses_a", folder: "/git/api", parent: nil),
+            .init(id: "ses_b", folder: "/git/api-login", parent: nil),
+            // A subagent's request is its parent's to answer.
+            .init(id: "ses_c", folder: "/git/api-login", parent: "ses_b"),
+        ], waiting: ["ses_c"], at: 5))
+        #expect(monitor.summary(forWorktree: "/git/api", in: list)?.state == .working)
+        #expect(monitor.summary(forWorktree: "/git/api-login", in: list)?.state == .waiting(.permission))
+        // The subagent has no session of its own.
+        #expect(monitor.sessions.count == 2)
+    }
+
+    @Test func aSessionOpenCodesServerNoLongerRunsFinishedWhileRogaCouldntHear() {
+        let monitor = monitor()
+        monitor.receive(event("UserPromptSubmit", "ses_a", host: .opencode, in: "/git/api", at: 0))
+        monitor.receive(event("UserPromptSubmit", "claude", in: "/git/api-login", at: 0))
+        monitor.apply(running([], at: 30))
+        #expect(monitor.summary(forWorktree: "/git/api", in: list) == nil)
+        // Claude Code's sessions are none of its business.
+        #expect(monitor.summary(forWorktree: "/git/api-login", in: list)?.state == .working)
+    }
+
+    @Test func aLaterEventKnowsBetterThanWhatTheServerSaid() {
+        let monitor = monitor()
+        monitor.receive(event("Stop", "ses_a", host: .opencode, in: "/git/api", at: 20))
+        monitor.apply(running([.init(id: "ses_a", folder: "/git/api", parent: nil)], at: 10))
+        #expect(monitor.summary(forWorktree: "/git/api", in: list)?.state == .finished)
+    }
+
+    @Test func openCodesEventsAreReadOnlyOnceOpenCodeIsFound() {
+        let monitor = monitor()
+        #expect(monitor.openCode == nil)
+        monitor.stop()
+        #expect(monitor.openCode == nil)
+    }
+}
+
+/// Reading `opencode api GET /api/event`, a line at a time.
+@Suite
+struct OpenCodeReaderTests {
+    @Test func theServerRunsWhileItsStatusIsAnAddress() {
+        #expect(OpenCodeReader.isRunning(statusOutput: "http://127.0.0.1:49374\n"))
+        #expect(!OpenCodeReader.isRunning(statusOutput: "stopped\n"))
+        #expect(!OpenCodeReader.isRunning(statusOutput: ""))
+    }
+
+    @Test func linesComeWholeHoweverTheBytesArrive() {
+        var lines = LineSplitter(limit: 100)
+        #expect(lines.lines(in: Array("data: {\"a\"".utf8)).isEmpty)
+        #expect(lines.lines(in: Array(":1}\r\n\n: heartbeat\n".utf8)) == [#"data: {"a":1}"#, "", ": heartbeat"])
+        #expect(lines.lines(in: Array("da".utf8)).isEmpty)
+        #expect(lines.lines(in: Array("ta: x\n".utf8)) == ["data: x"])
+    }
+
+    @Test func aLineTooLongIsPassedOverWhole() {
+        var lines = LineSplitter(limit: 10)
+        #expect(lines.lines(in: Array("data: 0123456789".utf8)).isEmpty)
+        #expect(lines.lines(in: Array("abcdef\nnext\n".utf8)) == ["next"])
+        #expect(lines.lines(in: Array("short\n".utf8)) == ["short"])
+    }
+
+    /// `opencode api` fails when the server it reads from stops, which is
+    /// OpenCode being closed rather than something going wrong.
+    @Test func aStreamThatFailsAsTheServerStopsSaysItStopped() async throws {
+        let folder = try AgentTestSupport.folder()
+        let opencode = try AgentTestSupport.script("""
+            if [ "$1" = "service" ]; then
+                if [ -f '\(folder)/stopped' ]; then echo stopped; else echo http://127.0.0.1:1; fi
+                exit 0
+            fi
+            if [ "$3" = "/api/event" ]; then
+                echo 'data: {"id":"evt_0","type":"server.connected","data":{}}'
+                echo
+                /usr/bin/touch '\(folder)/stopped'
+                exit 1
+            fi
+            echo '{"data":{}}'
+            """, named: "opencode", in: folder)
+        let reading = Task {
+            var connections: [OpenCodeReader.Connection] = []
+            for await update in OpenCodeReader.updates(executable: opencode, programs: Programs(searchPath: folder)) {
+                guard case .connection(let connection) = update else { continue }
+                connections.append(connection)
+                if connection == .serverStopped { break }
+            }
+            return connections
+        }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(20))
+            reading.cancel()
+        }
+        let connections = await reading.value
+        timeout.cancel()
+        #expect(connections == [.reading, .serverStopped])
+    }
 }

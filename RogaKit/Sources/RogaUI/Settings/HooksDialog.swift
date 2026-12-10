@@ -160,6 +160,8 @@ struct HooksDialog: View {
             let stays = switch request.kind {
             case .claude: "Roga's plugin settings are removed. Claude Code deletes its cached copy of the plugin later."
             case .codex: "Codex retains hook trust in config.toml, so reinstalling the same hooks requires no new approval."
+            // The dialog never opens for OpenCode, which has no hooks of Roga's.
+            case .opencode: SetupWords.openCodeStatus
             }
             return "Disable session status updates from \(name) in the sidebar. \(stays)"
         }
@@ -172,12 +174,14 @@ struct HooksDialog: View {
         let file = switch request.kind {
         case .claude: "~/.claude/settings.json"
         case .codex: GenerateChoices.codexConfiguration(agents)
+        case .opencode: "~/.config/opencode"
         }
         switch request.action {
         case .install:
             let removal = switch request.kind {
             case .claude: "Run claude plugin uninstall to remove Roga's plugin settings."
             case .codex: "Run codex plugin remove. Existing hook trust is retained."
+            case .opencode: SetupWords.openCodeStatus
             }
             return [
                 ("roga-hooks", "Plugin stored in Roga's Application Support folder."),
@@ -189,6 +193,7 @@ struct HooksDialog: View {
             let loses = switch request.kind {
             case .claude: "Remove the plugin registration using Claude Code's CLI."
             case .codex: "Remove the plugin registration using Codex's CLI. Existing hook trust is retained."
+            case .opencode: SetupWords.openCodeStatus
             }
             return [
                 ("roga-hooks", "Uninstalled from \(name). Plugin files remain in Roga's Application Support folder."),
@@ -244,7 +249,7 @@ struct HooksDialog: View {
     /// The other agent, when Install should offer to install there too:
     /// Roga found it, and it says Roga's hooks aren't installed.
     static func otherAgent(for kind: AgentKind, action: Action, agents: AgentProvider) -> AgentKind? {
-        guard action == .install, let other = AgentKind.allCases.first(where: { $0 != kind }),
+        guard action == .install, let other = AgentKind.withHooks.first(where: { $0 != kind }),
               agents.installation(other) != nil, agents.hookStatus[other] == .notInstalled
         else { return nil }
         return other

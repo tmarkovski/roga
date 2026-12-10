@@ -7,6 +7,7 @@ extension AgentKind {
         switch self {
         case .claude: "claude"
         case .codex: "codex"
+        case .opencode: "opencode"
         }
     }
 
@@ -32,7 +33,35 @@ extension AgentKind {
                 // the one in Homebrew.
                 "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
             ]
+        case .opencode:
+            [
+                // Where OpenCode's own installer puts it, which it doesn't
+                // always add to the shell's PATH.
+                home + "/.opencode/bin/opencode",
+                "/opt/homebrew/bin/opencode",
+                "/usr/local/bin/opencode",
+                home + "/.local/bin/opencode",
+                home + "/.bun/bin/opencode",
+            ] + Self.openCodeAppCopies(home: home)
         }
+    }
+
+    /// The copies the OpenCode app keeps for itself, one in a folder for each
+    /// version, such as `cli/2.5.1-arm64/opencode-cli`, newest first.
+    static func openCodeAppCopies(home: String) -> [String] {
+        let folder = home + "/Library/Application Support/ai.opencode.desktop/cli"
+        let versions = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+        let sorted = versions.sorted { one, other in
+            let a = AgentVersion(versionOutput: one.split(separator: "-").first.map(String.init) ?? one)
+            let b = AgentVersion(versionOutput: other.split(separator: "-").first.map(String.init) ?? other)
+            switch (a, b) {
+            case let (a?, b?) where a != b: return a > b
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return one > other
+            }
+        }
+        return sorted.map { folder + "/" + $0 + "/opencode-cli" }
     }
 
     /// The oldest version Roga can use. Claude Code needs 2.1.169 for
@@ -41,11 +70,14 @@ extension AgentKind {
     /// `plugin list` answers in JSON, which is how Roga asks whether its
     /// hooks are installed. Codex has run a plugin's hooks by default and
     /// asked people to trust them since 0.131.0, and everything else Roga
-    /// runs works from there too.
+    /// runs works from there too. OpenCode needs its second version, whose
+    /// one server per person is where Roga reads what it does, and 2.5.1 is
+    /// the oldest that Roga was tried with.
     public var minimumVersion: AgentVersion {
         switch self {
         case .claude: AgentVersion(major: 2, minor: 1, patch: 169)
         case .codex: AgentVersion(major: 0, minor: 137, patch: 0)
+        case .opencode: AgentVersion(major: 2, minor: 5, patch: 1)
         }
     }
 
@@ -55,10 +87,11 @@ extension AgentKind {
     /// the ChatGPT app is often newer than the one someone installed, so the
     /// newest one found is the one that works. Claude Code keeps itself up to
     /// date, so the first usable one in `PATH` order wins, the way Roga finds
-    /// git, and it's the same one the person's terminal runs.
+    /// git, and it's the same one the person's terminal runs. OpenCode
+    /// updates itself too.
     public var prefersNewest: Bool {
         switch self {
-        case .claude: false
+        case .claude, .opencode: false
         case .codex: true
         }
     }

@@ -84,7 +84,7 @@ public final class SetupModel {
     ///
     /// - Parameter found: The agents Roga found.
     func steps(found: [AgentKind]) -> [Step] {
-        [.looking, .git, .agents] + (usable(found: found).isEmpty ? [] : [.hooks]) + [.ready]
+        [.looking, .git, .agents] + (usable(found: found).contains(where: \.installsHooks) ? [.hooks] : []) + [.ready]
     }
 
     /// The found agents that the answers so far leave in use: all of them,
@@ -105,6 +105,8 @@ public final class SetupModel {
     /// way, for its answer to change.
     func skipped(found: [AgentKind]) -> Set<Step> {
         if step > .agents, usable(found: found).isEmpty { return [.agents, .hooks] }
+        // OpenCode has no hooks to install (decision 164).
+        if step > .agents, !usable(found: found).contains(where: \.installsHooks) { return [.hooks] }
         if step > .hooks, skipsHooks { return [.hooks] }
         return []
     }
@@ -152,7 +154,7 @@ public final class SetupModel {
     func useAgents(found: [AgentKind]) {
         usesAgents = true
         defaults.set(true, forKey: AgentPreferences.usesAgentsKey)
-        move(to: usable(found: found).isEmpty ? .ready : .hooks)
+        move(to: usable(found: found).contains(where: \.installsHooks) ? .hooks : .ready)
     }
 
     /// Don't Use Agents: Settings' Use agents goes off, so that an agent

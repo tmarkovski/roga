@@ -185,6 +185,10 @@ public struct HookInstaller: Sendable {
                 command(kind, executable, ["plugin", "marketplace", "add", folder]),
                 command(kind, executable, ["plugin", "add", HookPlugin.pluginID]),
             ]
+        case .opencode:
+            // OpenCode has nothing to install: Roga reads its server's
+            // events (decision 164).
+            return []
         }
     }
 
@@ -202,6 +206,8 @@ public struct HookInstaller: Sendable {
                 command(kind, executable, ["plugin", "remove", HookPlugin.pluginID]),
                 command(kind, executable, ["plugin", "marketplace", "remove", HookPlugin.marketplaceName]),
             ]
+        case .opencode:
+            []
         }
     }
 
@@ -219,6 +225,9 @@ public struct HookInstaller: Sendable {
             asking(kind, executable, ["plugin", "list", "--json"])
         case .codex:
             asking(kind, executable, ["plugin", "list", "--json", "--marketplace", HookPlugin.marketplaceName])
+        case .opencode:
+            // `status` never runs it, since OpenCode has no hooks of Roga's.
+            asking(kind, executable, ["plugin", "list"])
         }
     }
 
@@ -284,6 +293,7 @@ public struct HookInstaller: Sendable {
     /// contents in its own way.
     @concurrent
     public func status(_ kind: AgentKind, executable: String) async -> HookStatus {
+        guard kind.installsHooks else { return .notInstalled }
         let command = statusCommand(kind, executable: executable)
         let result: ProgramResult
         do {
@@ -307,6 +317,8 @@ public struct HookInstaller: Sendable {
             guard listed == .installed else { return listed }
             let configuration = (try? String(contentsOfFile: codexHome + "/config.toml", encoding: .utf8)) ?? ""
             return Self.codexTrustsHooks(configuration) ? .installed : .needsTrust
+        case .opencode:
+            return .notInstalled
         }
     }
 

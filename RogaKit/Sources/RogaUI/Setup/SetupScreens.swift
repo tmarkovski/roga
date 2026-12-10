@@ -199,7 +199,7 @@ private struct LookRow: View {
         HStack(spacing: 12) {
             SetupGlyph(kind: glyph)
                 .animation(SetupMotion.pop(reducesMotion), value: look.state)
-            Text(look.name)
+            DropdownItem.words(look.name, icon: look.icon)
                 .fontWeight(.medium)
                 .frame(width: 120, alignment: .leading)
             Text(look.detail)
@@ -389,7 +389,7 @@ struct SetupAgents: View {
                 SetupActions(back: back) {
                     Button("Don't Use Agents") { setup.dontUseAgents() }
                         .buttonStyle(.setup(.secondary))
-                    Button("Configure Hooks") { setup.useAgents(found: found) }
+                    Button(found.contains(where: \.installsHooks) ? "Configure Hooks" : "Use Agents") { setup.useAgents(found: found) }
                         .buttonStyle(.setup(.primary))
                         .keyboardShortcut(.defaultAction)
                 }
@@ -446,7 +446,9 @@ struct SetupHooks: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        let usable = setup.usable(found: found)
+        // OpenCode has no hooks to install, so it has a row of its own.
+        let usable = setup.usable(found: found).filter(\.installsHooks)
+        let usesOpenCode = setup.usable(found: found).contains(.opencode)
         let phase = SetupWords.hooksPhase(
             usable: usable,
             status: agents.hookStatus,
@@ -474,13 +476,13 @@ struct SetupHooks: View {
                     } else if usable.contains(where: { agents.hookStatus[$0] == .installed || agents.hookStatus[$0] == .needsTrust }) {
                         SetupSay(words: SetupWords.hooksInstalled)
                     }
-                    let rows = AgentKind.allCases.map { kind in
+                    let rows = AgentKind.withHooks.map { kind in
                         usable.contains(kind)
                             ? (kind, SetupWords.hookRow(kind, status: agents.hookStatus[kind], work: agents.hookWork[kind]), false)
                             : (kind, SetupWords.HookRow(status: found.contains(kind) ? "Disabled" : "Not found"), true)
-                    }
+                    } + (usesOpenCode ? [(AgentKind.opencode, SetupWords.openCodeRow, false)] : [])
                     let stacks = !rows.allSatisfy { kind, row, isDimmed in
-                        Self.statusFitsBeside(kind.name, row, isDimmed: isDimmed)
+                        Self.statusFitsBeside(kind.name, row, isDimmed: isDimmed, hasIcon: true)
                     }
                     SetupCard(clips: true) {
                         ForEach(rows, id: \.0) { kind, row, isDimmed in
@@ -549,7 +551,7 @@ struct SetupHooks: View {
 
     /// Whether an agent's status fits on its name's line in the card, which
     /// decides for every row, so that the rows are laid out alike.
-    static func statusFitsBeside(_ name: String, _ row: SetupWords.HookRow, isDimmed: Bool = false) -> Bool {
+    static func statusFitsBeside(_ name: String, _ row: SetupWords.HookRow, isDimmed: Bool = false, hasIcon: Bool = false) -> Bool {
         let nameFont = NSFont.systemFont(ofSize: 13.5, weight: isDimmed ? .medium : .semibold)
         let marked = row.mark == .ok || row.mark == .warn
         let statusFont = NSFont.systemFont(ofSize: 12.5, weight: marked ? .medium : .regular)
@@ -558,7 +560,8 @@ struct SetupHooks: View {
         }
         let glyph: CGFloat = row.mark == .none ? 0 : 13 + 5
         let room = cardWidth - HookStatusRow.padding.leading - HookStatusRow.padding.trailing
-        return width(name, nameFont) + HookStatusRow.besideGap + glyph + width(row.status, statusFont) <= room
+        let icon = hasIcon ? AgentWords.iconWidth(size: 13.5) + width(" ", nameFont) : 0
+        return icon + width(name, nameFont) + HookStatusRow.besideGap + glyph + width(row.status, statusFont) <= room
     }
 
     /// The agents whose commands Show Commands shows: the ones Install Hooks
@@ -649,7 +652,7 @@ struct HookStatusRow: View {
     }
 
     private var name: some View {
-        Text(kind.name)
+        DropdownItem.words(kind.name, icon: kind.icon)
             .font(.system(size: 13.5, weight: isDimmed ? .medium : .semibold))
             .foregroundStyle(isDimmed ? SetupColors.note : .primary)
             .frame(minHeight: 19)
@@ -762,7 +765,7 @@ struct SetupReady: View {
                     ) {
                         setup.go(to: .agents)
                     }
-                    if !usable.isEmpty {
+                    if usable.contains(where: \.installsHooks) {
                         ChosenRow(name: "Hooks", chosen: SetupWords.chosenHooks(usable: usable, status: agents.hookStatus), isIn: isIn, order: 2) {
                             setup.go(to: .hooks)
                         }

@@ -1,5 +1,6 @@
 import AgentEngine
 import Foundation
+import IconUI
 import GitRunner
 
 /// Where a copy of a program is from, in a word or two, since several copies
@@ -327,6 +328,8 @@ nonisolated struct ProgramRowContent: Equatable {
     }
 
     var name: String
+    /// The agent's icon before its name (decision 165).
+    var icon: Icon?
     var version: String?
     var status = Status.none
     var line: String
@@ -427,10 +430,11 @@ nonisolated struct ProgramRowContent: Equatable {
         }
         switch lookup {
         case nil:
-            return ProgramRowContent(name: kind.name, line: looking, tone: .plain)
+            return ProgramRowContent(name: kind.name, icon: kind.icon, line: looking, tone: .plain)
         case .notFound?:
             return ProgramRowContent(
                 name: kind.name,
+                icon: kind.icon,
                 line: "Not found in PATH or standard installation locations.",
                 tone: .plain,
                 select: .choose,
@@ -443,26 +447,28 @@ nonisolated struct ProgramRowContent: Equatable {
         case .found(let installation)?:
             return ProgramRowContent(
                 name: kind.name,
+                icon: kind.icon,
                 version: installation.version.description,
                 status: .detected,
                 line: path(installation.executable),
                 select: .menu(source(installation.executable))
             )
         case .unusable(let skipped)?:
-            guard let first = skipped.first else { return ProgramRowContent(name: kind.name, line: looking, tone: .plain) }
+            guard let first = skipped.first else { return ProgramRowContent(name: kind.name, icon: kind.icon, line: looking, tone: .plain) }
             return unusable(kind, first, home: home)
         case .configuredUnusable(let skipped)?:
             return unusable(kind, skipped, home: home)
         case .configuredMissing(let chosen)?:
             return ProgramRowContent(
                 name: kind.name,
+                icon: kind.icon,
                 status: .warning("Not found"),
                 line: "Can't find or run the selected agent at \(path(chosen)).",
                 tone: .warn,
                 select: .menu(source(chosen))
             )
         case .notFound?, nil:
-            return ProgramRowContent(name: kind.name, line: looking, tone: .plain)
+            return ProgramRowContent(name: kind.name, icon: kind.icon, line: looking, tone: .plain)
         }
     }
 
@@ -475,6 +481,7 @@ nonisolated struct ProgramRowContent: Equatable {
         }
         return ProgramRowContent(
             name: kind.name,
+            icon: kind.icon,
             version: version,
             status: .warning(warning),
             line: ProgramSource.abbreviated(skipped.executable, home: home),

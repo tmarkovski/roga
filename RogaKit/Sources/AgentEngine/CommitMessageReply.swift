@@ -53,7 +53,10 @@ public enum CommitMessageReply {
     /// are its `result` too, so a message needs an exit status of 0 and
     /// `is_error` false, or the error would land in the message box. Codex
     /// prints only the message on standard output, and on failure an
-    /// `ERROR: {json}` line on standard error with `error.message`.
+    /// `ERROR: {json}` line on standard error with `error.message`. OpenCode
+    /// prints a line of JSON for each part of its reply, and the message is the
+    /// last part of type `text`. A failure is a line of type `error`, whose
+    /// `error.message` says what went wrong, and an exit status of 1.
     ///
     /// A failure becomes one sentence that says what to do: sign in, wait for
     /// a usage limit, or choose a newer Codex on the Agents page. Anything else
@@ -62,6 +65,7 @@ public enum CommitMessageReply {
         switch agent {
         case .claude: try claudeMessage(from: result)
         case .codex: try codexMessage(from: result)
+        case .opencode: try openCodeMessage(from: result)
         }
     }
 
@@ -153,6 +157,45 @@ public enum CommitMessageReply {
         return (message, object["status"] as? Int)
     }
 
+    // MARK: OpenCode
+
+    /// Reads `opencode run --format json`, which prints a line such as
+    /// `{"type":"text","part":{"type":"text","text":"…"},…}` for each part of
+    /// the reply, and `{"type":"error","error":{"type":"provider.no-route","message":"…"}}`
+    /// when the run fails.
+    private static func openCodeMessage(from result: ProgramResult) throws(CommitMessageError) -> String {
+        var text: String?
+        var error: (message: String, type: String?)?
+        for line in CommitMessageText.lines(result.text) where line.hasPrefix("{") {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
+            switch object["type"] as? String {
+            case "text":
+                if let part = object["part"] as? [String: Any], let words = part["text"] as? String,
+                   !CommitMessageText.trimmed(words).isEmpty {
+                    text = words
+                }
+            case "error":
+                let inner = object["error"] as? [String: Any]
+                let message = inner?["message"] as? String ?? (inner?["data"] as? [String: Any])?["message"] as? String
+                error = (message ?? "", inner?["type"] as? String ?? inner?["name"] as? String)
+            default:
+                break
+            }
+        }
+        if result.succeeded, error == nil, let text { return text }
+
+        let errorOutput = CommitMessageText.trimmed(result.errorOutput)
+        let said = error.map { $0.message.isEmpty ? ($0.type ?? "") : $0.message } ?? ""
+        let output = [said, errorOutput].filter { !$0.isEmpty }.joined(separator: "\n")
+        if result.succeeded, error == nil {
+            throw .agentFailed(AgentKind.opencode.name, message: "OpenCode replied without a message.", output: output)
+        }
+        // An error's type, such as `provider.auth`, says it's about signing
+        // in where its message may not.
+        let httpStatus = error?.type.map { $0.lowercased().contains("auth") ? 401 : nil } ?? nil
+        throw failure(.opencode, said: said.isEmpty ? errorOutput : said, status: result.status, httpStatus: httpStatus, output: output)
+    }
+
     // MARK: Explaining failures
 
     private static func failure(_ kind: AgentKind, said: String, status: ExitStatus, httpStatus: Int?, output: String) -> CommitMessageError {
@@ -165,6 +208,7 @@ public enum CommitMessageReply {
             let login = switch kind {
             case .claude: "claude auth login"
             case .codex: "codex login"
+            case .opencode: "opencode auth login"
             }
             return "\(kind.name) isn't signed in. Run \(login) in Terminal."
         }
@@ -184,6 +228,9 @@ public enum CommitMessageReply {
             return text.contains("not logged in") || text.contains("failed to authenticate") || text.contains("oauth")
         case .codex:
             return text.contains("not logged in") || text.contains("unauthorized") || containsNumber(401, in: text)
+        case .opencode:
+            return text.contains("unauthorized") || text.contains("api key") || text.contains("not authenticated")
+                || text.contains("connect a provider") && !text.contains("limit") || containsNumber(401, in: text)
         }
     }
 

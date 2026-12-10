@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roga (beta): a native Git client for macOS</title>
-<meta name="description" content="A free, native Git client for macOS, in beta. Review branches, manage worktrees and track Claude Code and Codex sessions. Written in Swift and open source.">
+<meta name="description" content="A free, native Git client for macOS, in beta. Review branches, manage worktrees and track Claude Code, Codex and OpenCode sessions. Written in Swift and open source.">
 <link rel="canonical" href="https://roga.sh/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
@@ -14,7 +14,7 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://roga.sh/">
 <meta property="og:title" content="Roga (beta): a native Git client for macOS">
-<meta property="og:description" content="A free, native Git client for macOS, in beta. Review branches, manage worktrees and track Claude Code and Codex sessions. Written in Swift and open source.">
+<meta property="og:description" content="A free, native Git client for macOS, in beta. Review branches, manage worktrees and track Claude Code, Codex and OpenCode sessions. Written in Swift and open source.">
 <meta property="og:image" content="https://roga.sh/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -1208,7 +1208,7 @@
   <section class="feature" data-graph="agents">
     <div class="wide">
       <h2>Track agents across worktrees.</h2>
-      <p>See which worktrees have agents working, waiting for input or finished, in the sidebar and on each worktree’s tab. The branch row above history shows what the agent in the open worktree is doing and for how long, and a click shows the details. Install the Claude Code or Codex hooks from Settings to enable status updates.</p>
+      <p>See which worktrees have agents working, waiting for input or finished, in the sidebar and on each worktree’s tab. The branch row above history shows what the agent in the open worktree is doing and for how long, and a click shows the details. Status works with Claude Code and Codex, through hooks you install from Settings, and with OpenCode, which needs no setup.</p>
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="/shots/agents-dark.webp">
         <img class="crop" src="/shots/agents-light.webp" width="2276" height="1076" loading="lazy" alt="The sidebar and tabs with four agent worktrees: two working, one waiting for approval and one finished. The branch row says Claude Code has been working for 6 minutes on running the rate limit tests, with its details open below.">
@@ -1229,8 +1229,8 @@
 
   <section class="feature" data-graph="assist">
     <div class="wide">
-      <h2>Get help with Git from Claude Code or Codex.</h2>
-      <p>Roga works with the Claude Code or Codex you already have installed and signed in, so there’s no new account or API key to set up. You review every result, and suggested commands run only after you approve them.</p>
+      <h2>Get help with Git from the agent you already use.</h2>
+      <p>Roga runs the Claude Code, Codex or OpenCode you already have installed and signed in, so there’s no new account or API key to set up, and you can add any other agent with a command line. You review every result, and suggested commands run only after you approve them.</p>
       <div class="workflows">
         <div class="tabs">
           <button class="tab" id="tab-conflicts" type="button" aria-controls="panel-conflicts">

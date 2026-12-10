@@ -2,6 +2,7 @@ import AgentEngine
 import CommitGraph
 import DiffUI
 import GitCore
+import IconUI
 import SwiftUI
 
 /// The menu commands for opening repositories and for their history.
@@ -390,6 +391,9 @@ extension RepositoryCommands {
         /// agent's own default, that's Codex's model from its `config.toml`
         /// when Roga could read it, and otherwise the agent alone.
         var title: String
+        /// The agent's icon before its name (decision 165), or nil for a
+        /// custom agent.
+        var icon: Icon?
         /// Whether it's the one Generate runs, which a checkmark shows.
         var isCurrent: Bool
     }
@@ -404,7 +408,7 @@ extension RepositoryCommands {
             case .known(let kind):
                 var model = agents.settings[kind]?.model ?? kind.recommendedModel
                 if model.isEmpty, kind == .codex, let known = agents.codexDefaultModel { model = known }
-                return GenerateWithItem(id: id, title: GenerationSetup.label(kind.name, model: model), isCurrent: id == current)
+                return GenerateWithItem(id: id, title: GenerationSetup.label(kind.name, model: model), icon: kind.icon, isCurrent: id == current)
             case .custom:
                 return agents.named(id).map { GenerateWithItem(id: id, title: $0.name, isCurrent: id == current) }
             }
@@ -523,10 +527,16 @@ private struct ChangesMenuItems: View {
         Menu(isJJ ? "Describe With" : "Generate With") {
             // Choosing an agent makes it the default, and runs it.
             ForEach(RepositoryCommands.generateWithItems(agents), id: \.id) { item in
-                Toggle(item.title, isOn: Binding { item.isCurrent } set: { _ in
+                Toggle(isOn: Binding { item.isCurrent } set: { _ in
                     agents.setDefaultAgent(item.id)
                     composer?.generator.generate(with: agents.generation(with: item.id))
-                })
+                }) {
+                    if let icon = item.icon {
+                        Label { Text(item.title) } icon: { icon.image }
+                    } else {
+                        Text(item.title)
+                    }
+                }
                 .disabled(!canGenerate)
             }
             Divider()
