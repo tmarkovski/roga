@@ -265,7 +265,7 @@ A window keeps the models of the eight worktrees it showed most recently, with t
 
 The list of repositories doesn't depend on window restoration, which macOS skips after a normal quit unless the user turned off "Close windows when quitting an application". When macOS does restore windows, each one comes back with its worktree. Otherwise Roga opens one window, which shows the worktree selected last. With no repositories yet, it's the same window with an empty list and a button that opens one, so there's no separate welcome window to bring back.
 
-When a launch comes with paths to open, AppKit treats it as a request to open files, and SwiftUI doesn't open its first window ([main window preview](prototypes/main-window/README.md)). Roga still has to handle those requests itself, both from Finder and from any command-line launcher such as `roga .`.
+Roga opens the folders it's asked to open from outside (decision 169): by `roga` in a terminal, by `open -a Roga <folder>`, or by a folder dropped on its Dock icon. Each one arrives as an open-documents event, and `FolderRequests` picks the window that takes it, which is the main window in front, or a new one. AppKit hands the event that launched Roga to the app delegate once SwiftUI's first window is up, and that window takes it. After launch the delegate replaces AppKit's handler for these events, because otherwise SwiftUI opens an extra window for each one. `roga --standalone` asks for a standalone window, which shows one repository and has no sidebar. `RepositoryList` keeps that repository open while a window holds it, without listing or saving it.
 
 ## Commands
 

@@ -113,6 +113,12 @@ if [[ "$ARTIFACT" == *.app ]]; then
     else
       fail "Contents/Helpers/roga --version failed: $HELPER_VERSION"
     fi
+    # `roga` in a terminal (decision 169). --help prints and opens nothing.
+    if HELPER_HELP="$("$HELPER" --help 2>&1)" && [[ "$HELPER_HELP" == Usage:* ]]; then
+      pass "roga --help prints its usage"
+    else
+      fail "Contents/Helpers/roga --help failed, so roga in a terminal wouldn't open Roga: $HELPER_HELP"
+    fi
   else
     fail "Contents/Helpers/roga is missing or isn't executable, so agents' hooks couldn't reach Roga"
   fi

@@ -493,6 +493,8 @@ def cask(archive_zip: Path, out: Path) -> None:
   depends_on macos: :sequoia
 
   app "{APP_NAME}.app"
+  # `roga` in a terminal opens a repository in Roga (decision 169).
+  binary "#{{appdir}}/{APP_NAME}.app/Contents/Helpers/roga"
 
   zap trash: [
     "~/Library/Application Support/{BUNDLE_ID}",
