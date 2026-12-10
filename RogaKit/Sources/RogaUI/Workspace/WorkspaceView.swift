@@ -619,7 +619,7 @@ public struct WorkspaceView: View {
             RefsPanel(model: model(for: selected, session: session), visibility: refsPanelVisibility, showWorktree: showWorktree(of: selected, session: session))
                 .id(selected)
         } else {
-            RefsPanelPlaceholder(visibility: refsPanelVisibility)
+            RefsPanelPlaceholder(visibility: refsPanelVisibility, asksToChooseWorktree: !isStandalone)
         }
     }
 

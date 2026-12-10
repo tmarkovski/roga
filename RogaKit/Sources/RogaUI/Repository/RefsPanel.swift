@@ -759,6 +759,9 @@ private struct RefsNote: View {
 /// What the panel shows when the window isn't showing a worktree.
 struct RefsPanelPlaceholder: View {
     let visibility: RefsPanelVisibility
+    /// False in a standalone window, which has no sidebar to choose a
+    /// worktree in (decision 169).
+    var asksToChooseWorktree = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -767,7 +770,11 @@ struct RefsPanelPlaceholder: View {
             RefsPanelHeader {
                 RefsPanelToggle(visibility: visibility)
             }
-            RefsNote("Choose a worktree to see its repository's refs.")
+            if asksToChooseWorktree {
+                RefsNote("Choose a worktree to see its repository's refs.")
+            } else {
+                Color.clear
+            }
         }
     }
 }
