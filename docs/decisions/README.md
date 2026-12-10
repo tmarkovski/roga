@@ -9,7 +9,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | # | Decision | Status |
 | --- | --- | --- |
 | [1](0001-distribute-outside-the-app-store.md) | Distribute outside the Mac App Store | Its download address changed by [34](0034-name-the-app-roga.md) |
-| [2](0002-minimum-macos-26.md) | Require macOS 26 or later | Accepted |
+| [2](0002-minimum-macos-26.md) | Require macOS 26 or later | Superseded by [167](0167-require-macos-15-or-later.md), which lowers the minimum to macOS 15 |
 | [3](0003-use-the-users-git.md) | Use the user's git, with a minimum version | When the login shell is read at launch changed by [97](0097-start-from-last-launchs-path-and-open-the-shown-repository-first.md) |
 | [4](0004-apache-2-license.md) | License yaga under Apache 2.0 | Accepted |
 | [5](0005-read-the-commit-graph-and-run-git.md) | Read history from the commit-graph file and run git for everything else | Accepted |
@@ -171,3 +171,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [161](0161-show-an-agents-icon-in-place-of-its-name.md) | Show an agent's icon in place of its name | Accepted |
 | [162](0162-set-jjs-identity-and-signing-from-the-identity-popover.md) | Set jj's identity and signing from the identity popover | Accepted |
 | [163](0163-update-the-workspaces-an-edit-moves-and-say-when-one-is-stale-in-the-branch-row.md) | Update the workspaces an edit moves, and say when one is stale in the branch row | Accepted |
+| [167](0167-require-macos-15-or-later.md) | Require macOS 15 or later | Accepted |

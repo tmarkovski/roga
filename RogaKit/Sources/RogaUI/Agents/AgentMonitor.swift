@@ -238,7 +238,7 @@ public final class AgentMonitor {
         // when the question fails, so that a claude that can't answer isn't
         // run every half a minute.
         seeding = Task { [weak self] in
-            for await canSeed in Observations({ @MainActor [weak self] in self?.canSeed ?? false }) {
+            for await canSeed in observedValues({ @MainActor [weak self] in self?.canSeed ?? false }) {
                 guard let monitor = self else { return }
                 if canSeed, !monitor.couldSeed {
                     monitor.couldSeed = true

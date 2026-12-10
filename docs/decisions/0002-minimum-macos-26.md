@@ -1,6 +1,6 @@
 # 2. Require macOS 26 or later
 
-Accepted on 2026-11-01.
+Accepted on 2026-11-01. Superseded by [decision 167](0167-require-macos-15-or-later.md), which lowers the minimum to macOS 15.
 
 ## Context
 

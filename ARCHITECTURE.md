@@ -4,7 +4,7 @@ This document describes how Roga is put together: how the code is organized, whi
 
 ## The shape of the app
 
-Roga is a Swift app for macOS 26 and later (decision 2). It runs the user's own git (decisions 3 and 8) and reads git's commit-graph file directly to order history (decisions 5 and 6). The window is SwiftUI, except for the two views that have to handle very large amounts of data: the commit list is an AppKit `NSTableView` (decision 7), and the diff is a TextKit 1 `NSTextView` (decision 9).
+Roga is a Swift app for macOS 15 and later (decision 167). It runs the user's own git (decisions 3 and 8) and reads git's commit-graph file directly to order history (decisions 5 and 6). The window is SwiftUI, except for the two views that have to handle very large amounts of data: the commit list is an AppKit `NSTableView` (decision 7), and the diff is a TextKit 1 `NSTextView` (decision 9).
 
 A window has a sidebar that lists every repository the user has added, with its worktrees under it, and there can be several windows (decisions 10, 13 and 14). Each repository has one session, which owns everything Roga knows about it, such as its git processes, its file watcher and its caches. Sessions don't depend on windows, so two windows that show the same repository share one session.
 

@@ -39,7 +39,7 @@ It needs jj 0.48 or later, and the repository has to be colocated, which is jj's
 
 ## Installing
 
-Roga needs macOS 26 or later. Download it from [roga.sh](https://roga.sh), or install it with Homebrew:
+Roga needs macOS 15 or later. Download it from [roga.sh](https://roga.sh), or install it with Homebrew:
 
 ```bash
 brew install --cask tmarkovski/roga/roga
@@ -70,7 +70,7 @@ If something's broken or missing, [open an issue](https://github.com/tmarkovski/
 
 ## Building
 
-Roga needs macOS 26 or later and Xcode 27.2, which is the first version to create projects in the JSON format that `Roga.xcodeproj` uses. Open `Roga.xcodeproj` and run the Roga scheme. Development builds are signed to run on your own Mac, so you don't need a developer account.
+Building Roga needs Xcode 27.2, which is the first version to create projects in the JSON format that `Roga.xcodeproj` uses. Open `Roga.xcodeproj` and run the Roga scheme. Development builds are signed to run on your own Mac, so you don't need a developer account.
 
 You can build and test the RogaKit package without the Xcode project:
 
