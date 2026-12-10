@@ -81,7 +81,9 @@ enum SidebarMenus {
     ///     is for.
     ///   - makesJJWorkspaces: Whether jj shares the repository, where a new
     ///     folder is a jj workspace.
-    static func entries(forRepository main: Worktree?, cantOpen: Bool, makesJJWorkspaces: Bool = false, actions: RepositoryActions) -> [RefMenu.Entry] {
+    ///   - terminal: The terminal its Open in row names and opens, as
+    ///     `TerminalApp.chosen()` gives it.
+    static func entries(forRepository main: Worktree?, cantOpen: Bool, makesJJWorkspaces: Bool = false, terminal: TerminalApp = .terminal, actions: RepositoryActions) -> [RefMenu.Entry] {
         var entries: [RefMenu.Entry] = []
         if let main {
             entries += [.command("Open in new window", action: actions.openInNewWindow), .divider]
@@ -92,7 +94,7 @@ enum SidebarMenus {
             }
             entries += [
                 .command("Show in Finder") { actions.reveal(main.path) },
-                .command("Open in Terminal") { actions.openInTerminal(main.path) },
+                .command(RefMenu.Title(terminal.openTitle)) { actions.openInTerminal(main.path) },
                 .divider,
             ]
         } else if cantOpen {
@@ -122,7 +124,7 @@ enum SidebarMenus {
     /// A locked worktree also offers Unlock, just before Delete…, which takes
     /// the lock off without asking, because nothing in the folder changes
     /// (decision 116).
-    static func entries(forWorktree worktree: Worktree, isDeleting: Bool, makesJJWorkspaces: Bool = false, actions: WorktreeActions) -> [RefMenu.Entry] {
+    static func entries(forWorktree worktree: Worktree, isDeleting: Bool, makesJJWorkspaces: Bool = false, terminal: TerminalApp = .terminal, actions: WorktreeActions) -> [RefMenu.Entry] {
         let deleteTitle: RefMenu.Title = worktree.jjWorkspace != nil ? "Delete workspace" : worktree.canDeleteBranch ? "Delete…" : "Delete worktree"
         let delete = RefMenu.Entry.command(deleteTitle, isDestructive: true, isEnabled: !isDeleting, action: actions.delete)
         if worktree.isPrunable {
@@ -133,7 +135,7 @@ enum SidebarMenus {
             .divider,
             .command(makesJJWorkspaces ? "New workspace…" : "New worktree…", isEnabled: !isDeleting, action: actions.newWorktree),
             .command("Show in Finder") { actions.reveal(worktree.path) },
-            .command("Open in Terminal") { actions.openInTerminal(worktree.path) },
+            .command(RefMenu.Title(terminal.openTitle)) { actions.openInTerminal(worktree.path) },
             .divider,
         ]
         if worktree.isLocked {

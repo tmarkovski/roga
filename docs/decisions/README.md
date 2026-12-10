@@ -172,3 +172,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [162](0162-set-jjs-identity-and-signing-from-the-identity-popover.md) | Set jj's identity and signing from the identity popover | Accepted |
 | [163](0163-update-the-workspaces-an-edit-moves-and-say-when-one-is-stale-in-the-branch-row.md) | Update the workspaces an edit moves, and say when one is stale in the branch row | Accepted |
 | [167](0167-require-macos-15-or-later.md) | Require macOS 15 or later | Accepted |
+| [168](0168-name-the-chosen-terminal-in-open-in.md) | Name the chosen terminal in Open in | Accepted |

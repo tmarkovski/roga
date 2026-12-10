@@ -24,6 +24,8 @@ public struct RepositoryCommands: Commands {
     @AppStorage(SidebarSettings.showsWorktrees) private var sidebarShowsWorktrees = SidebarSettings.showsWorktreesByDefault
     @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.list
     @AppStorage(DiffSettings.layout) private var diffLayout = DiffLayout.hunks
+    /// The terminal Open in names, such as Open in Rex (decision 168).
+    @AppStorage(TerminalApp.key) private var terminal = TerminalApp.terminal
     @Environment(\.openWindow) private var openWindow
 
     /// The shortcut for opening a repository, which the sidebar shows too.
@@ -144,7 +146,7 @@ public struct RepositoryCommands: Commands {
             }
             .keyboardShortcut(Self.showInFinderShortcut)
             .disabled(worktreeCommands?.reveal == nil)
-            Button("Open in Terminal") {
+            Button(terminal.installedOrTerminal.openTitle) {
                 worktreeCommands?.openInTerminal?()
             }
             .keyboardShortcut(Self.openInTerminalShortcut)

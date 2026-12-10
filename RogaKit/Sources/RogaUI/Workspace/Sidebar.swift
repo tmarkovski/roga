@@ -886,6 +886,9 @@ private struct RepositoryRow: View {
     let locate: () -> Void
     let newWorktree: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    /// The terminal its menu's Open in row names, which redraws the row when
+    /// Settings changes it.
+    @AppStorage(TerminalApp.key) private var terminal = TerminalApp.terminal
 
     var body: some View {
         let agent = agents?.summary
@@ -1041,6 +1044,7 @@ private struct RepositoryRow: View {
             forRepository: main,
             cantOpen: problem != nil,
             makesJJWorkspaces: repository.makesJJWorkspaces,
+            terminal: terminal.installedOrTerminal,
             actions: SidebarMenus.RepositoryActions(
                 openInNewWindow: openInNewWindow,
                 newWorktree: newWorktree,
@@ -1084,6 +1088,9 @@ private struct WorktreeRow: View {
     let delete: () -> Void
     let unlock: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    /// The terminal its menu's Open in row names, which redraws the row when
+    /// Settings changes it.
+    @AppStorage(TerminalApp.key) private var terminal = TerminalApp.terminal
 
     var body: some View {
         let agent = agents?.summary
@@ -1132,6 +1139,7 @@ private struct WorktreeRow: View {
             forWorktree: worktree,
             isDeleting: isDeleting,
             makesJJWorkspaces: makesJJWorkspaces,
+            terminal: terminal.installedOrTerminal,
             actions: SidebarMenus.WorktreeActions(
                 openInNewWindow: openInNewWindow,
                 newWorktree: newWorktree,

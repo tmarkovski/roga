@@ -99,6 +99,13 @@ struct SidebarMenusTests {
         #expect(titles(entries) == ["Open in new window", "—", "Show in Finder", "Open in Terminal", "—", "Remove from sidebar"])
     }
 
+    @Test func openInNamesTheChosenTerminal() {
+        let repository = SidebarMenus.entries(forRepository: main, cantOpen: false, terminal: .rex, actions: repositoryActions())
+        #expect(titles(repository) == ["Open in new window", "—", "New worktree…", "Show in Finder", "Open in Rex", "—", "Remove from sidebar"])
+        let worktree = SidebarMenus.entries(forWorktree: linked, isDeleting: false, terminal: .ghostty, actions: worktreeActions())
+        #expect(titles(worktree) == ["Open in new window", "—", "New worktree…", "Show in Finder", "Open in Ghostty", "—", "Delete…"])
+    }
+
     @Test func aRepositoryThatCantOpenOffersOnlyToLocateOrRemoveIt() {
         let entries = SidebarMenus.entries(forRepository: nil, cantOpen: true, actions: repositoryActions())
         #expect(titles(entries) == ["Locate…", "—", "Remove from sidebar"])

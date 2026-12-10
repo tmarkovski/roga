@@ -25,6 +25,7 @@ struct GeneralPageTests {
 
     @Test func searchFindsTheTerminalAndUpdatesByWhatTheyDo() {
         #expect(SettingsItem.terminal.matches("Ghostty"))
+        #expect(SettingsItem.terminal.matches("Rex"))
         #expect(SettingsItem.terminal.matches("Open in Terminal"))
         #expect(SettingsItem.checksForUpdates.matches("updates"))
         #expect(SettingsItem.downloadsUpdates.matches("Restart to Update"))
@@ -84,6 +85,16 @@ struct GeneralPageTests {
         for app in TerminalApp.allCases where app != .terminal {
             defaults.set(app.rawValue, forKey: TerminalApp.key)
             #expect(TerminalApp.chosen(in: defaults) == (app.url == nil ? .terminal : app))
+        }
+    }
+
+    @Test func openInNamesTheTerminalItOpens() {
+        #expect(TerminalApp.terminal.openTitle == "Open in Terminal")
+        #expect(TerminalApp.rex.openTitle == "Open in Rex")
+        // The title follows the one that opens, so one that's gone says
+        // Terminal.
+        for app in TerminalApp.allCases {
+            #expect(app.installedOrTerminal == (app.url == nil ? .terminal : app))
         }
     }
 }
