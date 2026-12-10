@@ -198,4 +198,152 @@ struct AgentLineTests {
         #expect(try width(String(repeating: "word ", count: 24)) == long)
         #expect(try width(String(repeating: "word ", count: 24), offered: 200) <= 200)
     }
+
+    /// When what the line says changes, the old words fade out before the
+    /// new ones fade in where they were. Fading one into the other drew both
+    /// at once, and the old words slid across the new ones to where the new
+    /// line put them, so the line looked garbled while it changed.
+    @MainActor @Test func oneLineFadesOutBeforeTheNextFadesIn() async throws {
+        let repository = try await Fixture.repository("basic")
+        let session = try await RepositorySession.open(containing: repository, git: try await TestGit.make())
+        let model = RepositoryModel(session: session, worktree: repository, keepsCommitGraphCurrent: { false })
+        let monitor = AgentMonitor(supportFolder: URL(filePath: "/nonexistent"), checkInterval: nil)
+        // A mark comes in and the lead grows, which moves the words.
+        let working = try #require(AgentLine([agent("a", .working, "Run the test suite")]))
+        let waiting = try #require(AgentLine([agent("a", .waiting(.permission), "git push")]))
+        let before = try await DrawnLine(working, monitor: monitor, model: model).settledInk()
+        let after = try await DrawnLine(waiting, monitor: monitor, model: model).settledInk()
+        let onlyBefore = before.subtracting(after)
+        let onlyAfter = after.subtracting(before)
+        #expect(onlyBefore.count > 100 && onlyAfter.count > 100)
+
+        let drawn = DrawnLine(working, monitor: monitor, model: model)
+        await drawn.wait(0.3)
+        drawn.changing.line = waiting
+        var frames: [Set<Int>] = []
+        let end = Date().addingTimeInterval(BranchAgentLine.fadeOut + BranchAgentLine.fadeIn + 0.3)
+        while Date() < end {
+            await drawn.wait(0.015)
+            frames.append(try drawn.ink())
+        }
+        // Each frame has one line or the other, never both. A little of
+        // both is antialiasing where their letters meet.
+        for (index, frame) in frames.enumerated() {
+            let old = frame.intersection(onlyBefore).count
+            let new = frame.intersection(onlyAfter).count
+            #expect(old < 20 || new < 20, "frame \(index) has \(old) pixels of the old line and \(new) of the new")
+        }
+        await drawn.wait(0.5)
+        #expect(try drawn.ink() == after)
+    }
+
+    /// Lines that come while one fades into the next only change which line
+    /// it goes on to, so the line ends up saying the last of them.
+    @MainActor @Test func aBurstOfLinesEndsOnTheLast() async throws {
+        let repository = try await Fixture.repository("basic")
+        let session = try await RepositorySession.open(containing: repository, git: try await TestGit.make())
+        let model = RepositoryModel(session: session, worktree: repository, keepsCommitGraphCurrent: { false })
+        let monitor = AgentMonitor(supportFolder: URL(filePath: "/nonexistent"), checkInterval: nil)
+        let lines = try ["Run the test suite", "Read a.swift", "Read b.swift", "Edit c.swift"].map {
+            try #require(AgentLine([agent("a", .working, $0)]))
+        }
+        let last = try await DrawnLine(lines[3], monitor: monitor, model: model).settledInk()
+        let drawn = DrawnLine(lines[0], monitor: monitor, model: model)
+        await drawn.wait(0.3)
+        for line in lines.dropFirst() {
+            drawn.changing.line = line
+            await drawn.wait(0.02)
+        }
+        // Long enough for one more fade, in case the last line came after
+        // the first fade had put another in.
+        await drawn.wait(2 * (BranchAgentLine.fadeOut + BranchAgentLine.fadeIn) + BranchAgentLine.stay + 1)
+        #expect(try drawn.ink() == last)
+    }
+}
+
+/// A line the test changes, as the agent monitor does.
+@MainActor @Observable
+private final class ChangingLine {
+    var line: AgentLine
+
+    init(_ line: AgentLine) {
+        self.line = line
+    }
+}
+
+/// The agent line on white, which reads the line in its body, so that it
+/// redraws when the test changes it.
+private struct ChangingLineView: View {
+    let changing: ChangingLine
+    let monitor: AgentMonitor
+    let model: RepositoryModel
+
+    var body: some View {
+        BranchAgentLine(line: changing.line, monitor: monitor, model: model, repositoryName: "basic")
+            .frame(width: 480, height: BranchBar.buttonSize, alignment: .leading)
+            .background(Color.white)
+    }
+}
+
+/// The branch row's agent line on white, in a window that's never shown,
+/// which a test can change and see which pixels have ink.
+@MainActor
+private final class DrawnLine {
+    let changing: ChangingLine
+    private let window: NSWindow
+    private let host: NSView
+
+    init(_ line: AgentLine, monitor: AgentMonitor, model: RepositoryModel) {
+        changing = ChangingLine(line)
+        host = NSHostingView(rootView: ChangingLineView(changing: changing, monitor: monitor, model: model))
+        window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 480, height: BranchBar.buttonSize), styleMask: .borderless,
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+    }
+
+    /// Runs the run loop, which plays the animations, and lets the main
+    /// actor's other work run between its turns, which spinning the run loop
+    /// from within a test on the main actor doesn't, such as the task that
+    /// fades the line.
+    func wait(_ seconds: TimeInterval) async {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            Self.runLoop(for: 0.005)
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    /// Outside `wait`, since an async function can't run the run loop.
+    private static func runLoop(for seconds: TimeInterval) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    func settledInk() async throws -> Set<Int> {
+        await wait(0.3)
+        return try ink()
+    }
+
+    /// The pixels darker than the white behind the line, by a little more
+    /// than a line a tenth of the way in shows.
+    func ink() throws -> Set<Int> {
+        host.layoutSubtreeIfNeeded()
+        let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: image)
+        try #require(image.bitsPerSample == 8 && !image.isPlanar)
+        let data = try #require(image.bitmapData)
+        let first = image.bitmapFormat.contains(.alphaFirst) ? 1 : 0
+        var ink: Set<Int> = []
+        for y in 0..<image.pixelsHigh {
+            for x in 0..<image.pixelsWide {
+                let pixel = data + y * image.bytesPerRow + x * image.samplesPerPixel + first
+                let darkness = 3 * 255 - Int(pixel[0]) - Int(pixel[1]) - Int(pixel[2])
+                if darkness > 24 { ink.insert(y * image.pixelsWide + x) }
+            }
+        }
+        return ink
+    }
 }

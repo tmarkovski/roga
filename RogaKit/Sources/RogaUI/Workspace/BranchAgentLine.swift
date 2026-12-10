@@ -20,9 +20,12 @@ import SwiftUI
 /// session. Under the pointer it takes the icon buttons' gray, as the branch
 /// does. It redraws as an agent reaches another minute, for the tooltip, and
 /// with each new line. When what it says changes, as when an agent finishes
-/// or starts on something else, the old words and mark fade into the new ones
-/// rather than changing at once, except for someone who asked for less
-/// motion.
+/// or starts on something else, the old words and mark fade out and the new
+/// ones fade in where they were, so the two never show at once. Lines that
+/// come while it fades, as when an agent starts several tools together, give
+/// way to the last of them, and new words stay a moment before the next ones
+/// take their place. Someone who asked for less motion sees each line at
+/// once. The tooltip and VoiceOver always have the latest.
 struct BranchAgentLine: View {
     let line: AgentLine
     let monitor: AgentMonitor
@@ -31,6 +34,26 @@ struct BranchAgentLine: View {
     @State private var isHovering = false
     @State private var showsDetail = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    /// What the line draws, which is a step behind `line` while one line
+    /// fades into the next.
+    @State private var shown: Shown
+    /// What `line` says now, which the fade goes on to once the old line is
+    /// out.
+    @State private var latest: Shown
+    /// How much of what it draws shows, which goes to nothing and back as one
+    /// line gives way to the next.
+    @State private var opacity: Double = 1
+    /// Whether one line is giving way to the next.
+    @State private var isChanging = false
+
+    init(line: AgentLine, monitor: AgentMonitor, model: RepositoryModel, repositoryName: String) {
+        self.line = line
+        self.monitor = monitor
+        self.model = model
+        self.repositoryName = repositoryName
+        _shown = State(initialValue: Shown(line))
+        _latest = State(initialValue: Shown(line))
+    }
 
     /// The words' font, as AppKit has it, which the light draws the words in
     /// again to light them up.
@@ -41,29 +64,45 @@ struct BranchAgentLine: View {
     static let widestWords: CGFloat = 280
     /// The space between the name and the words, about a space's width.
     static let wordsGap: CGFloat = 4
-    /// How what the line says fades into what it says next.
-    private static let fade = Animation.easeInOut(duration: 0.25)
+    /// How long what the line says takes to fade out, and the next line to
+    /// fade in where it was.
+    static let fadeOut: TimeInterval = 0.12
+    static let fadeIn: TimeInterval = 0.15
+    /// How long new words stay before the next ones take their place, so that
+    /// they can be read, and the line doesn't flicker while an agent starts
+    /// one quick tool after another.
+    static let stay: TimeInterval = 0.5
 
-    /// Everything the line shows, which fades as a whole whenever any of it
-    /// changes.
+    /// Everything the line draws, which fades out and in as a whole whenever
+    /// any of it changes.
     private struct Shown: Equatable {
         var mark: AgentLine.Mark?
         var row: AgentLine.Row
+        var shimmers: Bool
+        var isWaiting: Bool
+        var hasFailed: Bool
+
+        init(_ line: AgentLine) {
+            mark = line.mark
+            row = line.row()
+            shimmers = line.shimmers
+            isWaiting = line.isWaiting
+            hasFailed = line.hasFailed
+        }
     }
 
     var body: some View {
         TimelineView(WholeMinutes(of: [line.summary])) { context in
-            let row = line.row()
+            let row = shown.row
             let help = line.help(now: context.date)
             let animation = HouseWindowAnimation.forRepository(repositoryName, on: context.date)
             Button {
                 showsDetail.toggle()
             } label: {
                 HStack(spacing: 0) {
-                    if let mark = line.mark {
+                    if let mark = shown.mark {
                         AgentLineMark(mark: mark, size: 13, animation: animation)
                             .padding(.trailing, 6)
-                            .transition(.opacity)
                     }
                     // The name stays whole while the words give way, and
                     // then gives way to a shorter one.
@@ -80,7 +119,7 @@ struct BranchAgentLine: View {
                             .overlay {
                                 // Only what the agent said lights up, which
                                 // comes first, so the light lines up with it.
-                                if line.shimmers, let words = row.words {
+                                if shown.shimmers, let words = row.words {
                                     TextShimmer(text: words, font: Self.wordsFont)
                                 }
                             }
@@ -90,19 +129,14 @@ struct BranchAgentLine: View {
                 }
                 .font(.system(size: BranchBar.fontSize))
                 .lineLimit(1)
-                // A word that changes fades out where it was as the new one
-                // fades in, rather than the two sliding past each other.
-                .contentTransition(.opacity)
+                // Only what it says fades, so the gray under the pointer
+                // stays.
+                .opacity(opacity)
                 .padding(.horizontal, BranchBar.partPadding)
                 .frame(height: BranchBar.buttonSize)
                 .background { PartFill(isHovering: isHovering, isOpen: showsDetail) }
                 .contentShape(Rectangle())
                 .onHover { isHovering = $0 }
-                // Only a change in what it says fades this slowly.
-                .animation(
-                    reducesMotion ? nil : Self.fade,
-                    value: Shown(mark: line.mark, row: row)
-                )
             }
             .buttonStyle(.plain)
             .opensOnPress($showsDetail)
@@ -115,6 +149,41 @@ struct BranchAgentLine: View {
                     showsDetail = false
                 }
             }
+        }
+        .onChange(of: Shown(line)) { _, next in
+            latest = next
+            guard !reducesMotion else {
+                shown = next
+                opacity = 1
+                return
+            }
+            isChanging = true
+        }
+        .task(id: isChanging) {
+            guard isChanging else { return }
+            await fadeToLatest()
+            isChanging = false
+        }
+    }
+
+    /// Fades out what the line says, puts the latest line in its place while
+    /// nothing shows, and fades that in, until it says the latest. A line that
+    /// comes meanwhile only changes what it goes on to, so the old and the new
+    /// never show together, and of a burst, only the last shows.
+    private func fadeToLatest() async {
+        while shown != latest {
+            withAnimation(.easeOut(duration: Self.fadeOut)) { opacity = 0 }
+            guard (try? await Task.sleep(for: .seconds(Self.fadeOut))) != nil else { return }
+            // Without an animation, so that nothing slides to where the new
+            // line puts it.
+            withTransaction(Transaction(animation: nil)) { shown = latest }
+            withAnimation(.easeOut(duration: Self.fadeIn)) { opacity = 1 }
+            guard (try? await Task.sleep(for: .seconds(Self.fadeIn + Self.stay))) != nil else { return }
+        }
+        // A fade stopped while nothing showed, as when the window went away,
+        // can come back to a line that says what it did before.
+        if opacity < 1 {
+            withAnimation(.easeOut(duration: Self.fadeIn)) { opacity = 1 }
         }
     }
 
@@ -129,8 +198,8 @@ struct BranchAgentLine: View {
     /// The name's color: amber while an agent waits for you, red when a turn
     /// ended with an error, and the text's own otherwise.
     private var tone: AnyShapeStyle {
-        if line.isWaiting { return AnyShapeStyle(AgentColors.warn) }
-        if line.hasFailed { return AnyShapeStyle(Palette.red) }
+        if shown.isWaiting { return AnyShapeStyle(AgentColors.warn) }
+        if shown.hasFailed { return AnyShapeStyle(Palette.red) }
         return AnyShapeStyle(.primary)
     }
 }
