@@ -2,6 +2,7 @@ import AgentEngine
 import AppKit
 import Foundation
 import GitRunner
+import IconUI
 import MenuUI
 import SwiftUI
 import Testing
@@ -32,7 +33,10 @@ struct GenerateButtonTests {
     /// A provider that has found both agents, or the lookups given.
     private func provider(_ lookups: [AgentKind: AgentLookup]? = nil) -> AgentProvider {
         let provider = AgentTestSupport.provider(support: folder + "/support", defaults: defaults, codexHome: folder + "/codex")
-        provider.setStateForTests(lookups: lookups ?? [.claude: found(.claude), .codex: found(.codex)], programs: Programs(searchPath: "/usr/bin"))
+        provider.setStateForTests(
+            lookups: lookups ?? [.claude: found(.claude), .codex: found(.codex), .opencode: found(.opencode)],
+            programs: Programs(searchPath: "/usr/bin")
+        )
         return provider
     }
 
@@ -401,15 +405,18 @@ struct GenerateButtonTests {
         // Codex on its own default, which its config.toml names.
         provider.setStateForTests(codexDefaultModel: .some("gpt-6-astra"))
         #expect(RepositoryCommands.generateWithItems(provider) == [
-            .init(id: .known(.claude), title: "Claude Code · Haiku", isCurrent: true),
-            .init(id: .known(.codex), title: "Codex · gpt-6-astra", isCurrent: false),
+            .init(id: .known(.claude), title: "Claude Code · Haiku", icon: .claude, isCurrent: true),
+            .init(id: .known(.codex), title: "Codex · gpt-6-astra", icon: .codex, isCurrent: false),
+            .init(id: .known(.opencode), title: "OpenCode", icon: .opencode, isCurrent: false),
         ])
         defaults.set("o5-mini", forKey: AgentPreferences.modelKey(.codex))
+        defaults.set("anthropic/claude-haiku-4-5", forKey: AgentPreferences.modelKey(.opencode))
         provider.reloadSettings()
         provider.setDefaultAgent(.known(.codex))
         #expect(RepositoryCommands.generateWithItems(provider) == [
-            .init(id: .known(.claude), title: "Claude Code · Haiku", isCurrent: false),
-            .init(id: .known(.codex), title: "Codex · o5-mini", isCurrent: true),
+            .init(id: .known(.claude), title: "Claude Code · Haiku", icon: .claude, isCurrent: false),
+            .init(id: .known(.codex), title: "Codex · o5-mini", icon: .codex, isCurrent: true),
+            .init(id: .known(.opencode), title: "OpenCode · anthropic/claude-haiku-4-5", icon: .opencode, isCurrent: false),
         ])
     }
 
@@ -417,12 +424,12 @@ struct GenerateButtonTests {
         defer { clean() }
         let provider = provider()
         #expect(provider.codexDefaultModel == nil)
-        #expect(RepositoryCommands.generateWithItems(provider).map(\.title) == ["Claude Code · Haiku", "Codex"])
+        #expect(RepositoryCommands.generateWithItems(provider).map(\.title) == ["Claude Code · Haiku", "Codex", "OpenCode"])
         // Claude Code's own default isn't one Roga can read.
         defaults.set("", forKey: AgentPreferences.modelKey(.claude))
         provider.reloadSettings()
         provider.setStateForTests(codexDefaultModel: .some("gpt-6-astra"))
-        #expect(RepositoryCommands.generateWithItems(provider).map(\.title) == ["Claude Code", "Codex · gpt-6-astra"])
+        #expect(RepositoryCommands.generateWithItems(provider).map(\.title) == ["Claude Code", "Codex · gpt-6-astra", "OpenCode"])
     }
 
     @Test func generateWithLeavesOutAgentsThatCantRun() {
@@ -439,7 +446,7 @@ struct GenerateButtonTests {
         let provider = provider([.claude: found(.claude), .codex: .notFound])
         let ollama = provider.addCustomAgent(name: "Ollama", command: "ollama run qwen2.5-coder:7b")
         #expect(RepositoryCommands.generateWithItems(provider) == [
-            .init(id: .known(.claude), title: "Claude Code · Haiku", isCurrent: true),
+            .init(id: .known(.claude), title: "Claude Code · Haiku", icon: .claude, isCurrent: true),
             .init(id: .custom(ollama.id), title: "Ollama", isCurrent: false),
         ])
         provider.setDefaultAgent(.custom(ollama.id))

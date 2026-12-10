@@ -107,7 +107,7 @@ enum SettingsGroup: CaseIterable {
         case .generate:
             "How Generate writes a commit message with the default agent."
         case .agentStatus:
-            "Shows what Claude Code and Codex are doing as marks in the sidebar, reported through their hooks."
+            "Shows what Claude Code, Codex and OpenCode are doing as marks in the sidebar, reported through their hooks or OpenCode's server."
         default:
             nil
         }
@@ -475,6 +475,12 @@ struct SettingsSheet: View {
         }
     }
 
+    /// The agent's icon before its name on its own page (decision 165).
+    private var titleIcon: Icon? {
+        guard trimmedQuery.isEmpty, case .agent(let id) = destination else { return nil }
+        return agents.named(id)?.icon
+    }
+
     /// Whether the title bar has the back button, which an agent's page and
     /// a subpage have before their title, as the canvas draws it.
     private var goesBack: Bool {
@@ -502,9 +508,10 @@ struct SettingsSheet: View {
                 .accessibilityLabel("Back to \(page.title)")
                 .padding(.leading, -10)
             }
-            Text(title)
+            DropdownItem.words(title, icon: titleIcon)
                 .font(.system(size: 14, weight: .semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(title)
                 .accessibilityAddTraits(.isHeader)
             Button {
                 dismiss()

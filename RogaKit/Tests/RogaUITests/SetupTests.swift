@@ -2,6 +2,7 @@ import AgentEngine
 import CoreGraphics
 import Foundation
 import GitRunner
+import IconUI
 import Testing
 @testable import RogaUI
 
@@ -322,6 +323,26 @@ struct SetupModelTests {
         #expect(setup.step == .agents)
     }
 
+    @Test func openCodeAloneHasNoHooksToInstall() {
+        defer { AgentTestSupport.remove(defaults, named: name) }
+        let setup = SetupModel(hasRepositories: false, defaults: defaults)
+        #expect(setup.steps(found: [.opencode]) == [.looking, .git, .agents, .ready])
+        #expect(setup.steps(found: [.codex, .opencode]) == [.looking, .git, .agents, .hooks, .ready])
+        setup.setStateForTests(step: .agents)
+        setup.useAgents(found: [.opencode])
+        #expect(setup.step == .ready)
+        // The lane goes around Hooks alone, since agents are in use.
+        #expect(setup.skipped(found: [.opencode]) == [.hooks])
+        setup.back(found: [.opencode])
+        #expect(setup.step == .agents)
+    }
+
+    @Test func theReadyScreenCountsOnlyAgentsWithHooks() {
+        let chosen = SetupWords.chosenHooks(usable: [.claude, .opencode], status: [.claude: .installed])
+        #expect(chosen.value == "Installed in Claude Code")
+        #expect(chosen.detail == nil)
+    }
+
     @Test func theLaneGoesAroundStepsAnsweredNo() {
         defer { AgentTestSupport.remove(defaults, named: name) }
         let setup = SetupModel(hasRepositories: false, defaults: defaults)
@@ -429,11 +450,11 @@ struct SetupModelTests {
         let failed = SetupWords.gitLook(state: .failed(.notFound(developerToolsMissing: true)), survey: GitSurvey(searchPath: "", copies: []), isLooking: false, hasPath: true)
         #expect(failed == .init(name: "Git", state: .missing, detail: "None found"))
 
-        #expect(SetupWords.agentLook(.claude, lookup: nil, survey: nil, hasGit: false, gitFailed: true) == .init(name: "Claude Code", state: .waiting, detail: "Waiting for Git"))
+        #expect(SetupWords.agentLook(.claude, lookup: nil, survey: nil, hasGit: false, gitFailed: true) == .init(name: "Claude Code", icon: .claude, state: .waiting, detail: "Waiting for Git"))
         #expect(SetupWords.agentLook(.claude, lookup: nil, survey: nil, hasGit: true, gitFailed: false).state == .looking)
         #expect(SetupWords.agentLook(.claude, lookup: Found.claudes.lookup, survey: Found.claudes, hasGit: true, gitFailed: false).detail == "3 found · 2.1.318")
         // An agent that isn't installed isn't a problem.
-        #expect(SetupWords.agentLook(.codex, lookup: .notFound, survey: AgentSurvey(kind: .codex, copies: []), hasGit: true, gitFailed: false) == .init(name: "Codex", state: .found, detail: "Not found"))
+        #expect(SetupWords.agentLook(.codex, lookup: .notFound, survey: AgentSurvey(kind: .codex, copies: []), hasGit: true, gitFailed: false) == .init(name: "Codex", icon: .codex, state: .found, detail: "Not found"))
     }
 
     @Test func gitsHeadingAndNoteSayWhichGitAndWhatATerminalRuns() {
@@ -468,6 +489,7 @@ struct SetupModelTests {
 
     @Test func theAgentsQuestionNamesTheAgentsRogaFound() {
         #expect(SetupWords.agentsHeading(found: [.claude, .codex]) == "Use Claude Code and Codex in Roga?")
+        #expect(SetupWords.agentsHeading(found: AgentKind.allCases) == "Use Claude Code, Codex and OpenCode in Roga?")
         #expect(SetupWords.agentsHeading(found: [.codex]) == "Use Codex in Roga?")
         #expect(SetupWords.agentsHeading(found: []) == SetupWords.noAgentsHeading)
         #expect(SetupWords.defaultNote(.claude) == "Claude Code is the default. You can change this later in Settings › Agents.")
@@ -487,10 +509,11 @@ struct SetupModelTests {
     /// longest goes under it, for every row at once.
     @Test func aHooksRowsStatusGoesUnderTheNameWhenItDoesntFitBeside() {
         #expect(SetupHooks.cardWidth == 316)
-        for kind in AgentKind.allCases {
-            #expect(SetupHooks.statusFitsBeside(kind.name, SetupWords.hookRow(kind, status: .notInstalled, work: nil)))
-            #expect(SetupHooks.statusFitsBeside(kind.name, SetupWords.hookRow(kind, status: .installed, work: nil)))
+        for kind in AgentKind.withHooks {
+            #expect(SetupHooks.statusFitsBeside(kind.name, SetupWords.hookRow(kind, status: .notInstalled, work: nil), hasIcon: true))
+            #expect(SetupHooks.statusFitsBeside(kind.name, SetupWords.hookRow(kind, status: .installed, work: nil), hasIcon: true))
         }
+        #expect(SetupHooks.statusFitsBeside(AgentKind.opencode.name, SetupWords.openCodeRow, hasIcon: true))
         let another = SetupWords.hookRow(.claude, status: .anotherCopy(folder: "/x/plugins"), work: nil)
         #expect(!SetupHooks.statusFitsBeside(AgentKind.claude.name, another))
     }

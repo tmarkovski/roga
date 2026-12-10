@@ -183,6 +183,52 @@ struct CommitMessageReplyTests {
         ))
     }
 
+    // MARK: OpenCode
+
+    /// What `opencode run --format json` printed for a run that answered:
+    /// a line for each part of the reply.
+    func openCodeReply(_ text: String) -> String {
+        let session = #""timestamp":1796903934740,"sessionID":"ses_da02def06ffetUKsOF1ckXxOsn""#
+        return """
+            {"type":"step_start",\(session),"part":{"id":"prt_1","type":"step-start"}}
+            {"type":"text",\(session),"part":{"id":"prt_2","type":"text","text":\(String(reflecting: text))}}
+            {"type":"step_finish",\(session),"part":{"id":"prt_3","type":"step-finish","reason":"stop","cost":0}}
+
+            """
+    }
+
+    func openCodeError(type: String, message: String) -> String {
+        #"{"type":"error","timestamp":1796904004583,"sessionID":"ses_da02cd627ffelXNH4RSKmz6y9w","error":{"type":"\#(type)","message":"\#(message)"}}"# + "\n"
+    }
+
+    @Test func readsOpenCodesReply() throws {
+        let reply = result(openCodeReply("Add the sidebar\n\nIt lists every worktree."))
+        #expect(try CommitMessageReply.message(from: reply, agent: .opencode) == "Add the sidebar\n\nIt lists every worktree.")
+    }
+
+    @Test func passesOnOpenCodesOwnError() {
+        let error = failure(result(openCodeError(type: "provider.no-route", message: "Model unavailable: nosuch/model"), status: 1), .opencode)
+        #expect(error == .agentFailed("OpenCode", message: "Model unavailable: nosuch/model", output: "Model unavailable: nosuch/model"))
+    }
+
+    @Test func saysOpenCodeHasReachedALimit() {
+        // What OpenCode printed once its free models' limit was reached.
+        let free = "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."
+        #expect(message(of: failure(result(openCodeError(type: "provider.free-limit", message: free), status: 1), .opencode))
+            == "OpenCode has reached a usage limit, so try again once it resets, or choose another model.")
+    }
+
+    @Test func saysOpenCodeIsntSignedIn() {
+        let signedOut = "OpenCode isn't signed in. Run opencode auth login in Terminal."
+        #expect(message(of: failure(result(openCodeError(type: "provider.auth", message: "The provider refused the key."), status: 1), .opencode)) == signedOut)
+        #expect(message(of: failure(result(openCodeError(type: "unknown", message: "401 Unauthorized"), status: 1), .opencode)) == signedOut)
+    }
+
+    @Test func saysWhenOpenCodeRepliedWithNothing() {
+        let error = failure(result(#"{"type":"step_start","part":{"type":"step-start"}}"# + "\n"), .opencode)
+        #expect(message(of: error) == "OpenCode replied without a message.")
+    }
+
     // MARK: Custom agents
 
     @Test func takesWhatACustomAgentPrinted() throws {

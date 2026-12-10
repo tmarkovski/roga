@@ -217,7 +217,7 @@ public final class AgentProvider {
         if isOn { lookIfNotYet() }
     }
 
-    /// Looks for both agents unless Roga has already, as setup does when it
+    /// Looks for the agents unless Roga has already, as setup does when it
     /// asks about them with agents turned off.
     func lookIfNotYet() {
         let unlooked = AgentKind.allCases.filter { lookGeneration[$0] == nil }
@@ -245,13 +245,13 @@ public final class AgentProvider {
         }
     }
 
-    /// Whether Roga is still looking for either agent, which it is too before
+    /// Whether Roga is still looking for any agent, which it is too before
     /// git is ready.
     var isLooking: Bool {
         AgentKind.allCases.contains { lookups[$0] == nil }
     }
 
-    /// Looks for both agents again, and then checks their hooks again, as
+    /// Looks for the agents again, and then checks their hooks again, as
     /// Look Again in Settings does after someone installs or updates one.
     /// It starts afresh, so how Install or Remove last failed goes too.
     func lookAgain() {
@@ -637,7 +637,7 @@ public final class AgentProvider {
 
     /// Asks each found agent again whether it runs Roga's hooks.
     func refreshHookStatus() {
-        for kind in AgentKind.allCases { refreshHookStatus(kind) }
+        for kind in AgentKind.withHooks { refreshHookStatus(kind) }
     }
 
     /// - Parameter keepingFailure: Whether the status read keeps how Install
@@ -646,6 +646,8 @@ public final class AgentProvider {
     private func refreshHookStatus(_ kind: AgentKind, keepingFailure: Bool = false) {
         statusGeneration[kind, default: 0] += 1
         let generation = statusGeneration[kind] ?? 0
+        // OpenCode has no hooks of Roga's to ask about (decision 164).
+        guard kind.installsHooks else { return }
         // Before git is ready there's nothing to ask with, and no status to
         // clear, since only asking sets one. A preview's statuses stay.
         guard let installer else { return }

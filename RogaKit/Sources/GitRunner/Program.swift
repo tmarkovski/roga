@@ -75,6 +75,9 @@ public enum ProgramError: Error, Sendable, Hashable, CustomStringConvertible {
     case timedOut(ProgramCommand, Duration, errorOutput: String)
     /// It printed more than its output limit, so Roga stopped it.
     case outputTooLong(ProgramCommand, limit: Int)
+    /// A program whose output Roga streams ended with a status other than 0,
+    /// with the end of what it printed to standard error.
+    case exited(ProgramCommand, ExitStatus, errorOutput: String)
 
     public var description: String {
         switch self {
@@ -84,12 +87,14 @@ public enum ProgramError: Error, Sendable, Hashable, CustomStringConvertible {
             "\(command.name) timed out after \(limit.formatted(.units(allowed: [.seconds, .minutes], width: .wide)))."
         case .outputTooLong(let command, let limit):
             "\(command.name) printed more than \(limit.formatted(.byteCount(style: .memory))) and was stopped."
+        case .exited(let command, let status, let errorOutput):
+            "\(command.name) \(status)" + (errorOutput.isEmpty ? "." : ": \(errorOutput)")
         }
     }
 
     public var command: ProgramCommand {
         switch self {
-        case .couldNotStart(let command, _), .timedOut(let command, _, _), .outputTooLong(let command, _):
+        case .couldNotStart(let command, _), .timedOut(let command, _, _), .outputTooLong(let command, _), .exited(let command, _, _):
             command
         }
     }
@@ -204,6 +209,60 @@ public struct Programs: Sendable {
             process.terminate()
             process.output.close()
         }
+    }
+
+    /// Starts a program that keeps running, such as one that passes on
+    /// another program's events, and returns its standard output in chunks as
+    /// it writes them. Standard input is empty.
+    ///
+    /// The stream ends when the program closes its output: with nothing more
+    /// when it exits with status 0, and otherwise with `ProgramError.exited`.
+    /// The command's time limit and output limit don't apply. Ending the
+    /// iteration early, or cancelling the task that iterates, stops the
+    /// program and everything it started.
+    public func stream(_ command: ProgramCommand) -> AsyncThrowingStream<[UInt8], any Error> {
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: [UInt8].self)
+        let task = Task { [log, environment] in
+            let entry = log.begin(program: command.executable, arguments: command.arguments, directory: command.directory)
+            let process: ChildProcess
+            do throws(SpawnError) {
+                process = try ChildProcess.spawn(
+                    executable: command.executable,
+                    arguments: command.arguments,
+                    environment: environment.merging(command.environment) { $1 },
+                    directory: command.directory,
+                    priority: command.priority,
+                    onExit: { status in log.finish(entry, .finished(status)) }
+                )
+            } catch {
+                log.finish(entry, .couldNotStart(error.description))
+                continuation.finish(throwing: ProgramError.couldNotStart(command, error))
+                return
+            }
+            await withTaskCancellationHandler {
+                do {
+                    while let chunk = try await process.output.next() {
+                        continuation.yield(chunk)
+                    }
+                } catch {
+                    // Closing the pipe, as cancelling does, ends the read.
+                }
+                let status = await process.exitStatus()
+                if Task.isCancelled {
+                    continuation.finish(throwing: CancellationError())
+                } else if status == .exited(0) {
+                    continuation.finish()
+                } else {
+                    let errorOutput = String(decoding: await process.errorOutput.collected(), as: UTF8.self)
+                    continuation.finish(throwing: ProgramError.exited(command, status, errorOutput: errorOutput.trimmingCharacters(in: .whitespacesAndNewlines)))
+                }
+            } onCancel: {
+                process.terminate()
+                process.output.close()
+            }
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
     }
 }
 

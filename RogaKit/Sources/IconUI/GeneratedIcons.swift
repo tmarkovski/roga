@@ -99,6 +99,7 @@ public enum Icon: String, CaseIterable, Sendable {
     case minus = "minus"
     case monitor = "monitor"
     case moon = "moon"
+    case opencode = "opencode"
     case palette = "palette"
     case panelBottomClose = "panel-bottom-close"
     case panelBottomOpen = "panel-bottom-open"

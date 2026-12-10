@@ -1,6 +1,7 @@
 import AgentEngine
 import Foundation
 import GitRunner
+import IconUI
 
 /// What setup's screens say, from what Roga found and what was answered,
 /// kept apart from the views so that tests can check every case.
@@ -26,6 +27,8 @@ enum SetupWords {
         }
 
         var name: String
+        /// The agent's icon before its name (decision 165).
+        var icon: Icon?
         var state: State
         var detail: String
 
@@ -65,17 +68,17 @@ enum SetupWords {
     /// so it reads as found out rather than as missing.
     static func agentLook(_ kind: AgentKind, lookup: AgentLookup?, survey: AgentSurvey?, hasGit: Bool, gitFailed: Bool) -> Look {
         guard hasGit else {
-            return Look(name: kind.name, state: .waiting, detail: gitFailed ? "Waiting for Git" : "")
+            return Look(name: kind.name, icon: kind.icon, state: .waiting, detail: gitFailed ? "Waiting for Git" : "")
         }
-        guard let lookup else { return Look(name: kind.name, state: .looking, detail: "Looking…") }
+        guard let lookup else { return Look(name: kind.name, icon: kind.icon, state: .looking, detail: "Looking…") }
         let found = count(survey?.copies.count ?? 1, "found")
         switch lookup {
         case .found(let installation):
-            return Look(name: kind.name, state: .found, detail: "\(found) · \(installation.version)")
+            return Look(name: kind.name, icon: kind.icon, state: .found, detail: "\(found) · \(installation.version)")
         case .notFound:
-            return Look(name: kind.name, state: .found, detail: "Not found")
+            return Look(name: kind.name, icon: kind.icon, state: .found, detail: "Not found")
         case .unusable, .configuredUnusable, .configuredMissing:
-            return Look(name: kind.name, state: .missing, detail: "\(found), none compatible")
+            return Look(name: kind.name, icon: kind.icon, state: .missing, detail: "\(found), none compatible")
         }
     }
 
@@ -204,7 +207,7 @@ enum SetupWords {
 
     static let agentsSub = "Generate commit messages, resolve conflicts and fix Git errors with a coding agent, and see what your agents are doing in the sidebar."
     static let noAgentsHeading = "No coding agents found"
-    static let noAgentsSub = "No Claude Code or Codex installations were detected in PATH or standard installation locations. Agents are optional and can be configured later in Settings › Agents."
+    static let noAgentsSub = "No Claude Code, Codex or OpenCode installations were detected in PATH or standard installation locations. Agents are optional and can be configured later in Settings › Agents."
 
     /// The question, which names the agents Roga found: they're used
     /// together or not at all (decision 89).
@@ -243,6 +246,9 @@ enum SetupWords {
     static let hooksSub = "Install hooks to show working, waiting and finished states beside each worktree in the sidebar."
     static let hooksInstalled = "The roga-hooks plugin is installed. Manage hooks in Settings › Agents."
     static let noHelper = "Couldn't find the helper needed to install hooks."
+    /// What the Hooks screen says about OpenCode, which needs none.
+    static let openCodeRow = HookRow(status: "No hooks needed", mark: .ok, notes: [openCodeStatus])
+    static let openCodeStatus = "Roga reads OpenCode's sessions from its server."
 
     /// What an agent's row on the Hooks screen says.
     struct HookRow: Equatable {
@@ -281,6 +287,7 @@ enum SetupWords {
             let works = switch kind {
             case .claude: "Active in new sessions."
             case .codex: "Codex trusts Roga's hooks."
+            case .opencode: Self.openCodeStatus
             }
             row = HookRow(status: "Installed", mark: .ok, notes: [works])
         case .needsTrust?:
@@ -300,7 +307,7 @@ enum SetupWords {
         case .anotherCopy(let folder)?:
             let fix = switch kind {
             case .claude: "Install Hooks to use this copy instead."
-            case .codex: "Remove hooks from that copy of Roga first; Codex supports one installation."
+            case .codex, .opencode: "Remove hooks from that copy of Roga first; Codex supports one installation."
             }
             row = HookRow(
                 status: "Installed by another copy of Roga",
@@ -394,7 +401,7 @@ enum SetupWords {
     ///   - defaultAgent: The one Generate, Resolve and Fix run.
     static func chosenAgents(found: [(kind: AgentKind, version: String)], usable: [AgentKind], defaultAgent: AgentKind?) -> Chosen {
         guard !found.isEmpty else {
-            return Chosen(mark: .off, value: "None found", detail: "Neither Claude Code nor Codex is installed.")
+            return Chosen(mark: .off, value: "None found", detail: "Claude Code, Codex and OpenCode aren't installed.")
         }
         guard !usable.isEmpty else {
             return Chosen(mark: .off, value: "Not used", detail: "Agent commands and the Generate button are hidden.")
@@ -409,7 +416,7 @@ enum SetupWords {
         var installed: [String] = []
         var waiting: [String] = []
         var missing: [String] = []
-        for kind in usable {
+        for kind in usable where kind.installsHooks {
             switch status[kind] {
             case .installed?: installed.append(kind.name)
             case .needsTrust?: waiting.append(kind.name)

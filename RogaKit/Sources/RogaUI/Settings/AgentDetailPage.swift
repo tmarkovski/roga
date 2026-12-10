@@ -7,8 +7,9 @@ import IconUI
 import Observation
 import SwiftUI
 
-/// Claude Code's or Codex's own page, under Agents: which copy Roga runs, its
-/// model and effort, and a test run (decisions 41 and 89). The model and
+/// Claude Code's, Codex's or OpenCode's own page, under Agents: which copy
+/// Roga runs, its model and effort, and a test run (decisions 41 and 89).
+/// OpenCode has no effort Roga sets (decision 164). The model and
 /// effort are the same ones the Generate popover shows. Its hooks are on the
 /// Agents page, under Status, and the exact command shows in the Generate
 /// popover.
@@ -34,18 +35,29 @@ struct AgentDetailPage: View {
                 programRow
             }
             SettingsLeadGroup {
-                SettingsRow(title: "Model", help: "Used for Generate, Resolve and Fix. Also in the Generate popover.") {
+                SettingsRow(title: "Model", help: Self.modelHelp(kind)) {
                     AgentModelControl(kind: kind)
                 }
             }
-            SettingsLeadGroup {
-                SettingsRow(title: "Reasoning effort", help: "How much the model reasons before it answers. Also in the Generate popover.") {
-                    AgentEffortControl(kind: kind)
+            if kind.takesEffort {
+                SettingsLeadGroup {
+                    SettingsRow(title: "Reasoning effort", help: "How much the model reasons before it answers. Also in the Generate popover.") {
+                        AgentEffortControl(kind: kind)
+                    }
                 }
             }
             AgentTestRow(test: test, name: kind.name, agent: agents.commitMessageAgent(kind), style: instructions)
         }
         .onDisappear { test.stop() }
+    }
+
+    /// What the Model row says under its title. OpenCode's models are named
+    /// by their provider, and its effort is part of the name.
+    static func modelHelp(_ kind: AgentKind) -> String {
+        switch kind {
+        case .claude, .codex: "Used for Generate, Resolve and Fix. Also in the Generate popover."
+        case .opencode: "Used for Generate, Resolve and Fix. Type it as provider/model, such as anthropic/claude-haiku-4-5."
+        }
     }
 
     private var programRow: some View {

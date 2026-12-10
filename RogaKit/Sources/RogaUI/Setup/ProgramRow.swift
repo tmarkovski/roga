@@ -54,9 +54,12 @@ struct ProgramRow: View {
 
     private var title: some View {
         HStack(spacing: 8) {
-            Text(content.name)
+            // The name, with its icon, keeps its room and the version and
+            // status give way first when the row is narrow.
+            DropdownItem.words(content.name, icon: content.icon)
                 .font(.system(size: 14.5, weight: content.isDimmed ? .medium : .semibold))
                 .foregroundStyle(content.isDimmed ? SetupColors.note : .primary)
+                .layoutPriority(1)
             if let version = content.version {
                 Text(verbatim: version)
                     .font(.system(size: 13.5))

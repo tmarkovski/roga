@@ -38,6 +38,9 @@ public final class AgentMonitor {
     /// Roga's folder in Application Support, where the socket is.
     let supportFolder: URL
     private(set) var listening = Listening.starting
+    /// Whether Roga reads OpenCode's events, or nil while it doesn't try,
+    /// because it hasn't found OpenCode or can't hear the hooks.
+    private(set) var openCode: OpenCodeReader.Connection?
     /// Every session Roga knows about. It changes with nearly every event, so
     /// views draw from `summary(forWorktree:in:)`, which changes only when a
     /// mark would.
@@ -86,6 +89,11 @@ public final class AgentMonitor {
     @ObservationIgnored private var seeding: Task<Void, Never>?
     /// What asks about quiet sessions.
     @ObservationIgnored private var checking: Task<Void, Never>?
+    /// Starts and stops reading OpenCode's events as Roga finds it.
+    @ObservationIgnored private var openCodeWatching: Task<Void, Never>?
+    @ObservationIgnored private var openCodeReading: Task<Void, Never>?
+    /// The OpenCode whose events Roga reads.
+    @ObservationIgnored private var openCodeExecutable: String?
     @ObservationIgnored private let checkInterval: Duration?
     @ObservationIgnored private var isAskingClaude = false
     /// Whether Roga still has to ask what's running, because it became able to
@@ -158,6 +166,7 @@ public final class AgentMonitor {
         self.agents = agents
         if listener == nil { listen() }
         if checking == nil, let checkInterval { keepChecking(every: checkInterval) }
+        if openCodeWatching == nil { watchOpenCode() }
         if termination == nil {
             // So the socket's file goes when Roga quits, rather than waiting
             // for the next launch to clear it.
@@ -178,6 +187,7 @@ public final class AgentMonitor {
     func stop() {
         letGo()
         listening = .starting
+        openCode = nil
     }
 
     /// A monitor nobody holds stops, rather than leaving its loops waiting
@@ -195,6 +205,11 @@ public final class AgentMonitor {
         seeding = nil
         checking?.cancel()
         checking = nil
+        openCodeWatching?.cancel()
+        openCodeWatching = nil
+        openCodeReading?.cancel()
+        openCodeReading = nil
+        openCodeExecutable = nil
         seedingIsDue = false
         couldSeed = false
         listener?.stop()
@@ -273,6 +288,21 @@ public final class AgentMonitor {
 
     /// Applies one hook event. The listener's reader calls it, and so do tests.
     func receive(_ event: HookEvent) {
+        if take(event) { publish() }
+    }
+
+    /// Applies events that came together, such as OpenCode's, and shows what
+    /// they changed once.
+    func receive(_ events: [HookEvent]) {
+        var changed = false
+        for event in events where take(event) {
+            changed = true
+        }
+        if changed { publish() }
+    }
+
+    /// Applies an event to `state`, and says whether a session changed.
+    private func take(_ event: HookEvent) -> Bool {
         let key = event.session.flatMap { $0.isEmpty ? nil : SessionKey(host: event.host, id: $0) }
         let folderBefore = key.flatMap { state.sessions[$0]?.cwd }
         let changed = state.apply(event)
@@ -281,7 +311,7 @@ public final class AgentMonitor {
         let folder = key.flatMap { state.sessions[$0]?.cwd } ?? folderBefore
             ?? (AgentSessions.movesTheFolder(event) ? event.cwd : nil)
         hear(from: event.host, at: Date(timeIntervalSince1970: event.time), in: folder)
-        if changed { publish() }
+        return changed
     }
 
     /// Notes when an agent was last heard from, unless a later event already
@@ -372,6 +402,83 @@ public final class AgentMonitor {
         // status Roga doesn't read is asked about again.
         for key in hookless where !named.contains(key) && !state.heardFromHooks(key) && state.sessions[key] != nil {
             if state.observe(key, .idle, cwd: nil, pid: nil, at: asked) { changed = true }
+        }
+        if changed { publish() }
+    }
+
+    // MARK: OpenCode
+
+    /// Reads OpenCode's events while Roga has found OpenCode and hears the
+    /// hooks, so that, as with the hooks, one copy of Roga at a time does,
+    /// and starts again with the program someone chooses.
+    private func watchOpenCode() {
+        openCodeWatching = Task { [weak self] in
+            for await executable in observedValues({ @MainActor [weak self] in self?.openCodeToRead }) {
+                guard let monitor = self else { return }
+                monitor.read(openCode: executable)
+            }
+        }
+    }
+
+    /// The OpenCode to read events with, if any.
+    private var openCodeToRead: String? {
+        guard listening == .listening, let agents, agents.programs != nil else { return nil }
+        return agents.installation(.opencode)?.executable
+    }
+
+    private func read(openCode executable: String?) {
+        guard executable != openCodeExecutable else { return }
+        openCodeExecutable = executable
+        openCodeReading?.cancel()
+        openCodeReading = nil
+        guard let executable, let programs = agents?.programs else {
+            openCode = nil
+            return
+        }
+        openCode = .starting
+        let updates = OpenCodeReader.updates(executable: executable, programs: programs)
+        openCodeReading = Task { [weak self] in
+            for await update in updates {
+                self?.apply(update)
+            }
+        }
+    }
+
+    /// Applies what the reader read. Tests call it too.
+    func apply(_ update: OpenCodeReader.Update) {
+        switch update {
+        case .connection(let connection):
+            if connection != openCode { openCode = connection }
+        case .events(let events):
+            receive(events)
+        case .running(let running):
+            observe(running)
+        }
+    }
+
+    /// Applies what OpenCode's server said it runs once Roga started reading
+    /// its events: the sessions it runs are working, or waiting when they or
+    /// a subagent of theirs wait for an answer. A session Roga thought was
+    /// working that the server no longer runs finished while Roga couldn't
+    /// hear it, as when the events stopped for a moment, so it's idle.
+    private func observe(_ running: OpenCodeReader.Running) {
+        var changed = false
+        var listed: Set<SessionKey> = []
+        for session in running.sessions where session.parent == nil {
+            let key = SessionKey(host: .opencode, id: session.id)
+            listed.insert(key)
+            let waits = running.waiting.contains(session.id)
+                || running.sessions.contains { $0.parent == session.id && running.waiting.contains($0.id) }
+            if state.observe(key, waits ? .waiting : .busy, cwd: session.folder, pid: running.pid, at: running.asked) {
+                changed = true
+            }
+        }
+        for session in state.sessions.values where session.key.host == .opencode && !listed.contains(session.key) {
+            switch session.phase {
+            case .working, .waiting: break
+            case .idle, .finished: continue
+            }
+            if state.observe(session.key, .idle, cwd: nil, pid: nil, at: running.asked) { changed = true }
         }
         if changed { publish() }
     }
@@ -896,6 +1003,7 @@ extension AgentHost {
         switch self {
         case .claude: "Claude Code"
         case .codex: "Codex"
+        case .opencode: "OpenCode"
         }
     }
 }

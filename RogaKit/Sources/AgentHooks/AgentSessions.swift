@@ -435,12 +435,13 @@ public struct AgentSessions: Sendable, Hashable {
     }
 
     /// Whether a `PreToolUse` is the agent asking the person something: a
-    /// question with choices or a plan to approve in Claude Code, or Codex
-    /// asking for input.
+    /// question with choices or a plan to approve in Claude Code, Codex
+    /// asking for input, or OpenCode's question tool.
     static func asksAQuestion(_ event: HookEvent) -> Bool {
         switch event.host {
         case .claude: event.tool == "AskUserQuestion" || event.tool == "ExitPlanMode"
         case .codex: event.tool == "request_user_input"
+        case .opencode: event.tool == "question"
         }
     }
 

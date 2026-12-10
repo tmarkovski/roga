@@ -7,27 +7,29 @@ import SwiftUI
 extension AgentKind {
     /// The agent's mark, drawn to match Roga's icons, which stands for the
     /// agent in buttons and status lines where its name used to (decision 161).
-    var icon: Icon {
+    nonisolated var icon: Icon {
         switch self {
         case .claude: .claude
         case .codex: .codex
+        case .opencode: .opencode
         }
     }
 }
 
 extension AgentHost {
     /// The agent's mark, as `AgentKind.icon` has it.
-    var icon: Icon {
+    nonisolated var icon: Icon {
         switch self {
         case .claude: .claude
         case .codex: .codex
+        case .opencode: .opencode
         }
     }
 }
 
 extension NamedAgent {
-    /// Claude Code's or Codex's mark, or nil for a custom agent, which has
-    /// only its name.
+    /// Claude Code's, Codex's or OpenCode's mark, or nil for a custom agent,
+    /// which has only its name.
     var icon: Icon? {
         id.kind?.icon
     }

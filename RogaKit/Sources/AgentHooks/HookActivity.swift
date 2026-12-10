@@ -31,6 +31,7 @@ extension HookHelper {
         }
 
         init(_ input: [String: Any]) {
+            // OpenCode's tools call a file `path` or `filePath`.
             let command: Command? =
                 if let line = (input["command"] ?? input["cmd"]) as? String {
                     .line(line)
@@ -42,7 +43,7 @@ extension HookHelper {
             self.init(
                 description: input["description"] as? String,
                 // Codex's `view_image` calls its file `path`.
-                filePath: (input["file_path"] ?? input["notebook_path"] ?? input["path"]) as? String,
+                filePath: (input["file_path"] ?? input["notebook_path"] ?? input["path"] ?? input["filePath"]) as? String,
                 url: input["url"] as? String,
                 command: command,
                 server: input["server"] as? String
@@ -91,6 +92,9 @@ extension HookHelper {
         static func line(host: AgentHost, tool: String, input: ToolInput) -> String? {
             if let server = mcpServer(of: tool) {
                 return shortened("Using \(server)")
+            }
+            if host == .opencode, let line = openCodeLine(tool: tool, input: input) {
+                return line
             }
             switch tool {
             case "Bash" where host == .claude:
@@ -142,6 +146,23 @@ extension HookHelper {
                 return nil
             default:
                 return shortened(words(ofTool: tool))
+            }
+        }
+
+        /// The line for one of OpenCode's tools, whose names are in lowercase,
+        /// or nil for a tool the shared names cover, such as `shell`. Its
+        /// task-list tools leave the line as it was, like Claude Code's.
+        private static func openCodeLine(tool: String, input: ToolInput) -> String?? {
+            switch tool {
+            case "read": file("Reading", input.filePath)
+            case "edit", "write", "multiedit", "patch": file("Editing", input.filePath)
+            case "glob", "grep", "list", "codesearch": "Searching the code"
+            case "task": subagent(input.description)
+            case "webfetch": website(input.url).map { "Reading \($0)" } ?? "Reading a web page"
+            case "websearch": "Searching the web"
+            case "question": "Asked a question"
+            case "todowrite", "todoread", "skill": .some(nil)
+            default: nil
             }
         }
 

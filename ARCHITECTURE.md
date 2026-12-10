@@ -130,6 +130,7 @@ roga/
 │   │   │   ├── HookEvent.swift         the one line of JSON it sends
 │   │   │   ├── HookSocket.swift        where the socket is
 │   │   │   ├── HookListener.swift      the app's end of the socket
+│   │   │   ├── OpenCodeEvents.swift    OpenCode's server events as hook events, decision 164
 │   │   │   ├── AgentProcess.swift      the agent's process, found by walking up from the helper
 │   │   │   └── AgentSessions.swift     what the events say each session is doing
 │   │   ├── Askpass/                    Foundation only, decision 144
@@ -137,7 +138,7 @@ roga/
 │   │   │   ├── AskpassHelper.swift     what the roga helper does with a question
 │   │   │   └── AskpassListener.swift   the app's socket, and the tokens that say which command may ask
 │   │   ├── AgentEngine/                decision 41
-│   │   │   ├── AgentKind.swift         Claude Code and Codex
+│   │   │   ├── AgentKind.swift         Claude Code, Codex and OpenCode
 │   │   │   ├── AgentInstallation.swift finding an agent and its version, and listing every copy of it
 │   │   │   ├── HookPlugin.swift        the roga-hooks plugin's files
 │   │   │   ├── HookInstaller.swift     installing and removing it with each agent's commands, and its status
