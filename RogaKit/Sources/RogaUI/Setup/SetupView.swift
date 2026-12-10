@@ -150,7 +150,7 @@ struct SetupView: View {
 enum SetupLayout {
     /// How large the window is while setup shows, which is the size the
     /// window first opens at and the boards are drawn at.
-    static let window = CGSize(width: 1280, height: 800)
+    static let window = WindowSize.preferred
     /// How wide the column is.
     static let column: CGFloat = 620
     /// How tall the window's title row is, which setup keeps room for at its
@@ -238,8 +238,7 @@ private struct SetupWindowSize: NSViewRepresentable {
             guard let window = sized, !window.styleMask.contains(.fullScreen) else { return }
             var size = SetupLayout.window
             if let visible = (window.screen ?? NSScreen.main)?.visibleFrame.size {
-                size.width = min(size.width, visible.width)
-                size.height = min(size.height, visible.height)
+                size = WindowSize.fitting(visible)
             }
             window.setFrame(window.frameRect(forContentRect: NSRect(origin: window.frame.origin, size: size)), display: true)
             window.center()

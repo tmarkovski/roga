@@ -228,6 +228,7 @@ public struct WorkspaceView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 480)
+        .background(WindowFitsScreen())
         // Roga's own traffic lights, in the title row's middle (decision 96).
         // Over setup too, so that they don't move when it ends.
         .overlay(alignment: .topLeading) {
