@@ -11,6 +11,12 @@ notes, button and field labels, Settings help or setup copy:
 - Update the tests that check the old text in the same commit.
 - In the PR description, list each changed string, old and new.
 
+## Agents
+
+When Roga supports a new agent, add it where README.md and
+site/public/index.html name the agents Roga works with, including the
+page's meta descriptions.
+
 ## Version control
 
 This repository uses jj, colocated with git. Use jj to commit, describe

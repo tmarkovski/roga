@@ -22,9 +22,9 @@ Other Git clients were built for people clicking through Git. Today you're more 
 
 ## What it does
 
-- Each worktree has a row in the sidebar. Install the Claude Code or Codex hooks from Settings, and the row shows whether its agent is working, finished or waiting for your OK.
+- Each worktree has a row in the sidebar, which shows whether its agent is working, finished or waiting for your OK. This works with Claude Code and Codex, through hooks you install from Settings, and with OpenCode, which needs no setup.
 - You can review a branch the way you'd review a pull request: the commits since it left main, and one combined diff with the changed words highlighted.
-- Whichever of Claude Code or Codex you already use can resolve a merge conflict, write a commit message or work out why Git refused a command. It runs on the sign-in you already have, so you don't need an API key or a paid AI add-on, and Roga adds no limits of its own.
+- The agent you already use can resolve a merge conflict, write a commit message or work out why Git refused a command. Claude Code, Codex and OpenCode run on the sign-in you already have, so you don't need an API key or a paid AI add-on, and Roga adds no limits of its own. You can also add any other agent with a command line as a custom agent.
 - Huge repositories stay fast. Roga reads Git's commit-graph file directly and loads only the rows on screen, and checking out a branch in the Linux kernel [takes about 0.4 seconds](docs/performance/README.md).
 - Git stays in charge. Roga runs the Git you already have and keeps no hidden state, so you can drop to the command line at any moment.
 - It can also replay a branch as a metro map, ending on a poster of what the team got done, and save it as a video or an image.
@@ -69,7 +69,7 @@ Almost all of the code is in the [RogaKit](RogaKit/Sources) package. Some good p
 - [`CommitGraph`](RogaKit/Sources/CommitGraph) reads Git's commit-graph files, orders history and lays out the graph.
 - [`RepositoryEngine`](RogaKit/Sources/RepositoryEngine) keeps one session per repository, loading history, status and diffs, and watching the file system.
 - [`HistoryUI`](RogaKit/Sources/HistoryUI) and [`DiffUI`](RogaKit/Sources/DiffUI) draw the commit list and the diff view.
-- [`AgentHooks`](RogaKit/Sources/AgentHooks) and [`AgentEngine`](RogaKit/Sources/AgentEngine) are how Roga hears from Claude Code and Codex and runs them.
+- [`AgentHooks`](RogaKit/Sources/AgentHooks) and [`AgentEngine`](RogaKit/Sources/AgentEngine) are how Roga hears from agents and runs them.
 - [`RogaUI`](RogaKit/Sources/RogaUI) holds the windows, the sidebar and the models that connect them to everything above.
 
 If something's broken or missing, [open an issue](https://github.com/tmarkovski/roga/issues).
