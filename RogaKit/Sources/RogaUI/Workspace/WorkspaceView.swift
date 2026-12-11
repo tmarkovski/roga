@@ -671,6 +671,7 @@ public struct WorkspaceView: View {
                         monitor: agentMonitor,
                         list: list,
                         repositoryName: repository.name,
+                        folderName: repository.folderName,
                         switchBranch: refsPanelVisibility.fits ? {
                             refsPanelVisibility.isWanted.wrappedValue = true
                             model.refs.showFilter()

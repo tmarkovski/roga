@@ -30,6 +30,8 @@ struct BranchAgentLine: View {
     let line: AgentLine
     let monitor: AgentMonitor
     let model: RepositoryModel
+    /// The repository's folder name, which picks the working mark's daily
+    /// animation (decision 171).
     let repositoryName: String
     @State private var isHovering = false
     @State private var showsDetail = false
@@ -244,6 +246,8 @@ struct AgentLinePopover: View {
     let line: AgentLine
     let monitor: AgentMonitor
     let model: RepositoryModel
+    /// The repository's folder name, which picks the working mark's daily
+    /// animation (decision 171).
     let repositoryName: String
     let close: () -> Void
 

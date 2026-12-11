@@ -31,6 +31,9 @@ struct BranchBar: View {
     let list: RepositoryList
     /// The repository's name, for the branch's popover.
     let repositoryName: String
+    /// The repository's folder name, which picks the daily animation of an
+    /// agent's mark (decision 171).
+    let folderName: String
     /// Goes to the refs panel's filter, or nil when the refs panel doesn't fit.
     let switchBranch: (() -> Void)?
     /// Takes the worktree's lock off, from the branch's popover.
@@ -99,7 +102,7 @@ struct BranchBar: View {
             if showsLine, let line {
                 HStack(spacing: 0) {
                     BranchBarDivider()
-                    BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: repositoryName)
+                    BranchAgentLine(line: line, monitor: monitor, model: model, repositoryName: folderName)
                 }
                 // Its words are the first to be cut short.
                 .layoutPriority(-1)

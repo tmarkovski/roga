@@ -115,6 +115,20 @@ struct SidebarMenusTests {
         #expect(titles(entries) == ["Open in new window", "—", "New worktree…", "Show in Finder", "Open in Terminal"])
     }
 
+    /// Rename… sits with Remove from sidebar, since both are about the
+    /// sidebar's entry rather than the folder (decision 171).
+    @Test func aSidebarRowOffersRenameBeforeRemove() throws {
+        var renamed = 0
+        var actions = repositoryActions()
+        actions.rename = { renamed += 1 }
+        let entries = SidebarMenus.entries(forRepository: main, cantOpen: false, actions: actions)
+        #expect(titles(entries) == ["Open in new window", "—", "New worktree…", "Show in Finder", "Open in Terminal", "—", "Rename…", "Remove from sidebar"])
+        try #require(command("Rename…", in: entries)).action()
+        #expect(renamed == 1)
+        let missing = SidebarMenus.entries(forRepository: nil, cantOpen: true, actions: actions)
+        #expect(titles(missing) == ["Locate…", "—", "Rename…", "Remove from sidebar"])
+    }
+
     @Test func aRepositoryThatCantOpenOffersOnlyToLocateOrRemoveIt() {
         let entries = SidebarMenus.entries(forRepository: nil, cantOpen: true, actions: repositoryActions())
         #expect(titles(entries) == ["Locate…", "—", "Remove from sidebar"])

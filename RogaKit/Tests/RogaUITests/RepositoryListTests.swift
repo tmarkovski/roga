@@ -456,6 +456,80 @@ struct RepositoryListTests {
         #expect(ChangePacing.gap(afterLookFrom: start, to: start + .milliseconds(400)) == .milliseconds(800))
     }
 
+    // MARK: Renaming (decision 171)
+
+    @Test func remembersANameGivenInRogaAndLeavesTheFolderAlone() async throws {
+        let repository = try await copyRepository(try await Fixture.repository("basic"), into: folder)
+        let list = try await makeList()
+        _ = try await list.add(folder: repository)
+        list.rename(try #require(list.repositories.first), to: "  Notes app ")
+
+        let listed = try #require(try await makeList().repositories.first)
+        #expect(listed.name == "Notes app")
+        #expect(listed.folderName == "basic")
+        #expect(listed.path == repository + "/.git")
+        #expect(FileManager.default.fileExists(atPath: repository))
+    }
+
+    @Test func anEmptyNameOrTheFolderNameGoesBackToTheFolderName() async throws {
+        let list = try await makeList()
+        _ = try await list.add(folder: try await Fixture.repository("basic"))
+        let listed = try #require(list.repositories.first)
+        for name in ["", "   ", "basic"] {
+            list.rename(listed, to: "Notes app")
+            list.rename(listed, to: name)
+            #expect(listed.customName == nil)
+            #expect(listed.name == "basic")
+            #expect(try await makeList().repositories.first?.customName == nil)
+        }
+    }
+
+    @Test func aRenamedRepositoryKeepsItsNameWhenItsFolderMoves() async throws {
+        let repository = try await copyRepository(try await Fixture.repository("basic"), into: folder)
+        let first = try await makeList()
+        _ = try await first.add(folder: repository)
+        first.rename(try #require(first.repositories.first), to: "Notes app")
+        try FileManager.default.moveItem(atPath: repository, toPath: folder + "/moved")
+
+        let listed = try #require(try await makeList().repositories.first)
+        #expect(listed.path == folder + "/moved/.git")
+        #expect(listed.name == "Notes app")
+    }
+
+    @Test func aRepositoryThatWasntRenamedFollowsItsFolderName() async throws {
+        let repository = try await copyRepository(try await Fixture.repository("basic"), into: folder)
+        _ = try await makeList().add(folder: repository)
+        try FileManager.default.moveItem(atPath: repository, toPath: folder + "/moved")
+
+        #expect(try await makeList().repositories.first?.name == "moved")
+    }
+
+    @Test func aRenamedRepositoryKeepsItsNameWhenItsLocated() async throws {
+        let repository = try await copyRepository(try await Fixture.repository("basic"), into: folder)
+        let list = try await makeList()
+        _ = try await list.add(folder: repository)
+        let missing = try #require(list.repositories.first)
+        list.rename(missing, to: "Notes app")
+        try FileManager.default.removeItem(atPath: repository)
+        await list.refresh()
+
+        let copy = try await copyRepository(try await Fixture.repository("basic"), into: folder + "/elsewhere")
+        _ = try await list.locate(missing, at: copy)
+        #expect(list.repositories.map(\.name) == ["Notes app"])
+        #expect(try await makeList().repositories.first?.name == "Notes app")
+    }
+
+    @Test func removingARepositoryForgetsItsName() async throws {
+        let repository = try await Fixture.repository("basic")
+        let list = try await makeList()
+        _ = try await list.add(folder: repository)
+        let listed = try #require(list.repositories.first)
+        list.rename(listed, to: "Notes app")
+        list.remove(listed)
+        _ = try await list.add(folder: repository)
+        #expect(list.repositories.first?.name == "basic")
+    }
+
     @Test func remembersWhichRepositoriesAreExpanded() async throws {
         let list = try await makeList()
         _ = try await list.add(folder: try await Fixture.repository("basic"))

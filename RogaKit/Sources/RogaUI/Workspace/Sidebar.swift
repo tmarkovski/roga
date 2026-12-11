@@ -54,7 +54,12 @@ struct Sidebar: View {
     @State private var adding = AddRepositoriesState()
     @State private var deletions = WorktreeDeletionModel()
     @State private var repairs = WorktreeRepairModel()
+    /// The git directory of the repository whose name is a field, while the
+    /// person renames it (decision 171).
+    @State private var renaming: String?
     @FocusState private var isFocused: Bool
+    /// Whether the field of the repository being renamed has the keys.
+    @FocusState private var isRenameFieldFocused: Bool
     /// Off while the window hides the sidebar.
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.openWindow) private var openWindow
@@ -218,7 +223,7 @@ struct Sidebar: View {
             .onChange(of: isEnabled) { _, isEnabled in
                 if !isEnabled { isFocused = false }
             }
-            .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
+            .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return]) { press in
                 handle(press.key, items: items, scroller)
             }
             .focusedValue(\.deleteSelectedWorktree, deleteSelectedWorktree(items: items))
@@ -251,8 +256,8 @@ struct Sidebar: View {
             // Its mark is then the most urgent of theirs, so that an agent
             // waiting in one still shows.
             let isSelected = showsWorktrees ? selection == home : selection?.repository == repository.path
-            let rowAgents = showsWorktrees ? agents(of: item) : agents(forWorktrees: repository.worktrees.map(\.path), repositoryName: repository.name)
-            RepositoryRow(repository: repository, list: list, title: title, detail: detail, standsForWorktrees: !showsWorktrees, isSelected: isSelected, isOpen: newWorktreeRow == home, agents: rowAgents) {
+            let rowAgents = showsWorktrees ? agents(of: item) : agents(forWorktrees: repository.worktrees.map(\.path), repositoryName: repository.folderName)
+            RepositoryRow(repository: repository, list: list, title: title, detail: detail, standsForWorktrees: !showsWorktrees, isSelected: isSelected, isOpen: newWorktreeRow == home, isRenaming: renaming == repository.path, renameFocus: $isRenameFieldFocused, agents: rowAgents) {
                 if showsWorktrees {
                     select(home)
                 } else if selection?.repository != repository.path {
@@ -269,6 +274,13 @@ struct Sidebar: View {
                 locate(repository)
             } newWorktree: {
                 newWorktreeRow = home
+            } rename: {
+                startRenaming(repository)
+            } finishRenaming: { name in
+                if let name { list.rename(repository, to: name) }
+                renaming = nil
+                // The keys go back to the list, as they do in Finder.
+                isFocused = true
             }
             .modifier(newWorktreePopover(on: home, from: repository.worktrees.first, in: repository))
             .id(home)
@@ -357,6 +369,15 @@ struct Sidebar: View {
         lastShown[home.repository].flatMap { list.resolve($0) } ?? home
     }
 
+    /// Turns the repository's name into a field. The list lets go of the
+    /// keys, which the field then takes as it appears.
+    private func startRenaming(_ repository: ListedRepository) {
+        isFocused = false
+        renaming = repository.path
+        // The field is there from the next update on.
+        Task { @MainActor in isRenameFieldFocused = true }
+    }
+
     private func select(_ row: WorktreeSelection) {
         isFocused = true
         selection = row
@@ -375,8 +396,11 @@ struct Sidebar: View {
 
     /// The up and down arrows move between the worktrees showing. The right and
     /// left arrows show and hide the linked worktrees of the selected one's
-    /// repository.
+    /// repository. Return renames the selected repository.
     private func handle(_ key: KeyEquivalent, items: [SidebarItem], _ scroller: ScrollViewProxy) -> KeyPress.Result {
+        // While a name is a field, its keys are the field's: Return keeps the
+        // name and the arrows move in the text.
+        guard renaming == nil else { return .ignored }
         switch key {
         case .upArrow, .downArrow:
             let rows: [WorktreeSelection] = items.compactMap { item in
@@ -400,6 +424,16 @@ struct Sidebar: View {
             // With worktrees hidden, there are none to show or hide.
             guard showsWorktrees, let selection, let repository = list.repository(at: selection.repository) else { return .ignored }
             list.setExpanded(key == .rightArrow, repository)
+            return .handled
+        case .return:
+            // Return renames the repository whose row is selected, as in
+            // Finder (decision 171). A linked worktree's row has no name of
+            // its own to give.
+            guard let selection, let repository = list.repository(at: selection.repository),
+                  repository.cloning == nil,
+                  showsWorktrees ? selection == repository.home : true
+            else { return .ignored }
+            startRenaming(repository)
             return .handled
         default:
             return .ignored
@@ -595,7 +629,8 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
     var selectsOnPress = false
     /// What agents are doing in the row's worktrees, or nil for no mark.
     var agent: AgentSummary?
-    /// The repository's name, which picks the working mark's daily animation.
+    /// The repository's folder name, which picks the working mark's daily animation, so that renaming
+    /// the repository doesn't change it (decision 171).
     var repositoryName: String? = nil
     /// What the row's worktree stopped partway through, if it did.
     var unfinished: UnfinishedWork?
@@ -891,12 +926,22 @@ private struct RepositoryRow: View {
     /// Whether its popover for a new worktree is open, which keeps the row's
     /// gray to say where the popover came from, as Add Repositories' row does.
     let isOpen: Bool
+    /// Whether its name is a field, while the person renames it (decision
+    /// 171).
+    let isRenaming: Bool
+    /// Whether its field has the keys, which the sidebar asks for as the
+    /// field appears.
+    let renameFocus: FocusState<Bool>.Binding
     let agents: RowAgents?
     let select: () -> Void
     let toggle: () -> Void
     let openInNewWindow: () -> Void
     let locate: () -> Void
     let newWorktree: () -> Void
+    /// Turns its name into a field.
+    let rename: () -> Void
+    /// Ends the rename with the name typed, or nil when it was cancelled.
+    let finishRenaming: (String?) -> Void
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     /// The terminal its menu's Open in row names, which redraws the row when
     /// Settings changes it.
@@ -907,11 +952,16 @@ private struct RepositoryRow: View {
         let hasChevron = linkedWorktrees > 0 && !standsForWorktrees
         let identity = self.identity
         let cloning = repository.cloning.map(CloneLine.init(job:))
-        SidebarRow(isSelected: isSelected || isOpen, canSelect: cloning == nil, selectsOnPress: true, agent: agent, repositoryName: repository.name, unfinished: unfinished, identityProblem: identity?.problem, cloning: cloning, action: select) {
+        SidebarRow(isSelected: isSelected || isOpen, canSelect: cloning == nil && !isRenaming, selectsOnPress: true, agent: agent, repositoryName: repository.folderName, unfinished: unfinished, identityProblem: identity?.problem, cloning: cloning, action: select) {
             HStack(spacing: 3) {
-                FadingText(title)
-                    .font(.system(size: 13))
-                    .layoutPriority(1)
+                if isRenaming {
+                    RepositoryNameField(name: repository.name, folderName: repository.folderName, isFocused: renameFocus, finish: finishRenaming)
+                        .layoutPriority(1)
+                } else {
+                    FadingText(title)
+                        .font(.system(size: 13))
+                        .layoutPriority(1)
+                }
                 if hasChevron {
                     Button(action: toggle) {
                         Chevron(pointsDown: repository.isExpanded)
@@ -920,7 +970,7 @@ private struct RepositoryRow: View {
                     .help(repository.isExpanded ? "Hide \(worktreesTitle)" : "Show \(worktreesTitle)")
                     .transition(SidebarMotion.words(reducesMotion))
                 }
-                if let detail {
+                if let detail, !isRenaming {
                     FadingText(detail)
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
@@ -950,7 +1000,8 @@ private struct RepositoryRow: View {
         }
         .overlay { RefMenuArea(entries: menu) }
         .help(repository.folder)
-        .accessibilityElement(children: .ignore)
+        // The field, while there is one, is VoiceOver's to type in.
+        .accessibilityElement(children: isRenaming ? .contain : .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(
             [detail, cloning?.spoken, linkedWorktreesDescription, unfinished?.title, agent?.description, uncommittedFilesDescription(ownUncommittedFiles, hasConflicts: ownHasConflicts), ownStatusFailure?.spoken, identity.map(IdentityWords.spoken), linkedWorktrees > 0 && !standsForWorktrees ? (repository.isExpanded ? "Expanded" : "Collapsed") : nil, problem]
@@ -1063,9 +1114,86 @@ private struct RepositoryRow: View {
                 locate: locate,
                 remove: { [list, repository] in list.remove(repository) },
                 reveal: reveal,
-                openInTerminal: openInTerminal
+                openInTerminal: openInTerminal,
+                rename: rename
             )
         )
+    }
+}
+
+/// The field a repository's name becomes while the person renames it, as a
+/// file's name does in Finder (decision 171). Return keeps what's typed, and
+/// so does clicking elsewhere, while Escape leaves the name as it was. An
+/// empty field goes back to the folder name, which it shows until something
+/// is typed.
+private struct RepositoryNameField: View {
+    let folderName: String
+    /// Whether it has the keys, which the sidebar owns, as it owns the list's.
+    let isFocused: FocusState<Bool>.Binding
+    let finish: (String?) -> Void
+    @State private var text: String
+    /// Whether it has ended, so that losing the keys after Return or Escape
+    /// doesn't end it again.
+    @State private var hasEnded = false
+    /// Whether it has had the keys, so that it ends only on losing them, and
+    /// not while it waits for them as it appears.
+    @State private var hasHadFocus = false
+    /// Hears Escape while the field is there.
+    @State private var escapeMonitor: Any?
+
+    init(name: String, folderName: String, isFocused: FocusState<Bool>.Binding, finish: @escaping (String?) -> Void) {
+        self.folderName = folderName
+        self.isFocused = isFocused
+        self.finish = finish
+        _text = State(initialValue: name)
+    }
+
+    var body: some View {
+        TextField("Name", text: $text, prompt: Text(folderName))
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .labelsHidden()
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .background {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color(nsColor: .textBackgroundColor))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(Color.accentColor, lineWidth: 1.5)
+            }
+            // Its text starts where the name's does.
+            .padding(.leading, -5)
+            .focused(isFocused)
+            .onSubmit { end(text) }
+            // The text field's editor takes Escape before SwiftUI could see
+            // it, so it's caught as it comes in, as a card does.
+            .onAppear {
+                escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                    guard event.keyCode == 53, isFocused.wrappedValue else { return event }
+                    end(nil)
+                    return nil
+                }
+            }
+            .onDisappear {
+                if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+                escapeMonitor = nil
+            }
+            .onChange(of: isFocused.wrappedValue) { _, isFocused in
+                if isFocused {
+                    hasHadFocus = true
+                } else if hasHadFocus {
+                    end(text)
+                }
+            }
+            .accessibilityLabel("Repository name")
+    }
+
+    private func end(_ name: String?) {
+        guard !hasEnded else { return }
+        hasEnded = true
+        finish(name)
     }
 }
 
@@ -1504,22 +1632,24 @@ struct RowAgents {
     let list: RepositoryList
     /// The folders of the worktrees the row stands for.
     let worktrees: [String]
-    /// The repository's name when the row belongs to a single repository.
+    /// The repository's folder name when the row belongs to a single
+    /// repository, which picks the working mark's daily animation.
     var repositoryName: String? = nil
 
     var summary: AgentSummary? {
         monitor.summary(forWorktrees: worktrees, in: list)
     }
 
-    /// The repository name to pick a working mark's daily animation from.
-    /// For a repository's own rows, that's its name; for a collapsed group,
-    /// the name of the hidden repository whose agent is working, or `fallback`.
+    /// The folder name to pick a working mark's daily animation from. For a
+    /// repository's own rows, that's its folder name; for a collapsed group,
+    /// the folder name of the hidden repository whose agent is working, or
+    /// `fallback`.
     func activeRepositoryName(fallback: String) -> String {
         if let repositoryName { return repositoryName }
         for path in worktrees {
             if monitor.summary(forWorktree: path, in: list)?.state == .working,
                let repo = list.repositories.first(where: { $0.worktrees.contains { $0.path == path } }) {
-                return repo.name
+                return repo.folderName
             }
         }
         return fallback
@@ -1531,7 +1661,8 @@ struct RowAgents {
 /// minutes". It redraws as that reaches another minute, and not in between.
 struct SidebarMark: View {
     let summary: AgentSummary
-    /// The repository's name, which picks the working mark's daily animation.
+    /// The repository's folder name, which picks the working mark's daily animation, so that renaming
+    /// the repository doesn't change it (decision 171).
     var repositoryName: String? = nil
     @Environment(\.sidebarPictureDate) private var pictureDate
 

@@ -24,6 +24,10 @@ enum SidebarMenus {
         var remove: (() -> Void)?
         var reveal: (String) -> Void
         var openInTerminal: (String) -> Void
+        /// Turns the row's name into a field for a name of its own in Roga
+        /// (decision 171). Nil where there's no sidebar row to rename it in,
+        /// as on a tab.
+        var rename: (() -> Void)? = nil
     }
 
     /// What a linked worktree's row does.
@@ -102,9 +106,15 @@ enum SidebarMenus {
         } else if cantOpen {
             entries += [.command("Locate…", action: actions.locate), .divider]
         }
+        // Both are about the sidebar's entry rather than the folder, so they
+        // go together, and a repository that can't be found has them too.
+        if let rename = actions.rename {
+            entries.append(.command("Rename…", action: rename))
+        }
         if let remove = actions.remove {
             entries.append(.command("Remove from sidebar", action: remove))
-        } else if case .divider? = entries.last {
+        }
+        if case .divider? = entries.last {
             entries.removeLast()
         }
         return entries
