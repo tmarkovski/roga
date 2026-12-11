@@ -20,7 +20,7 @@ struct GeneralPageTests {
     @Test func generalComesFirstBesideAppearance() {
         #expect(SettingsPage.groups.first == [.general, .appearance])
         #expect(SettingsPage.allCases.first == .general)
-        #expect(SettingsGroup.allCases.filter { $0.page == .general } == [.openIn, .updates])
+        #expect(SettingsGroup.allCases.filter { $0.page == .general } == [.openIn, .commandLine, .updates])
     }
 
     @Test func searchFindsTheTerminalAndUpdatesByWhatTheyDo() {

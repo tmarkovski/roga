@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// A section of Settings › General: the terminal for Open in Terminal, or
-/// updates. The boards also draw reopening windows at launch, the rail of
-/// organizations and an editor for Open in Editor. Reopening windows and the
-/// editor wait until they can work, since there's no Open in Editor yet, and
-/// groups in the sidebar's list replaced the rail (decision 53).
+/// A section of Settings › General: the terminal for Open in Terminal, the
+/// `roga` command (decision 172), or updates. The boards also draw reopening
+/// windows at launch, the rail of organizations and an editor for Open in
+/// Editor. Reopening windows and the editor wait until they can work, since
+/// there's no Open in Editor yet, and groups in the sidebar's list replaced
+/// the rail (decision 53).
 ///
 /// Search shows it too, with only the settings it found.
 struct GeneralSection: View {
@@ -64,6 +65,8 @@ struct GeneralSection: View {
 
     @ViewBuilder private func row(_ item: SettingsItem) -> some View {
         switch item {
+        case .commandLineTool:
+            CommandLineToolRow(item: item)
         case .terminal:
             SettingsRow(title: item.title, help: item.help) {
                 SettingsPopup(selection: shownTerminal, options: terminals.map { (value: $0, title: $0.name) })
