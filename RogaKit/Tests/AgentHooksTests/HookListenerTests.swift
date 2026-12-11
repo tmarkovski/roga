@@ -75,6 +75,22 @@ struct HookListenerTests {
         #expect(await eventually { received.all == [event("a")] })
     }
 
+    /// A program that's starting holds a copy of the lock for a moment after
+    /// a listener that stopped has let go of it, so the next listener waits
+    /// for it rather than taking that for another copy of Roga.
+    @Test func waitsForALockThatsLetGoOfAMomentLater() throws {
+        let folder = try makeTemporaryFolder()
+        let holder = open(HookSocket.lockPath(supportFolder: folder), O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        try #require(holder >= 0)
+        try #require(flock(holder, LOCK_EX | LOCK_NB) == 0)
+        Thread {
+            usleep(20_000)
+            close(holder)
+        }.start()
+        let listener = try HookListener(supportFolder: folder)
+        listener.stop()
+    }
+
     @Test func replacesASocketLeftByACopyThatQuit() async throws {
         let folder = try makeTemporaryFolder()
         let path = HookSocket.path(supportFolder: folder)

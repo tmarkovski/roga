@@ -378,16 +378,21 @@ public enum WorktreeHook {
             }
             // Both pipes are read at once, so a program that fills one while
             // nobody reads it can't stop.
+            //
+            // Standard error is read on a thread of its own rather than a
+            // dispatch queue. Called from Swift concurrency, as the tests do,
+            // this can be holding one of its shared threads, and once all of
+            // them are waiting here, dispatch starts no thread for a global
+            // queue's block, so the wait below would never end.
             let errorBytes = Collected()
             let errorHandle = error.fileHandleForReading
-            let group = DispatchGroup()
-            group.enter()
-            DispatchQueue.global().async {
+            let errorRead = DispatchSemaphore(value: 0)
+            Thread {
                 errorBytes.data = errorHandle.readDataToEndOfFile()
-                group.leave()
-            }
+                errorRead.signal()
+            }.start()
             let outputBytes = output.fileHandleForReading.readDataToEndOfFile()
-            group.wait()
+            errorRead.wait()
             process.waitUntilExit()
             return Command(
                 status: process.terminationStatus,
@@ -396,7 +401,7 @@ public enum WorktreeHook {
             )
         }
 
-        /// What the other thread read, which `group.wait()` hands over.
+        /// What the other thread read, which `errorRead.wait()` hands over.
         private final class Collected: @unchecked Sendable {
             var data = Data()
         }
