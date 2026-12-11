@@ -285,8 +285,10 @@ struct Sidebar: View {
                 // A field that goes away with the keys leaves this set, which
                 // would keep the next field from taking them.
                 isRenameFieldFocused = false
-                // The keys go back to the list, as they do in Finder.
-                isFocused = true
+            } returnKeys: {
+                // The keys go back to the list, as they do in Finder, unless
+                // another rename has started since.
+                if renaming == nil { isFocused = true }
             }
             .modifier(newWorktreePopover(on: home, from: repository.worktrees.first, in: repository))
             .id(home)
@@ -953,6 +955,9 @@ private struct RepositoryRow: View {
     let rename: () -> Void
     /// Ends the rename with the name typed, or nil when it was cancelled.
     let finishRenaming: (String?) -> Void
+    /// Gives the list back the keys once the field has gone, unless a click
+    /// elsewhere took them.
+    let returnKeys: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     /// The terminal its menu's Open in row names, which redraws the row when
     /// Settings changes it.
@@ -966,7 +971,7 @@ private struct RepositoryRow: View {
         SidebarRow(isSelected: isSelected || isOpen, canSelect: cloning == nil && !isRenaming, selectsOnPress: true, agent: agent, repositoryName: repository.folderName, unfinished: unfinished, identityProblem: identity?.problem, cloning: cloning, action: select) {
             HStack(spacing: 3) {
                 if isRenaming {
-                    RepositoryNameField(name: repository.name, folderName: repository.folderName, isFocused: renameFocus, finish: finishRenaming)
+                    RepositoryNameField(name: repository.name, folderName: repository.folderName, isFocused: renameFocus, finish: finishRenaming, returnKeys: returnKeys)
                         .layoutPriority(1)
                 } else {
                     FadingText(title)
@@ -1142,6 +1147,8 @@ private struct RepositoryNameField: View {
     /// Whether it has the keys, which the sidebar owns, as it owns the list's.
     let isFocused: FocusState<Bool>.Binding
     let finish: (String?) -> Void
+    /// Gives the list back the keys, once the field has gone.
+    let returnKeys: () -> Void
     @State private var text: String
     /// Whether it has ended, so that losing the keys after Return or Escape
     /// doesn't end it again.
@@ -1149,13 +1156,17 @@ private struct RepositoryNameField: View {
     /// Whether it has had the keys, so that it ends only on losing them, and
     /// not while it waits for them as it appears.
     @State private var hasHadFocus = false
+    /// Whether the keys go back to the list as it goes, which they do
+    /// unless a click elsewhere took them.
+    @State private var handsBackKeys = true
     /// Hears Escape while the field is there.
     @State private var escapeMonitor: Any?
 
-    init(name: String, folderName: String, isFocused: FocusState<Bool>.Binding, finish: @escaping (String?) -> Void) {
+    init(name: String, folderName: String, isFocused: FocusState<Bool>.Binding, finish: @escaping (String?) -> Void, returnKeys: @escaping () -> Void) {
         self.folderName = folderName
         self.isFocused = isFocused
         self.finish = finish
+        self.returnKeys = returnKeys
         _text = State(initialValue: name)
     }
 
@@ -1177,13 +1188,13 @@ private struct RepositoryNameField: View {
             // Its text starts where the name's does.
             .padding(.leading, -5)
             .focused(isFocused)
-            .onSubmit { end(text) }
+            .onSubmit { end(text, handsBackKeys: true) }
             // The text field's editor takes Escape before SwiftUI could see
             // it, so it's caught as it comes in, as a card does.
             .onAppear {
                 escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                     guard event.keyCode == 53, isFocused.wrappedValue else { return event }
-                    end(nil)
+                    end(nil, handsBackKeys: true)
                     return nil
                 }
                 // It takes the keys whenever it appears, which can be after
@@ -1196,27 +1207,27 @@ private struct RepositoryNameField: View {
                 escapeMonitor = nil
                 // Its row went out of view or out of the list, or another
                 // row's rename took its place. That ends it, keeping what's
-                // typed, as a click elsewhere does. It ends once the field
-                // has gone, because the window drops the keys as it goes,
-                // and the list should have them after.
-                guard !hasEnded else { return }
-                hasEnded = true
-                let name = text
-                Task { @MainActor in finish(name) }
+                // typed, as a click elsewhere does.
+                end(text, handsBackKeys: true)
+                // The window drops the keys as the field goes, so the list
+                // asks for them once it has gone.
+                if handsBackKeys { Task { @MainActor in returnKeys() } }
             }
             .onChange(of: isFocused.wrappedValue) { _, isFocused in
                 if isFocused {
                     hasHadFocus = true
                 } else if hasHadFocus {
-                    end(text)
+                    // A click elsewhere took the keys, and they stay there.
+                    end(text, handsBackKeys: false)
                 }
             }
             .accessibilityLabel("Repository name")
     }
 
-    private func end(_ name: String?) {
+    private func end(_ name: String?, handsBackKeys: Bool) {
         guard !hasEnded else { return }
         hasEnded = true
+        self.handsBackKeys = handsBackKeys
         finish(name)
     }
 }
