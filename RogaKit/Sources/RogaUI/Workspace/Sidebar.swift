@@ -278,9 +278,17 @@ struct Sidebar: View {
                 startRenaming(repository)
             } finishRenaming: { name in
                 if let name { list.rename(repository, to: name) }
+                // Starting to rename another row ends this one, and the other
+                // row's rename then keeps going.
+                guard renaming == repository.path else { return }
                 renaming = nil
-                // The keys go back to the list, as they do in Finder.
-                isFocused = true
+                // A field that goes away with the keys leaves this set, which
+                // would keep the next field from taking them.
+                isRenameFieldFocused = false
+            } returnKeys: {
+                // The keys go back to the list, as they do in Finder, unless
+                // another rename has started since.
+                if renaming == nil { isFocused = true }
             }
             .modifier(newWorktreePopover(on: home, from: repository.worktrees.first, in: repository))
             .id(home)
@@ -370,11 +378,12 @@ struct Sidebar: View {
     }
 
     /// Turns the repository's name into a field. The list lets go of the
-    /// keys, which the field then takes as it appears.
+    /// keys, which the field takes as it appears. The row has to be in view,
+    /// because the list makes rows only as they come into view.
     private func startRenaming(_ repository: ListedRepository) {
         isFocused = false
         renaming = repository.path
-        // The field is there from the next update on.
+        // The field is there from the next update on, if its row is in view.
         Task { @MainActor in isRenameFieldFocused = true }
     }
 
@@ -398,9 +407,10 @@ struct Sidebar: View {
     /// left arrows show and hide the linked worktrees of the selected one's
     /// repository. Return renames the selected repository.
     private func handle(_ key: KeyEquivalent, items: [SidebarItem], _ scroller: ScrollViewProxy) -> KeyPress.Result {
-        // While a name is a field, its keys are the field's: Return keeps the
-        // name and the arrows move in the text.
-        guard renaming == nil else { return .ignored }
+        // While a name's field has the keys, they're the field's: Return keeps
+        // the name and the arrows move in the text. A field that hasn't got
+        // them leaves the list its keys.
+        guard renaming == nil || !isRenameFieldFocused else { return .ignored }
         switch key {
         case .upArrow, .downArrow:
             let rows: [WorktreeSelection] = items.compactMap { item in
@@ -433,6 +443,9 @@ struct Sidebar: View {
                   repository.cloning == nil,
                   showsWorktrees ? selection == repository.home : true
             else { return .ignored }
+            // The selected row may be out of view, as it is right after a
+            // rename moves it in the order (issue #243).
+            scroller.scrollTo(repository.home)
             startRenaming(repository)
             return .handled
         default:
@@ -942,6 +955,9 @@ private struct RepositoryRow: View {
     let rename: () -> Void
     /// Ends the rename with the name typed, or nil when it was cancelled.
     let finishRenaming: (String?) -> Void
+    /// Gives the list back the keys once the field has gone, unless a click
+    /// elsewhere took them.
+    let returnKeys: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     /// The terminal its menu's Open in row names, which redraws the row when
     /// Settings changes it.
@@ -955,7 +971,7 @@ private struct RepositoryRow: View {
         SidebarRow(isSelected: isSelected || isOpen, canSelect: cloning == nil && !isRenaming, selectsOnPress: true, agent: agent, repositoryName: repository.folderName, unfinished: unfinished, identityProblem: identity?.problem, cloning: cloning, action: select) {
             HStack(spacing: 3) {
                 if isRenaming {
-                    RepositoryNameField(name: repository.name, folderName: repository.folderName, isFocused: renameFocus, finish: finishRenaming)
+                    RepositoryNameField(name: repository.name, folderName: repository.folderName, isFocused: renameFocus, finish: finishRenaming, returnKeys: returnKeys)
                         .layoutPriority(1)
                 } else {
                     FadingText(title)
@@ -1131,6 +1147,8 @@ private struct RepositoryNameField: View {
     /// Whether it has the keys, which the sidebar owns, as it owns the list's.
     let isFocused: FocusState<Bool>.Binding
     let finish: (String?) -> Void
+    /// Gives the list back the keys, once the field has gone.
+    let returnKeys: () -> Void
     @State private var text: String
     /// Whether it has ended, so that losing the keys after Return or Escape
     /// doesn't end it again.
@@ -1138,13 +1156,17 @@ private struct RepositoryNameField: View {
     /// Whether it has had the keys, so that it ends only on losing them, and
     /// not while it waits for them as it appears.
     @State private var hasHadFocus = false
+    /// Whether the keys go back to the list as it goes, which they do
+    /// unless a click elsewhere took them.
+    @State private var handsBackKeys = true
     /// Hears Escape while the field is there.
     @State private var escapeMonitor: Any?
 
-    init(name: String, folderName: String, isFocused: FocusState<Bool>.Binding, finish: @escaping (String?) -> Void) {
+    init(name: String, folderName: String, isFocused: FocusState<Bool>.Binding, finish: @escaping (String?) -> Void, returnKeys: @escaping () -> Void) {
         self.folderName = folderName
         self.isFocused = isFocused
         self.finish = finish
+        self.returnKeys = returnKeys
         _text = State(initialValue: name)
     }
 
@@ -1166,33 +1188,46 @@ private struct RepositoryNameField: View {
             // Its text starts where the name's does.
             .padding(.leading, -5)
             .focused(isFocused)
-            .onSubmit { end(text) }
+            .onSubmit { end(text, handsBackKeys: true) }
             // The text field's editor takes Escape before SwiftUI could see
             // it, so it's caught as it comes in, as a card does.
             .onAppear {
                 escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                     guard event.keyCode == 53, isFocused.wrappedValue else { return event }
-                    end(nil)
+                    end(nil, handsBackKeys: true)
                     return nil
                 }
+                // It takes the keys whenever it appears, which can be after
+                // the sidebar asked for them, once its row has scrolled into
+                // view.
+                Task { @MainActor in isFocused.wrappedValue = true }
             }
             .onDisappear {
                 if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
                 escapeMonitor = nil
+                // Its row went out of view or out of the list, or another
+                // row's rename took its place. That ends it, keeping what's
+                // typed, as a click elsewhere does.
+                end(text, handsBackKeys: true)
+                // The window drops the keys as the field goes, so the list
+                // asks for them once it has gone.
+                if handsBackKeys { Task { @MainActor in returnKeys() } }
             }
             .onChange(of: isFocused.wrappedValue) { _, isFocused in
                 if isFocused {
                     hasHadFocus = true
                 } else if hasHadFocus {
-                    end(text)
+                    // A click elsewhere took the keys, and they stay there.
+                    end(text, handsBackKeys: false)
                 }
             }
             .accessibilityLabel("Repository name")
     }
 
-    private func end(_ name: String?) {
+    private func end(_ name: String?, handsBackKeys: Bool) {
         guard !hasEnded else { return }
         hasEnded = true
+        self.handsBackKeys = handsBackKeys
         finish(name)
     }
 }
