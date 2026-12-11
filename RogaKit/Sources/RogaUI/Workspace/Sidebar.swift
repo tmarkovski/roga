@@ -278,7 +278,13 @@ struct Sidebar: View {
                 startRenaming(repository)
             } finishRenaming: { name in
                 if let name { list.rename(repository, to: name) }
+                // Starting to rename another row ends this one, and the other
+                // row's rename then keeps going.
+                guard renaming == repository.path else { return }
                 renaming = nil
+                // A field that goes away with the keys leaves this set, which
+                // would keep the next field from taking them.
+                isRenameFieldFocused = false
                 // The keys go back to the list, as they do in Finder.
                 isFocused = true
             }
@@ -370,11 +376,12 @@ struct Sidebar: View {
     }
 
     /// Turns the repository's name into a field. The list lets go of the
-    /// keys, which the field then takes as it appears.
+    /// keys, which the field takes as it appears. The row has to be in view,
+    /// because the list makes rows only as they come into view.
     private func startRenaming(_ repository: ListedRepository) {
         isFocused = false
         renaming = repository.path
-        // The field is there from the next update on.
+        // The field is there from the next update on, if its row is in view.
         Task { @MainActor in isRenameFieldFocused = true }
     }
 
@@ -398,9 +405,10 @@ struct Sidebar: View {
     /// left arrows show and hide the linked worktrees of the selected one's
     /// repository. Return renames the selected repository.
     private func handle(_ key: KeyEquivalent, items: [SidebarItem], _ scroller: ScrollViewProxy) -> KeyPress.Result {
-        // While a name is a field, its keys are the field's: Return keeps the
-        // name and the arrows move in the text.
-        guard renaming == nil else { return .ignored }
+        // While a name's field has the keys, they're the field's: Return keeps
+        // the name and the arrows move in the text. A field that hasn't got
+        // them leaves the list its keys.
+        guard renaming == nil || !isRenameFieldFocused else { return .ignored }
         switch key {
         case .upArrow, .downArrow:
             let rows: [WorktreeSelection] = items.compactMap { item in
@@ -433,6 +441,9 @@ struct Sidebar: View {
                   repository.cloning == nil,
                   showsWorktrees ? selection == repository.home : true
             else { return .ignored }
+            // The selected row may be out of view, as it is right after a
+            // rename moves it in the order (issue #243).
+            scroller.scrollTo(repository.home)
             startRenaming(repository)
             return .handled
         default:
@@ -1175,10 +1186,23 @@ private struct RepositoryNameField: View {
                     end(nil)
                     return nil
                 }
+                // It takes the keys whenever it appears, which can be after
+                // the sidebar asked for them, once its row has scrolled into
+                // view.
+                Task { @MainActor in isFocused.wrappedValue = true }
             }
             .onDisappear {
                 if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
                 escapeMonitor = nil
+                // Its row went out of view or out of the list, or another
+                // row's rename took its place. That ends it, keeping what's
+                // typed, as a click elsewhere does. It ends once the field
+                // has gone, because the window drops the keys as it goes,
+                // and the list should have them after.
+                guard !hasEnded else { return }
+                hasEnded = true
+                let name = text
+                Task { @MainActor in finish(name) }
             }
             .onChange(of: isFocused.wrappedValue) { _, isFocused in
                 if isFocused {
