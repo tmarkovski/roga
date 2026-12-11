@@ -136,7 +136,7 @@ public struct RepositoryCommands: Commands {
             .disabled(!list.isConnected)
             Button("Clone Repository…") {
                 // The popover hangs from the sidebar's row.
-                if sidebarVisibility?.wrappedValue == .detailOnly { sidebarVisibility?.wrappedValue.toggleSidebar() }
+                if sidebarVisibility?.wrappedValue.isShown == false { sidebarVisibility?.wrappedValue.isShown = true }
                 asksToClone?.wrappedValue = true
             }
             .keyboardShortcut(Self.cloneShortcut)
@@ -185,8 +185,8 @@ public struct RepositoryCommands: Commands {
             .disabled(repository?.selectedFile.hasMatches != true)
         }
         CommandGroup(replacing: .sidebar) {
-            Button(sidebarVisibility?.wrappedValue.sidebarCommandTitle ?? "Hide Sidebar") {
-                sidebarVisibility?.wrappedValue.toggleSidebar()
+            Button(sidebarVisibility?.wrappedValue.commandTitle ?? "Hide Sidebar") {
+                sidebarVisibility?.wrappedValue.toggle()
             }
             .keyboardShortcut("s", modifiers: [.control, .command])
             .disabled(sidebarVisibility == nil)

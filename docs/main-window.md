@@ -80,7 +80,6 @@ Nothing here adds a question to pull or push, and checkout only asks before it w
 
 - Whether organizations' groups can be dragged into another order, and whether their labels show avatars, which takes the network.
 - How often the sidebar updates the uncommitted counts of repositories that aren't showing.
-- What gives way after the refs panel when the window gets narrow, such as a sidebar someone dragged wide.
 - What Control-Tab does now that there are no tabs, such as going back to the worktree shown before.
 - Whether a worktree with uncommitted changes opens with their row selected.
 - Whether untracked files show how many lines they have, which takes reading each one.
