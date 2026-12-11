@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// A section of Settings › General: the terminal for Open in Terminal, the
-/// `roga` command (decision 172), or updates. The boards also draw reopening
-/// windows at launch, the rail of organizations and an editor for Open in
-/// Editor. Reopening windows and the editor wait until they can work, since
-/// there's no Open in Editor yet, and groups in the sidebar's list replaced
-/// the rail (decision 53).
+/// `roga` command (decisions 172 and 173), or updates. The boards also draw
+/// reopening windows at launch, the rail of organizations and an editor for
+/// Open in Editor. Reopening windows and the editor wait until they can work,
+/// since there's no Open in Editor yet, and groups in the sidebar's list
+/// replaced the rail (decision 53).
 ///
 /// Search shows it too, with only the settings it found.
 struct GeneralSection: View {

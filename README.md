@@ -57,7 +57,7 @@ brew install git
 
 Type `roga` in a repository to open it in Roga, which adds it to the sidebar if it isn't there yet. `roga <path>` opens the repository that folder is in. `roga --standalone`, or `-s`, opens it in a window of its own, with no sidebar, and leaves the sidebar's list alone.
 
-Homebrew puts `roga` on your PATH. If you downloaded Roga, click Install beside Command-line tool in Settings › General. It adds a link in `~/.local/bin` or `~/bin` when one of them is on your PATH, and otherwise in `/usr/local/bin`, which asks for an administrator password.
+Homebrew puts `roga` on your PATH. If you downloaded Roga, click Install beside Command-line tool in Settings › General. It adds a link in the first of `~/.local/bin`, `~/bin` and `/usr/local/bin` that's on your PATH and doesn't need a password. If none of them will do, the link goes in `~/.local/bin`, and Settings gives you the line that puts that folder on your PATH.
 
 ## Finding your way around
 

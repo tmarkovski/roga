@@ -322,7 +322,7 @@ enum SettingsItem: CaseIterable {
     private var keywords: [String] {
         switch self {
         case .terminal: ["Open in Terminal", "Default app"] + TerminalApp.allCases.map(\.name)
-        case .commandLineTool: ["Install", "Remove", "Update Link", "command", "CLI", "shell", "PATH", "~/.local/bin", "/usr/local/bin", "--standalone", "standalone"]
+        case .commandLineTool: ["Install", "Remove", "Update Link", "Copy Line", "command", "CLI", "shell", "PATH", "~/.local/bin", "~/.zshrc", "/usr/local/bin", "--standalone", "standalone"]
         case .checksForUpdates: ["Sparkle", "version"]
         case .downloadsUpdates: ["install", "Restart to Update", "version"]
         case .theme: AppTheme.allCases.map(\.title) + ["Dark mode", "Light mode"]

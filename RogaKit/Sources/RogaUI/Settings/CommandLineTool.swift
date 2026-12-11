@@ -3,14 +3,14 @@ import Foundation
 import GitRunner
 
 /// The `roga` command in the user's `PATH`, which Settings › General
-/// installs for a copy from the download (decision 172). Homebrew's cask
-/// links it itself.
+/// installs for a copy from the download (decisions 172 and 173). Homebrew's
+/// cask links it itself.
 ///
-/// Install links the helper, `Contents/Helpers/roga`, into `~/.local/bin` or
-/// `~/bin`, the first of them that's in the login shell's `PATH`, without a
-/// password. Otherwise it goes into `/usr/local/bin`, through macOS's
-/// administrator dialog when that folder isn't writable. No shell profile is
-/// edited.
+/// Install links the helper, `Contents/Helpers/roga`, into the first folder of
+/// `~/.local/bin`, `~/bin` and `/usr/local/bin` that's in the login shell's
+/// `PATH` and can be written without a password. Without one, the link goes
+/// into `~/.local/bin`, and the row gives the line that puts that folder in
+/// `PATH`. Nothing runs as root, and no shell profile is edited.
 ///
 /// Everything here reads and writes the folders it's given, so the tests
 /// point it at temporary folders and never at the user's own.
@@ -23,15 +23,17 @@ nonisolated enum CommandLineTool {
     /// so might one someone made by hand.
     static let linkKey = "commandLineToolLink"
 
-    /// Where Install puts the link when no folder in the user's home is in
-    /// `PATH`. A stock Mac lists it in `/etc/paths`.
+    /// The folder Install tries after the ones in the user's home. A stock
+    /// Mac lists it in `/etc/paths` and keeps it for root, so Install uses it
+    /// only where it's writable, as Homebrew leaves it on an Intel Mac.
     static let systemFolder = "/usr/local/bin"
 
     /// Where Install puts the link.
     struct Destination: Hashable, Sendable {
         var folder: String
-        /// Whether writing there takes an administrator's password.
-        var needsPassword: Bool
+        /// Whether `folder` is in the login shell's `PATH`, so that a new
+        /// terminal finds `roga` once the link is there.
+        var isOnPath: Bool
 
         var link: String {
             (folder as NSString).appendingPathComponent(CommandLineTool.name)
@@ -45,10 +47,15 @@ nonisolated enum CommandLineTool {
         case notInstalled(Destination)
         /// `roga` runs this copy's helper through the link at `link`. `isOwn`
         /// says whether it's the link Roga made, which Remove can take away.
-        case installed(link: String, isOwn: Bool, needsPassword: Bool)
+        case installed(link: String, isOwn: Bool)
+        /// The link Roga made is at `link`, in a folder that isn't in `PATH`,
+        /// so a terminal doesn't find `roga` until it is.
+        case offPath(link: String)
         /// `roga` is a link to another copy of Roga's helper, or to one that
-        /// was moved or deleted, when `app` is nil. Update Link points it here.
-        case otherCopy(link: String, app: String?, needsPassword: Bool)
+        /// was moved or deleted, when `app` is nil. Update Link points it here
+        /// when `canChange` says its folder can be written without a
+        /// password. Otherwise only an administrator can change it.
+        case otherCopy(link: String, app: String?, canChange: Bool)
         /// Another program called `roga` comes first in `PATH`, and is left
         /// alone.
         case otherProgram(path: String)
@@ -58,14 +65,6 @@ nonisolated enum CommandLineTool {
         /// This copy has no helper, as in a development build from before
         /// the helper's target.
         case noHelper
-    }
-
-    /// How a change through the administrator dialog ended.
-    enum AdministratorResult: Hashable, Sendable {
-        case done
-        /// The person clicked Cancel. Nothing changed.
-        case cancelled
-        case failed(String)
     }
 
     /// Something that went wrong while changing the link, in words for the
@@ -83,8 +82,8 @@ nonisolated enum CommandLineTool {
     ///   - searchPath: The login shell's `PATH`.
     ///   - home: The user's home folder.
     ///   - ownLink: The link Roga made, from `linkKey`.
-    ///   - systemFolder: Where the link goes when no folder in the home is in
-    ///     `PATH`, which the tests replace.
+    ///   - systemFolder: The folder Install tries after the ones in the home,
+    ///     which the tests replace.
     static func status(
         helper: String?,
         searchPath: String,
@@ -110,14 +109,14 @@ nonisolated enum CommandLineTool {
             }
             let real = realPathIfExists(path)
             if real == helperRealPath {
-                return .installed(link: path, isOwn: path == ownLink, needsPassword: !isWritable(folder))
+                return .installed(link: path, isOwn: path == ownLink)
             }
             let target = linkTarget(path)
             if let real, ExecutableSearch.isExecutableFile(real) {
                 // The app as the link names it, which is how people know it,
                 // and as it really is when the link goes through others.
                 if let app = target.flatMap(appFolder(ofHelper:)) ?? appFolder(ofHelper: real) {
-                    return .otherCopy(link: path, app: app, needsPassword: !isWritable(folder))
+                    return .otherCopy(link: path, app: app, canChange: isWritable(folder))
                 }
                 return .otherProgram(path: path)
             }
@@ -127,25 +126,26 @@ nonisolated enum CommandLineTool {
         }
         if let goneCopy {
             let folder = (goneCopy as NSString).deletingLastPathComponent
-            return .otherCopy(link: goneCopy, app: nil, needsPassword: !isWritable(folder))
+            return .otherCopy(link: goneCopy, app: nil, canChange: isWritable(folder))
         }
-        // The link Roga made, in a folder that has since left PATH, can
-        // still be removed.
+        // The link Roga made, in a folder that isn't in PATH yet, or has
+        // left it.
         if let ownLink, realPathIfExists(ownLink) == helperRealPath, isLink(ownLink) {
-            let folder = (ownLink as NSString).deletingLastPathComponent
-            return .installed(link: ownLink, isOwn: true, needsPassword: !isWritable(folder))
+            return .offPath(link: ownLink)
         }
         return .notInstalled(destination(folders: folders, home: home, systemFolder: systemFolder))
     }
 
-    /// Where Install puts the link: the first of `~/.local/bin` and `~/bin`
-    /// that's in `PATH` and can be written to, or made, without a password,
-    /// and otherwise `systemFolder`.
+    /// Where Install puts the link: the first of `~/.local/bin`, `~/bin` and
+    /// `systemFolder` that's in `PATH` and can be written to, or made,
+    /// without a password. Without one, it's the first of the home's folders
+    /// that can be, which then has to be put in `PATH`.
     static func destination(folders: [String], home: String, systemFolder: String = systemFolder) -> Destination {
-        for candidate in homeFolders(home) where folders.contains(candidate) && canWrite(candidate) {
-            return Destination(folder: candidate, needsPassword: false)
+        for candidate in homeFolders(home) + [systemFolder] where folders.contains(candidate) && canWrite(candidate) {
+            return Destination(folder: candidate, isOnPath: true)
         }
-        return Destination(folder: systemFolder, needsPassword: !canWrite(systemFolder))
+        let folder = homeFolders(home).first(where: canWrite) ?? homeFolders(home)[0]
+        return Destination(folder: folder, isOnPath: false)
     }
 
     /// The folders in the user's home that Install looks for in `PATH`, in
@@ -262,69 +262,49 @@ nonisolated enum CommandLineTool {
         }
     }
 
-    /// The shell command the administrator dialog runs to link `helper` at
-    /// `link`, with every path quoted.
-    static func linkCommand(_ helper: String, at link: String) -> String {
-        let folder = (link as NSString).deletingLastPathComponent
-        return "/bin/mkdir -p \(quoted(folder)) && /bin/ln -sfh \(quoted(helper)) \(quoted(link))"
+    // MARK: Commands for a terminal
+
+    /// What puts a folder in `PATH` for a shell: a line for the shell's own
+    /// file, or for fish, a command to run once.
+    struct PathLine: Hashable, Sendable {
+        /// The file the line goes in, as Settings writes paths, or nil when
+        /// `text` is a command to run.
+        var file: String?
+        var text: String
     }
 
-    /// The shell command the administrator dialog runs to remove the link
-    /// at `link`, which leaves anything that isn't a link alone.
-    static func removeCommand(_ link: String) -> String {
-        "if [ -L \(quoted(link)) ]; then /bin/rm -f \(quoted(link)); fi"
+    /// What puts `folder` in `PATH` for `shell`, or nil for a shell other
+    /// than zsh, bash and fish.
+    static func pathLine(for folder: String, shell: String, home: String = Self.home) -> PathLine? {
+        let inHome = folder.hasPrefix(home + "/") ? "$HOME" + folder.dropFirst(home.count) : folder
+        let export = "export PATH=\"\(inHome):$PATH\""
+        return switch (shell as NSString).lastPathComponent {
+        case "zsh": PathLine(file: "~/.zshrc", text: export)
+        case "bash": PathLine(file: "~/.bash_profile", text: export)
+        case "fish": PathLine(file: nil, text: "fish_add_path " + shellWord(abbreviated(folder, home: home)))
+        default: nil
+        }
+    }
+
+    /// The command that points the link at `link` to `helper`, for a link
+    /// in a folder only an administrator can change. Roga shows it for
+    /// someone to run, and never runs it itself (decision 173).
+    static func administratorCommand(linking helper: String, at link: String) -> String {
+        "sudo ln -sfh \(shellWord(helper)) \(shellWord(link))"
+    }
+
+    /// `text` as one word for `sh`: as it is when nothing in it means
+    /// anything to the shell, and otherwise in single quotes.
+    static func shellWord(_ text: String) -> String {
+        let plain = !text.isEmpty && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "/._-+@%:,~".contains($0)) }
+        guard plain, !text.dropFirst().contains("~") else { return quoted(text) }
+        return text
     }
 
     /// `text` in single quotes for `sh`, which leaves everything inside as
     /// it is.
     static func quoted(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    /// What the administrator dialog says, above macOS's request for the
-    /// password, when installing or removing the link in `folder`. The dialog
-    /// comes from `osascript`, so it names Roga.
-    static func prompt(removing: Bool, in folder: String) -> String {
-        removing
-            ? "Roga wants to remove the roga command from \(abbreviated(folder))."
-            : "Roga wants to install the roga command in \(abbreviated(folder))."
-    }
-
-    /// Runs `command` as root, through macOS's administrator dialog, which
-    /// `osascript` shows. The command and the prompt go to the script as
-    /// arguments, so nothing in them is read as AppleScript.
-    static func runAsAdministrator(_ command: String, prompt: String) async -> AdministratorResult {
-        let script = [
-            "on run argv",
-            "do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges",
-            "end run",
-        ]
-        let arguments = script.flatMap { ["-e", $0] } + [command, prompt]
-        let result: ProgramResult
-        do {
-            result = try await Programs(searchPath: "/usr/bin:/bin").run(ProgramCommand("/usr/bin/osascript", arguments))
-        } catch {
-            return .failed(words(for: error))
-        }
-        if result.succeeded { return .done }
-        return administratorResult(errorOutput: result.errorOutput)
-    }
-
-    /// How `osascript` ended, from what it printed on standard error, as in
-    /// "0:110: execution error: User canceled. (-128)".
-    static func administratorResult(errorOutput: String) -> AdministratorResult {
-        let text = errorOutput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasSuffix("(-128)") { return .cancelled }
-        var words = text
-        if let range = words.range(of: "execution error: ") {
-            words = String(words[range.upperBound...])
-        }
-        if let range = words.range(of: #" \(-?\d+\)$"#, options: .regularExpression) {
-            words.removeSubrange(range)
-        }
-        words = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        if words.isEmpty { return .failed("osascript failed.") }
-        return .failed(words.hasSuffix(".") ? words : words + ".")
     }
 
     // MARK: Words
