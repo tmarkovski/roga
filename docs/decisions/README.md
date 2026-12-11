@@ -176,6 +176,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [166](0166-a-switch-for-jj-workspaces-apart-from-claude-codes-status-hooks.md) | A switch for jj workspaces, apart from Claude Code's status hooks | Accepted |
 | [167](0167-require-macos-15-or-later.md) | Require macOS 15 or later | Accepted |
 | [168](0168-name-the-chosen-terminal-in-open-in.md) | Name the chosen terminal in Open in | Accepted |
-| [169](0169-open-a-repository-from-the-terminal-with-roga.md) | Open a repository from the terminal with `roga` | Accepted |
+| [169](0169-open-a-repository-from-the-terminal-with-roga.md) | Open a repository from the terminal with `roga` | How a copy from the download gets the command changed by [172](0172-install-the-roga-command-from-settings.md) |
 | [170](0170-draw-the-sidebars-column-ourselves.md) | Draw the sidebar's column ourselves | Accepted |
 | [171](0171-rename-a-repository-in-roga-and-leave-its-folder-alone.md) | Rename a repository in Roga and leave its folder alone | Accepted |
+| [172](0172-install-the-roga-command-from-settings.md) | Install the `roga` command from Settings | Accepted |

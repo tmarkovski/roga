@@ -57,6 +57,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 /// shows them.
 enum SettingsGroup: CaseIterable {
     case openIn
+    case commandLine
     case updates
     case interface
     case motion
@@ -73,6 +74,7 @@ enum SettingsGroup: CaseIterable {
     var title: String {
         switch self {
         case .openIn: "Open in"
+        case .commandLine: "Command-line tool"
         case .updates: "Updates"
         case .interface: "Interface"
         case .motion: "Motion"
@@ -90,7 +92,7 @@ enum SettingsGroup: CaseIterable {
 
     var page: SettingsPage {
         switch self {
-        case .openIn, .updates: .general
+        case .openIn, .commandLine, .updates: .general
         case .interface, .motion, .lists: .appearance
         case .installation, .identity, .signing, .background: .git
         case .agents, .generate, .agentStatus, .jjWorkspaces: .agents
@@ -122,7 +124,7 @@ enum SettingsGroup: CaseIterable {
     var showsHeading: Bool {
         switch self {
         case .installation, .identity, .agents, .generate, .agentStatus: true
-        case .openIn, .updates, .interface, .motion, .lists, .signing, .background, .jjWorkspaces: false
+        case .openIn, .commandLine, .updates, .interface, .motion, .lists, .signing, .background, .jjWorkspaces: false
         }
     }
 
@@ -167,6 +169,7 @@ enum SettingsGroup: CaseIterable {
 /// agents, and search finds those by what they show.
 enum SettingsItem: CaseIterable {
     case terminal
+    case commandLineTool
     case checksForUpdates
     case downloadsUpdates
     case theme
@@ -199,6 +202,7 @@ enum SettingsItem: CaseIterable {
     var group: SettingsGroup {
         switch self {
         case .terminal: .openIn
+        case .commandLineTool: .commandLine
         case .checksForUpdates, .downloadsUpdates: .updates
         case .theme, .colors, .codeFont, .animatesHouse: .interface
         case .animationSpeed: .motion
@@ -217,6 +221,7 @@ enum SettingsItem: CaseIterable {
     var title: String {
         switch self {
         case .terminal: "Terminal"
+        case .commandLineTool: "Command-line tool"
         case .checksForUpdates: "Check for updates automatically"
         case .downloadsUpdates: "Download updates automatically"
         case .theme: "Theme"
@@ -255,6 +260,8 @@ enum SettingsItem: CaseIterable {
         switch self {
         case .terminal:
             "Default app for opening worktrees in a terminal."
+        case .commandLineTool:
+            CommandLineTool.usage
         case .theme:
             "Use the Mac's appearance, or always light or dark."
         case .codeFont:
@@ -315,6 +322,7 @@ enum SettingsItem: CaseIterable {
     private var keywords: [String] {
         switch self {
         case .terminal: ["Open in Terminal", "Default app"] + TerminalApp.allCases.map(\.name)
+        case .commandLineTool: ["Install", "Remove", "Update Link", "command", "CLI", "shell", "PATH", "~/.local/bin", "/usr/local/bin", "--standalone", "standalone"]
         case .checksForUpdates: ["Sparkle", "version"]
         case .downloadsUpdates: ["install", "Restart to Update", "version"]
         case .theme: AppTheme.allCases.map(\.title) + ["Dark mode", "Light mode"]
@@ -589,7 +597,7 @@ struct SettingsSheet: View {
     /// signing, draw their own groups.
     @ViewBuilder private func section(_ group: SettingsGroup, items: [SettingsItem], namesPage: Bool) -> some View {
         switch group {
-        case .openIn, .updates:
+        case .openIn, .commandLine, .updates:
             GeneralSection(group: group, items: items, namesPage: namesPage)
         case .installation:
             GitProgramSection(items: items, namesPage: namesPage)
@@ -756,7 +764,7 @@ struct SettingsSheet: View {
             case .keepsCommitGraphCurrent:
                 Toggle(item.title, isOn: $keepsCommitGraphCurrent)
                     .toggleStyle(.settings)
-            case .terminal, .checksForUpdates, .downloadsUpdates, .gitProgram, .matchesStyle, .instructions,
+            case .terminal, .commandLineTool, .checksForUpdates, .downloadsUpdates, .gitProgram, .matchesStyle, .instructions,
                  .usesAgents, .agentList, .defaultAgent, .hooks, .marksLegend, .makesJJWorkspaces, .codeFont,
                  .identityName, .identityEmail, .signsCommits, .signingFormat, .signingKey, .identityRepositories,
                  .checksSignatures:
