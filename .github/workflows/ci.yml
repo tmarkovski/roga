@@ -74,8 +74,10 @@ jobs:
       - run: swift build --package-path RogaKit --build-tests
 
       # A few tests at a time, as many as the runner has cores, for the reason
-      # release.yml gives beside its own tests.
+      # release.yml gives beside its own tests. They take about 6 minutes, and
+      # a test that hangs fails the step at 30.
       - name: Run the tests
+        timeout-minutes: 30
         run: |
           export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="$(sysctl -n hw.ncpu)"
           echo "Running $SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH tests at a time."
