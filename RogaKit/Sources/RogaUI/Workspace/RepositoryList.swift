@@ -467,8 +467,10 @@ public final class RepositoryList {
            let old = repositories.firstIndex(where: { $0 === repository }),
            added != old
         {
-            // Keep the place the old one had in the list.
+            // Keep the place the old one had in the list, and the name it had
+            // in Roga, which is the person's rather than the folder's.
             let moved = repositories.remove(at: added)
+            if moved.customName == nil { moved.customName = repository.customName }
             repositories.insert(moved, at: old > added ? old - 1 : old)
             remove(repository)
         }
@@ -555,6 +557,17 @@ public final class RepositoryList {
         if repository.statusFailures[selection.worktree] != failure {
             repository.statusFailures[selection.worktree] = failure
         }
+    }
+
+    /// Gives the repository a name in Roga, leaving its folder as it is
+    /// (decision 171). Spaces at either end go, and a name that's empty or
+    /// the same as the folder name goes back to the folder name.
+    func rename(_ repository: ListedRepository, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let customName = name.isEmpty || name == repository.folderName ? nil : name
+        guard repository.customName != customName else { return }
+        repository.customName = customName
+        save()
     }
 
     func setExpanded(_ isExpanded: Bool, _ repository: ListedRepository) {
@@ -1151,6 +1164,10 @@ public final class ListedRepository: Identifiable {
     /// Who owns the repository, from its remotes' URLs, with `origin`'s owner
     /// first.
     fileprivate(set) var owners: [String]
+    /// The name the person gave it in Roga, which takes the place of its
+    /// folder name wherever Roga names it, or nil when there's none (decision
+    /// 171). The folder stays as it is.
+    fileprivate(set) var customName: String?
     /// Its remotes' URLs, as `RemoteAddress.comparable(_:)` has them, which
     /// say whether a URL to clone is one the list has already. They aren't
     /// saved, and a look reads them.
@@ -1209,11 +1226,13 @@ public final class ListedRepository: Identifiable {
         isExpanded = saved.isExpanded
         keptWorktrees = Set(saved.keptWorktrees ?? [])
         owners = (saved.owner.map { [$0] } ?? []) + (saved.moreOwners ?? [])
+        customName = saved.name
     }
 
     /// A repository that isn't in a list, for checking how a sidebar lays out.
-    init(path: String, owners: [String] = [], isExpanded: Bool = false, keptWorktrees: Set<String> = [], state: State = .opening, worktrees: [Worktree] = [], uncommittedFiles: [String: Int] = [:], statusFailures: [String: String] = [:], conflictedWorktrees: Set<String> = [], unfinishedWork: [String: UnfinishedWork] = [:], upstreams: [String: UpstreamCounts] = [:], aheadOfMain: [String: MainCounts] = [:], deletingWorktrees: Set<String> = [], identity: CommitIdentity? = nil) {
+    init(path: String, customName: String? = nil, owners: [String] = [], isExpanded: Bool = false, keptWorktrees: Set<String> = [], state: State = .opening, worktrees: [Worktree] = [], uncommittedFiles: [String: Int] = [:], statusFailures: [String: String] = [:], conflictedWorktrees: Set<String> = [], unfinishedWork: [String: UnfinishedWork] = [:], upstreams: [String: UpstreamCounts] = [:], aheadOfMain: [String: MainCounts] = [:], deletingWorktrees: Set<String> = [], identity: CommitIdentity? = nil) {
         self.path = path
+        self.customName = customName
         self.identity = identity
         self.owners = owners
         self.isExpanded = isExpanded
@@ -1229,7 +1248,14 @@ public final class ListedRepository: Identifiable {
         self.deletingWorktrees = deletingWorktrees
     }
 
-    var name: String { RepositoryLocation.name(gitDirectory: path) }
+    /// What Roga calls the repository: the name the person gave it, or else
+    /// its folder name (decision 171).
+    var name: String { customName ?? folderName }
+
+    /// The name of the folder that holds its `.git`, or of a bare repository's
+    /// git directory without `.git`. It picks the daily animation of an agent's
+    /// mark, so that renaming the repository doesn't change it.
+    var folderName: String { RepositoryLocation.name(gitDirectory: path) }
 
     /// The repository's name with its owner in front, as in `git/git`, for
     /// when the sidebar lists it among other owners' repositories.
@@ -1262,7 +1288,7 @@ public final class ListedRepository: Identifiable {
     }
 
     fileprivate var saved: RepositoryStore.SavedRepository {
-        RepositoryStore.SavedRepository(path: path, bookmark: bookmark, isExpanded: isExpanded, keptWorktrees: keptWorktrees.isEmpty ? nil : keptWorktrees.sorted(), owner: owners.first, moreOwners: owners.count > 1 ? Array(owners.dropFirst()) : nil)
+        RepositoryStore.SavedRepository(path: path, bookmark: bookmark, isExpanded: isExpanded, keptWorktrees: keptWorktrees.isEmpty ? nil : keptWorktrees.sorted(), owner: owners.first, moreOwners: owners.count > 1 ? Array(owners.dropFirst()) : nil, name: customName)
     }
 }
 

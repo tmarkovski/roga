@@ -35,6 +35,9 @@ struct RepositoryStore {
         var owner: String?
         /// The owners after the first, when its remotes have more than one.
         var moreOwners: [String]?
+        /// The name the person gave it in Roga, or nil when it goes by its
+        /// folder name (decision 171).
+        var name: String?
     }
 
     let file: URL

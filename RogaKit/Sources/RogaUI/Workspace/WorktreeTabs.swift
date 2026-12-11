@@ -104,7 +104,7 @@ struct WorktreeTabStrip: View {
             isSelected: worktree.path == shown,
             help: WorktreeTabs.help(for: facts, repositoryName: worktree.isMain ? repository.name : nil, index: index, now: now),
             menu: menu,
-            agentAnimation: HouseWindowAnimation.forRepository(repository.name, on: now),
+            agentAnimation: HouseWindowAnimation.forRepository(repository.folderName, on: now),
             // A branch the pointer rests on in the refs panel lights up the
             // tab of the worktree that has it, and the pointer on a tab lights
             // up its branch's row (decision 119).

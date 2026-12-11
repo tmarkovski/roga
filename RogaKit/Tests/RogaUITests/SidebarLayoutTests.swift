@@ -204,6 +204,34 @@ struct SidebarLayoutTests {
         #expect(rows([second, first]) == ["api (/git/one)", "api (/git/two)"])
     }
 
+    /// A name given in Roga takes the folder name's place in the row, in its
+    /// order, and in Other's `owner/name` (decision 171).
+    @Test func aRenamedRepositoryGoesByItsNewName() {
+        let renamed = ListedRepository(path: "/git/zebra/.git", customName: "Alpha", worktrees: [Worktree(path: "/git/zebra", branch: "refs/heads/main", isMain: true)])
+        #expect(rows([repository("beta"), renamed]) == ["Alpha", "beta"])
+        let owned = ListedRepository(path: "/git/zebra/.git", customName: "Alpha", owners: ["torvalds"], worktrees: [Worktree(path: "/git/zebra", branch: "refs/heads/main", isMain: true)])
+        #expect(rows([owned], arrangement: grouped) == ["torvalds/Alpha"])
+    }
+
+    /// Two repositories are told apart by the names the sidebar shows, not by
+    /// their folders' (decision 171).
+    @Test func aRowShowsTheFolderWhenTwoHaveTheSameNameInRoga() {
+        let first = ListedRepository(path: "/git/one/api/.git", customName: "Service", worktrees: [Worktree(path: "/git/one/api", branch: "refs/heads/main", isMain: true)])
+        let second = ListedRepository(path: "/git/two/web/.git", customName: "Service", worktrees: [Worktree(path: "/git/two/web", branch: "refs/heads/main", isMain: true)])
+        #expect(rows([second, first]) == ["Service (/git/one)", "Service (/git/two)"])
+        let renamed = ListedRepository(path: "/git/one/api/.git", customName: "Gateway", worktrees: [Worktree(path: "/git/one/api", branch: "refs/heads/main", isMain: true)])
+        let other = ListedRepository(path: "/git/two/api/.git", worktrees: [Worktree(path: "/git/two/api", branch: "refs/heads/main", isMain: true)])
+        #expect(rows([other, renamed]) == ["api", "Gateway"])
+    }
+
+    /// An agent's mark plays the same animation after a rename, because it
+    /// goes by the folder name (decision 171).
+    @Test func aRowsMarkGoesByTheFolderName() {
+        let renamed = ListedRepository(path: "/git/api/.git", customName: "Gateway", worktrees: [Worktree(path: "/git/api", branch: "refs/heads/main", isMain: true)])
+        let items = SidebarLayout(groups: RepositoryGroups([renamed]), arrangement: SidebarArrangement(groupsByOrganization: false), selection: nil).items
+        #expect(items.map(\.repositoryName) == ["api"])
+    }
+
     /// A repository jj shares says so with its workspaces' names followed by
     /// `@`, as history's badges name their working copies, whatever the
     /// name, and after the folder when two have the same name (decision 156).
