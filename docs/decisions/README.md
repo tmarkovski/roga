@@ -179,4 +179,5 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [169](0169-open-a-repository-from-the-terminal-with-roga.md) | Open a repository from the terminal with `roga` | How a copy from the download gets the command changed by [172](0172-install-the-roga-command-from-settings.md) |
 | [170](0170-draw-the-sidebars-column-ourselves.md) | Draw the sidebar's column ourselves | Accepted |
 | [171](0171-rename-a-repository-in-roga-and-leave-its-folder-alone.md) | Rename a repository in Roga and leave its folder alone | Accepted |
-| [172](0172-install-the-roga-command-from-settings.md) | Install the `roga` command from Settings | Accepted |
+| [172](0172-install-the-roga-command-from-settings.md) | Install the `roga` command from Settings | Its fallback through the administrator dialog replaced by [173](0173-install-the-roga-command-without-administrator-rights.md), which runs nothing as root |
+| [173](0173-install-the-roga-command-without-administrator-rights.md) | Install the `roga` command without administrator rights | Accepted |
