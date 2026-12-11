@@ -82,7 +82,12 @@ jobs:
       # most suites allow. The variable is Swift Testing's, and still named
       # experimental in Xcode 27.2: if a later Xcode drops it, the limits fail
       # again by the hundred.
+      #
+      # The step takes 12 to 15 minutes with the build. A test that hangs
+      # fails it at 40, instead of holding the runner for GitHub's six hours
+      # as one did in 0.0.19's run.
       - name: Run the tests
+        timeout-minutes: 40
         run: |
           swift build --package-path RogaKit --build-tests
           export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="$(sysctl -n hw.ncpu)"

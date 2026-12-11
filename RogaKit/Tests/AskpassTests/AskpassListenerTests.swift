@@ -22,27 +22,21 @@ private let helper: String = {
     return ""
 }()
 
-/// What happened when a program ran.
-private struct Ran {
-    var status: Int32
-    var output: String
-}
-
 /// Runs a program with `environment` added to the tests' own, nothing on its
 /// standard input, and no terminal.
-private func run(_ executable: String, _ arguments: [String], environment: [String: String]) async throws -> Ran {
-    let process = Process()
-    process.executableURL = URL(filePath: executable)
-    process.arguments = arguments
-    process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
-    process.standardInput = FileHandle.nullDevice
-    let output = Pipe()
-    process.standardOutput = output
-    process.standardError = FileHandle.nullDevice
-    try process.run()
-    let data = await Task.detached { output.fileHandleForReading.readDataToEndOfFile() }.value
-    process.waitUntilExit()
-    return Ran(status: process.terminationStatus, output: String(decoding: data, as: UTF8.self))
+///
+/// It runs programs the way Roga does rather than with Foundation's `Process`,
+/// whose `waitUntilExit()` sometimes never saw a program exit once an `await`
+/// had moved the test to another of Swift's shared threads. Two of these tests
+/// waited that way for two hours in 0.0.19's release run. Here nothing holds up
+/// a shared thread while it waits, a test's time limit stops the program, and a
+/// program still running after 30 seconds is stopped and fails the test.
+private func run(_ executable: String, _ arguments: [String], environment: [String: String]) async throws -> ProgramResult {
+    var command = ProgramCommand(executable, arguments)
+    command.environment = environment
+    command.timeout = .seconds(30)
+    let programs = Programs(searchPath: ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin")
+    return try await programs.run(command)
 }
 
 /// The questions an answer was asked, in order.
@@ -70,8 +64,8 @@ struct AskpassListenerTests {
             return "s3cret"
         }
         let ran = try await run(helper, ["Password for 'https://tm@example.test': "], environment: listener.environment(token: token, helper: helper))
-        #expect(ran.status == 0)
-        #expect(ran.output == "s3cret\n")
+        #expect(ran.status == .exited(0))
+        #expect(ran.text == "s3cret\n")
         #expect(asked.all.map(\.kind) == [.password])
     }
 
@@ -81,7 +75,7 @@ struct AskpassListenerTests {
         defer { listener.stop() }
         let token = listener.register { _ in nil }
         let ran = try await run(helper, ["Username for 'https://example.test': "], environment: listener.environment(token: token, helper: helper))
-        #expect(ran.status == 1)
+        #expect(ran.status == .exited(1))
         #expect(ran.output.isEmpty)
     }
 
@@ -91,10 +85,10 @@ struct AskpassListenerTests {
         defer { listener.stop() }
         let registered = listener.register { _ in "s3cret" }
         let ran = try await run(helper, ["Password: "], environment: listener.environment(token: UUID().uuidString, helper: helper))
-        #expect(ran.status == 1)
+        #expect(ran.status == .exited(1))
         listener.unregister(registered)
         let afterwards = try await run(helper, ["Password: "], environment: listener.environment(token: registered, helper: helper))
-        #expect(afterwards.status == 1)
+        #expect(afterwards.status == .exited(1))
     }
 
     @Test func aCommandEndingCancelsItsQuestion() async throws {
@@ -113,7 +107,7 @@ struct AskpassListenerTests {
         async let ran = run(helper, ["Password: "], environment: listener.environment(token: token, helper: helper))
         for await _ in started.stream { break }
         listener.unregister(token)
-        #expect(try await ran.status == 1)
+        #expect(try await ran.status == .exited(1))
         let deadline = ContinuousClock.now + .seconds(5)
         while !wasCancelled.withLock({ $0 }), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         #expect(wasCancelled.withLock { $0 })
@@ -170,7 +164,7 @@ struct AskpassListenerTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let key = folder.appending(path: "id_ed25519").path(percentEncoded: false)
         let made = try await run("/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "pass phrase", "-C", "test", "-f", key], environment: [:])
-        try #require(made.status == 0)
+        try #require(made.status == .exited(0))
 
         let listener = try AskpassListener()
         defer { listener.stop() }
@@ -180,8 +174,8 @@ struct AskpassListenerTests {
             return "pass phrase"
         }
         let ran = try await run("/usr/bin/ssh-keygen", ["-y", "-f", key], environment: listener.environment(token: token, helper: helper))
-        #expect(ran.status == 0)
-        #expect(ran.output.hasPrefix("ssh-ed25519 "))
+        #expect(ran.status == .exited(0))
+        #expect(ran.text.hasPrefix("ssh-ed25519 "))
         #expect(asked.all.map(\.kind) == [.passphrase])
     }
 }
