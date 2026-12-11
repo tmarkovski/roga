@@ -197,6 +197,14 @@ struct TrafficLights: NSViewRepresentable {
             }
         }
 
+        /// Only the buttons take clicks, not the room around and between them.
+        /// In full screen they're hidden, and the sidebar's button sits where
+        /// they'd be, under this.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            let hit = super.hitTest(point)
+            return hit === self ? nil : hit
+        }
+
         override func layout() {
             super.layout()
             for (index, button) in buttons.enumerated() {
