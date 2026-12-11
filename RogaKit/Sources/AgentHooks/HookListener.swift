@@ -56,13 +56,6 @@ public final class HookListener: Sendable {
     static let connectionLimit = 64
     /// How long a connection may stay open.
     static let connectionTime: DispatchTimeInterval = .seconds(5)
-    /// How long `init` keeps trying the lock while something holds it.
-    /// Another copy of Roga holds it for as long as that copy runs. But
-    /// starting any program copies every descriptor Roga has open into the
-    /// new process until its `exec` closes the ones marked close-on-exec, so
-    /// a program Roga starts can hold a lock that a stopped listener has just
-    /// let go of, for a millisecond or two.
-    static let lockWait: Duration = .milliseconds(100)
 
     private struct State {
         var lock: Int32
@@ -104,11 +97,11 @@ public final class HookListener: Sendable {
     /// It first takes an exclusive lock on `hooks.lock` beside the socket, so
     /// that a second copy of Roga with the same bundle ID, such as a Debug
     /// build next to the release, can't take the socket from the first, and
-    /// throws `inUse` when the lock is still held after `lockWait`. Holding
-    /// the lock means any socket file already there is left from a copy that
-    /// quit, so it's removed. A folder it creates is for the user alone, and
-    /// the socket can only be opened by the user, which the listener checks
-    /// again for each connection.
+    /// throws `inUse` when the lock is held. Holding the lock means any
+    /// socket file already there is left from a copy that quit, so it's
+    /// removed. A folder it creates is for the user alone, and the socket
+    /// can only be opened by the user, which the listener checks again for
+    /// each connection.
     public init(supportFolder: URL) throws {
         let path = HookSocket.path(supportFolder: supportFolder)
         guard path.utf8.count <= HookSocket.maximumPathLength else {
@@ -121,11 +114,11 @@ public final class HookListener: Sendable {
         guard lock >= 0 else {
             throw HookListenerError.system("open", path: lockPath, errorNumber: errno)
         }
-        let refusal = Self.takeLock(lock)
-        guard refusal == 0 else {
+        guard flock(lock, LOCK_EX | LOCK_NB) == 0 else {
+            let error = errno
             Darwin.close(lock)
-            throw refusal == EWOULDBLOCK
-                ? HookListenerError.inUse(path) : .system("flock", path: lockPath, errorNumber: refusal)
+            throw error == EWOULDBLOCK
+                ? HookListenerError.inUse(path) : .system("flock", path: lockPath, errorNumber: error)
         }
 
         let socket: BoundSocket
@@ -185,6 +178,12 @@ public final class HookListener: Sendable {
         if lstat(socketPath, &info) == 0, info.st_dev == socketDevice, info.st_ino == socketInode {
             unlink(socketPath)
         }
+        // Starting any program copies every descriptor Roga has open into the
+        // new process until its exec closes the ones marked close-on-exec,
+        // and closing the lock lets go of it only once every copy is closed.
+        // Unlocking lets go of it at once, so a listener that takes over next
+        // never finds it held by a program that's starting.
+        flock(taken.lock, LOCK_UN)
         Darwin.close(taken.lock)
         continuation.finish()
     }
@@ -206,19 +205,6 @@ public final class HookListener: Sendable {
         }
         guard mkdir(path, 0o700) == 0 || errno == EEXIST else {
             throw HookListenerError.system("mkdir", path: path, errorNumber: errno)
-        }
-    }
-
-    /// Takes an exclusive lock on `descriptor`, trying again for up to
-    /// `lockWait` while something holds it. Returns 0, or the error number
-    /// of the last try.
-    private static func takeLock(_ descriptor: Int32) -> Int32 {
-        let deadline = ContinuousClock.now + lockWait
-        while true {
-            if flock(descriptor, LOCK_EX | LOCK_NB) == 0 { return 0 }
-            let error = errno
-            guard error == EWOULDBLOCK || error == EINTR, ContinuousClock.now < deadline else { return error }
-            usleep(1000)
         }
     }
 

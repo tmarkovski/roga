@@ -16,6 +16,19 @@ private func permissions(_ path: String) -> Int? {
     (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? NSNumber)?.intValue
 }
 
+/// Duplicates the descriptor this process has open on `path`, as starting a
+/// program does, or returns nil when there's none.
+private func duplicate(descriptorFor path: String) -> Int32? {
+    guard let resolved = realpath(path, nil) else { return nil }
+    let wanted = String(cString: resolved)
+    free(resolved)
+    var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+    for descriptor in 0..<getdtablesize() where fcntl(descriptor, F_GETPATH, &buffer) == 0 {
+        if String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self) == wanted { return dup(descriptor) }
+    }
+    return nil
+}
+
 /// Sends an event for each of `count` sessions from as many threads at once
 /// as the system gives, and returns when every helper has tried, whether or
 /// not it got through.
@@ -75,20 +88,18 @@ struct HookListenerTests {
         #expect(await eventually { received.all == [event("a")] })
     }
 
-    /// A program that's starting holds a copy of the lock for a moment after
-    /// a listener that stopped has let go of it, so the next listener waits
-    /// for it rather than taking that for another copy of Roga.
-    @Test func waitsForALockThatsLetGoOfAMomentLater() throws {
+    /// A program that's starting holds a copy of every descriptor Roga has
+    /// open, the lock's included, until its exec closes them. A listener
+    /// that stops lets go of the lock even while such a copy is open, so the
+    /// next listener doesn't take it for another copy of Roga.
+    @Test func stoppingLetsGoOfTheLockWhileACopyOfItIsOpen() throws {
         let folder = try makeTemporaryFolder()
-        let holder = open(HookSocket.lockPath(supportFolder: folder), O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        try #require(holder >= 0)
-        try #require(flock(holder, LOCK_EX | LOCK_NB) == 0)
-        Thread {
-            usleep(20_000)
-            close(holder)
-        }.start()
-        let listener = try HookListener(supportFolder: folder)
-        listener.stop()
+        let first = try HookListener(supportFolder: folder)
+        let copy = try #require(duplicate(descriptorFor: HookSocket.lockPath(supportFolder: folder)))
+        defer { close(copy) }
+        first.stop()
+        let next = try HookListener(supportFolder: folder)
+        next.stop()
     }
 
     @Test func replacesASocketLeftByACopyThatQuit() async throws {
