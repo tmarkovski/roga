@@ -19,9 +19,8 @@ page's meta descriptions.
 
 ## Version control
 
-jj is optional here: some people work on this repository with jj colocated
-with git, and others with git alone. Check which one the folder you're
-working in uses before you commit or start a task:
+Check what the folder you're working in uses before you commit or start a
+task:
 
 - If it has a `.jj` folder at its top, use jj to commit, describe changes
   and move bookmarks, and do each task in its own jj workspace
