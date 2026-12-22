@@ -37,7 +37,7 @@ Underneath all four, Git stays in charge. Roga runs the user's own git and keeps
 - Everything happens in one main window. A sidebar lists repositories grouped by organization, with their worktrees and each worktree's agent status. The commit graph starts with a row for each worktree that has uncommitted files or an agent with something to say, and the branch, Fetch, Pull, Push and the message box are at its foot. The panels beside it show the selected commit, changes or branch with its diff, and a card that opens from the branch's name lists worktrees, branches, remotes, stashes, tags and submodules.
 - Agents report what they are doing through hooks that the user installs from Settings. Roga can also ask an agent to resolve a merge conflict, write a commit message, or work out why Git refused a command. The user reviews every result, and suggested commands run only after the user approves them.
 - Roga can replay a branch's history as a metro map, dressed as a departure board, ending on a poster of what the team got done, and save it as a video or an image.
-- Roga is distributed outside the Mac App Store, signed and notarized, with Sparkle updates and a Homebrew cask. It is in beta, at version 0.0.11, and stays in beta until 1.0.0.
+- Roga is distributed outside the Mac App Store, signed and notarized, with Sparkle updates and a Homebrew cask. Its versions say when a release was made, such as 26.12.1 for the first of December 2026, which is also the release that ended the beta ([decision 204](docs/decisions/0204-number-releases-by-year-and-month.md)).
 - Product and interface choices are recorded in `docs/decisions`, one file per decision. Records aren't rewritten; a new record supersedes an old one. Design boards for individual features live in `docs/design`.
 
 ## Capabilities and Constraints
@@ -73,7 +73,7 @@ Underneath all four, Git stays in charge. Roga runs the user's own git and keeps
 - **Performance measurements** in `docs/performance/`. Checking out a branch in the Linux kernel went from about 2.8 seconds to 0.4, and history now shows about 550 ms after launch instead of 950 with 16 repositories listed.
 - **Brand artwork** in `docs/design/branding/`, and design boards for individual features in `docs/design/*/`.
 - **Release notes** in `docs/release-notes/`.
-- **Absences.** There are no testimonials, customer logos, user counts, download numbers, press coverage or reviews. Roga is free, so there is no pricing. Future work must not invent any of these, and it must keep saying that Roga is in beta.
+- **Absences.** There are no testimonials, customer logos, user counts, download numbers, press coverage or reviews. Roga is free, so there is no pricing. Future work must not invent any of these.
 
 ## Product Principles
 

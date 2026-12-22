@@ -270,22 +270,9 @@ struct AboutDetails: View {
                 .foregroundStyle(AboutColors.muted)
                 .padding(.top, 8)
 
-            HStack(spacing: 8) {
-                Text(version.map { "Version \($0)" } ?? "Development Build")
-                    .font(.system(size: 15, weight: .semibold))
-                if AboutLinks.isBeta(version) {
-                    Text("Beta")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(AboutColors.muted)
-                        .padding(.horizontal, 6)
-                        .frame(height: 18)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(AboutColors.badge, lineWidth: 1)
-                        }
-                }
-            }
-            .padding(.top, 26)
+            Text(version.map { "Version \($0)" } ?? "Development Build")
+                .font(.system(size: 15, weight: .semibold))
+                .padding(.top, 26)
             Text("A fast, native Git client for the Mac, made for reviewing what your agents wrote.")
                 .font(.system(size: 13))
                 .lineSpacing(3)
@@ -472,12 +459,6 @@ nonisolated enum AboutLinks {
         return version
     }
 
-    /// Roga is in beta until 1.0.0.
-    static func isBeta(_ version: String?) -> Bool {
-        guard let version, let major = version.split(separator: ".").first.flatMap({ Int($0) }) else { return true }
-        return major < 1
-    }
-
     /// The release's notes on GitHub, which every tag from `v0.0.1` has, or
     /// the list of releases for a development build.
     static func releaseNotes(for version: String?) -> URL {
@@ -497,7 +478,6 @@ enum AboutColors {
     static let line = color(light: 0xDCD5C6, dark: 0x3A372D)
     /// Behind the button that isn't the main one.
     static let well = color(light: 0xEFE8DA, dark: 0x2B2920)
-    static let badge = color(light: 0xBDB6A6, dark: 0x5A564A)
 
     static let skyTop = Color(nsColor: .srgb(0xFFE2BD))
     static let skyMiddle = Color(nsColor: .srgb(0xF7A35C))
