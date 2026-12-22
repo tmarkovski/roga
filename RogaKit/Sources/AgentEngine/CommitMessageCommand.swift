@@ -130,11 +130,17 @@ public enum CommitMessageCommand {
     /// because someone pressed Describe in a clone, and none of Claude Code's
     /// instructions and skills, which OpenCode reads too. It doesn't look for
     /// an update while it writes.
+    ///
+    /// For a Claude model, OpenCode can run Claude Code, which saves a session
+    /// of its own that `--archived` doesn't reach. The last variable is Claude
+    /// Code's, and stops that, as `--no-session-persistence` does when Roga
+    /// runs it.
     public static let openCodeEnvironment = [
         "OPENCODE_CONFIG_CONTENT": #"{"permissions":[{"action":"*","resource":"*","effect":"deny"}]}"#,
         "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
         "OPENCODE_DISABLE_CLAUDE_CODE": "1",
         "OPENCODE_DISABLE_AUTOUPDATE": "1",
+        "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1",
     ]
 
     /// The shell that runs a custom agent's command, which finds its program
