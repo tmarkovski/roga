@@ -167,6 +167,21 @@ struct DiffStackControllerTests {
         #expect(scrolled(stack) == 1_040)
     }
 
+    @Test func openingAFileLeavesEverythingAsWideAsItWas() {
+        let (stack, files) = stack([500, 10], lead: 150, bar: 40)
+        // What a Mac with a mouse has, which takes its room from the files.
+        stack.scrollView.scrollerStyle = .legacy
+        stack.show([files.item(0, isOpen: false), files.item(1, isOpen: false)])
+        stack.scrollView.layoutSubtreeIfNeeded()
+        let folded = [stack.lead?.frame.width, stack.bar?.frame.width]
+        #expect(folded == [stack.scrollView.contentSize.width, stack.scrollView.contentSize.width])
+        #expect(stack.scrollView.contentSize.width < 500)
+        stack.update(files.item(0, version: 2))
+        stack.scrollView.layoutSubtreeIfNeeded()
+        #expect(stack.keyView.frame.height > 400)
+        #expect([stack.lead?.frame.width, stack.bar?.frame.width] == folded)
+    }
+
     @Test func foldingAFileHeldAtTheTopKeepsItsRowThere() {
         let (stack, files) = stack([10, 500, 10, 500], lead: 100, bar: 40)
         let second = 100 + 40 + 30 + 8 + 10 * Self.line
