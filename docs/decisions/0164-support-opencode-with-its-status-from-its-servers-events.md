@@ -21,6 +21,7 @@ This was written against OpenCode 2.5.1. The event names aren't a documented API
 - `--standalone` gives the run a server of its own, so its events never reach the shared server's, and a Generate never shows as a session in the sidebar.
 - `--archived` keeps the run out of OpenCode's list of sessions.
 - The plan agent can't edit files, and the environment turns off the tools too: `OPENCODE_CONFIG_CONTENT` sets one permission rule that denies everything. The same environment ignores the worktree's own OpenCode settings (`OPENCODE_DISABLE_PROJECT_CONFIG`), keeps OpenCode from reading Claude Code's files (`OPENCODE_DISABLE_CLAUDE_CODE`), and stops it from updating itself (`OPENCODE_DISABLE_AUTOUPDATE`).
+- For a Claude model, OpenCode can run Claude Code, which saves a session of its own that `--archived` doesn't reach. An app that lists Claude Code's sessions then shows one more for each request. `CLAUDE_CODE_SKIP_PROMPT_HISTORY` in the same environment keeps Claude Code from saving them.
 
 Roga takes the last text OpenCode printed as the message. When OpenCode prints an error, Roga shows its message, says OpenCode isn't signed in when the error's type is about authentication or it says 401, and says it reached a usage limit as for the other agents.
 

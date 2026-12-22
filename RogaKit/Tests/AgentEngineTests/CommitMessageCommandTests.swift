@@ -137,6 +137,10 @@ struct CommitMessageCommandTests {
         #expect(rules == [["action": "*", "resource": "*", "effect": "deny"]])
     }
 
+    @Test func keepsTheClaudeCodeThatOpenCodeRunsFromSavingASession() {
+        #expect(CommitMessageCommand.openCodeEnvironment["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] == "1")
+    }
+
     @Test func treatsABlankModelOrEffortAsTheAgentsDefault() {
         for kind in AgentKind.allCases {
             let blank = CommitMessageAgent(kind: kind, executable: "/bin/agent", model: " ", effort: "")
