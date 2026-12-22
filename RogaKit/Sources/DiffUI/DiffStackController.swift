@@ -170,7 +170,10 @@ public final class DiffStackController: NSObject {
         }
         scrollView.bar = { [weak self] in self?.bar }
         scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
+        // A scroll bar that takes room, as with a mouse, has it even when all of
+        // the files fit. Otherwise the message would wrap again as opening a file
+        // brings the bar, and move everything under it.
+        scrollView.autohidesScrollers = false
         scrollView.drawsBackground = false
         scrollView.contentView.drawsBackground = false
         scrollView.verticalLineScroll = DiffMetrics.of(font).lineHeight
