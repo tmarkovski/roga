@@ -156,24 +156,35 @@ public enum ConflictResolutionPrompt {
     }
 
     /// What a reply says about each conflict, by its index, without the ones it
-    /// didn't answer.
+    /// didn't answer. Its lines end with a newline alone, whichever way the agent
+    /// ended them.
     static func parse(_ reply: String, count: Int) -> [Int: AgentResolution.Answer] {
+        let reply = reply.replacing("\r\n", with: "\n")
         var answers: [Int: AgentResolution.Answer] = [:]
         for index in 0..<count {
             guard let block = CommitMessageText.text(between: "<conflict n=\"\(index + 1)\">", and: "</conflict>", in: reply) else { continue }
             // It goes on one line of a card.
             let reason = CommitMessageText.text(between: "<why>", and: "</why>", in: block)
                 .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") } ?? ""
-            if var text = CommitMessageText.text(between: "<lines>", and: "</lines>", in: block) {
+            let text = CommitMessageText.text(between: "<lines>", and: "</lines>", in: block)
+            if var text, !saysUnsure(text) {
                 // One newline after the opening tag and before the closing one belong to the tags.
                 if text.hasPrefix("\n") { text.removeFirst() }
                 if text.hasSuffix("\n") { text.removeLast() }
                 answers[index] = AgentResolution.Answer(reason: reason, lines: withoutFence(text))
-            } else if block.contains("<unsure"), !reason.isEmpty {
+            } else if text != nil || block.contains("<unsure"), !reason.isEmpty {
                 answers[index] = AgentResolution.Answer(reason: reason, lines: nil)
             }
         }
         return answers
+    }
+
+    /// Whether what's between the lines' tags is the mark for not being able to
+    /// tell. The instructions ask for the mark in place of the tags, and Claude Code
+    /// and OpenCode mostly write it between them. It would go in the file as a line
+    /// if it were taken for one.
+    private static func saysUnsure(_ text: String) -> Bool {
+        CommitMessageText.lines(text).contains { ["<unsure/>", "<unsure></unsure>"].contains($0.filter { !$0.isWhitespace }) }
     }
 
     /// Lines without a code fence around them, which models add now and then.

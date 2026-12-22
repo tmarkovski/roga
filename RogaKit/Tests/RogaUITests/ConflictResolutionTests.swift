@@ -68,7 +68,9 @@ struct ConflictResolutionTests {
 
     /// A worktree on `main` partway through merging `other`, which changed the
     /// same line of `a.txt`.
-    func merging() async throws -> Worktree {
+    ///
+    /// - Parameter newline: How the file's lines end.
+    func merging(newline: String = "\n") async throws -> Worktree {
         let path = try makeTemporaryFolder() + "/work"
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
         let git = try await TestGit.make()
@@ -76,7 +78,7 @@ struct ConflictResolutionTests {
             _ = try await git.run(GitCommand(arguments, in: path))
         }
         func write(_ text: String) throws {
-            try Data(text.utf8).write(to: URL(filePath: path + "/a.txt"))
+            try Data(text.replacing("\n", with: newline).utf8).write(to: URL(filePath: path + "/a.txt"))
         }
         try await run("init", "--quiet", "--initial-branch=main")
         try await run("config", "user.name", "T")
@@ -370,9 +372,31 @@ struct ConflictResolutionTests {
         #expect(work.card?.suggestion == suggestion)
     }
 
-    @Test func anAgentThatCantTellSaysWhatsMissing() async throws {
+    @Test func linesWrittenHereEndAsTheFilesDo() async throws {
+        let work = try await merging(newline: "\r\n")
+        work.changes.runAgent = agent("<conflict n=\"1\">\n<why>Both changed line two.</why>\n<lines>\nOURS\nTHEIRS\n</lines>\n</conflict>")
+        work.changes.askAgent(setup())
+        await settledAgent(work)
+        work.changes.resolve(.toggle(0, .suggestion))
+        await work.settled()
+        #expect(try work.read("a.txt") == "one\r\nOURS\r\nTHEIRS\r\nthree\r\n")
+
+        // The box has them with a newline alone, as what someone types in it does.
+        work.changes.resolve(.edit(0))
+        await work.settled()
+        let draft = try #require(work.card?.draft)
+        #expect(draft.text == "OURS\nTHEIRS")
+        draft.text = "OURS\nand mine"
+        work.changes.resolve(.keepDraft(0))
+        await work.settled()
+        #expect(try work.read("a.txt") == "one\r\nOURS\r\nand mine\r\nthree\r\n")
+        #expect(try await work.status() == ["M  a.txt"])
+    }
+
+    @Test(arguments: ["<unsure/>", "<lines>\n<unsure/>\n</lines>"])
+    func anAgentThatCantTellSaysWhatsMissing(_ mark: String) async throws {
         let work = try await merging()
-        work.changes.runAgent = agent("<conflict n=\"1\"><why>Nothing says which one is right.</why><unsure/></conflict>")
+        work.changes.runAgent = agent("<conflict n=\"1\"><why>Nothing says which one is right.</why>\(mark)</conflict>")
         work.changes.askAgent(setup())
         await settledAgent(work)
         #expect(work.card?.suggestion == nil)

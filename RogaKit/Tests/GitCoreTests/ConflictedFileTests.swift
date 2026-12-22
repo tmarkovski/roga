@@ -96,7 +96,7 @@ struct ConflictedFileTests {
 
     @Test func resolvesEachConflictItsOwnWay() {
         let file = parse(merge + merge + merge)
-        let resolved = file.resolving([0: .ours, 1: .both, 2: .lines(ConflictedFile.lines(typed: "mine"))])
+        let resolved = file.resolving([0: .ours, 1: .both, 2: .lines(file.lines(typed: "mine"))])
         #expect(text(resolved) == "a\nours\nb\na\nours\ntheirs one\ntheirs two\nb\na\nmine\nb\n")
         #expect(text(file.resolving([1: .theirs])) == merge + "a\ntheirs one\ntheirs two\nb\n" + merge)
         #expect(file.resolving([:]) == file.bytes)
@@ -123,8 +123,23 @@ struct ConflictedFileTests {
     }
 
     @Test func linesTypedEndWithANewline() {
-        #expect(ConflictedFile.lines(typed: "one\ntwo") == Array("one\ntwo\n".utf8))
-        #expect(ConflictedFile.lines(typed: "one\n") == Array("one\n".utf8))
-        #expect(ConflictedFile.lines(typed: "").isEmpty)
+        let file = parse(merge)
+        #expect(file.lines(typed: "one\ntwo") == Array("one\ntwo\n".utf8))
+        #expect(file.lines(typed: "one\n") == Array("one\n".utf8))
+        #expect(file.lines(typed: "").isEmpty)
+    }
+
+    @Test func linesTypedEndAsTheFilesOwnDo() {
+        let windows = parse(merge.replacing("\n", with: "\r\n"))
+        #expect(windows.hasWindowsLineEndings)
+        #expect(windows.lines(typed: "one\n\ntwo") == Array("one\r\n\r\ntwo\r\n".utf8))
+        // Ones that end that way already stay as they are.
+        #expect(windows.lines(typed: "one\r\ntwo\n") == Array("one\r\ntwo\r\n".utf8))
+        #expect(windows.lines(typed: "").isEmpty)
+        // One line of a file that ends the other way doesn't decide for the rest.
+        let mixed = parse("first\r\n" + merge)
+        #expect(!mixed.hasWindowsLineEndings)
+        #expect(mixed.lines(typed: "one\ntwo") == Array("one\ntwo\n".utf8))
+        #expect(!parse("").hasWindowsLineEndings)
     }
 }

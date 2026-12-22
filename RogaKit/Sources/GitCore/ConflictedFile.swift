@@ -232,11 +232,32 @@ public struct ConflictedFile: Sendable, Hashable {
         }
     }
 
-    /// Lines typed by hand, ending with a newline as every line between markers
-    /// does, unless there are none.
-    public static func lines(typed text: String) -> [UInt8] {
-        var bytes = Array(text.utf8)
-        if let last = bytes.last, last != 0x0A { bytes.append(0x0A) }
-        return bytes
+    /// Whether most of the file's lines end as Windows ends them, with a carriage
+    /// return before the newline.
+    public var hasWindowsLineEndings: Bool {
+        var windows = 0, unix = 0
+        var previous: UInt8 = 0
+        for byte in bytes {
+            if byte == 0x0A { if previous == 0x0D { windows += 1 } else { unix += 1 } }
+            previous = byte
+        }
+        return windows > unix
+    }
+
+    /// Lines that someone or an agent wrote, to go in the file. Each ends as the
+    /// file's own lines do, since a text view and an agent both write a newline
+    /// alone, and the last one ends too, as every line between markers does,
+    /// unless there are none.
+    public func lines(typed text: String) -> [UInt8] {
+        var typed = Array(text.utf8)
+        if let last = typed.last, last != 0x0A { typed.append(0x0A) }
+        guard hasWindowsLineEndings else { return typed }
+        var lines: [UInt8] = []
+        lines.reserveCapacity(typed.count)
+        for byte in typed {
+            if byte == 0x0A, lines.last != 0x0D { lines.append(0x0D) }
+            lines.append(byte)
+        }
+        return lines
     }
 }
