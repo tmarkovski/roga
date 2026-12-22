@@ -137,7 +137,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [127](0127-move-the-house-of-a-push-or-a-pull-in-and-out-with-its-words.md) | Move the house of a push or a pull in and out with its words | Accepted |
 | [128](0128-select-a-sidebar-row-on-the-press-as-a-list-does.md) | Select a sidebar row on the press, as a list does | Accepted |
 | [129](0129-separate-settings-with-space-and-let-a-setting-lead-its-group.md) | Separate Settings with space, and let a setting lead its group | Accepted |
-| [130](0130-an-about-window-with-the-house-at-dusk.md) | An About window with the house at dusk | Accepted |
+| [130](0130-an-about-window-with-the-house-at-dusk.md) | An About window with the house at dusk | Its Beta badge removed by [204](0204-number-releases-by-year-and-month.md) |
 | [131](0131-ignore-a-file-or-folder-from-its-row-and-stop-tracking-what-it-holds.md) | Ignore a file or folder from its row, and stop tracking what it holds | Accepted |
 | [132](0132-make-the-branch-rows-parts-as-tall-as-the-row-with-a-line-after-each.md) | Make the branch row's parts as tall as the row, with a line after each | Superseded by [138](0138-put-the-branch-row-on-one-line-with-the-buttons-gray-under-the-pointer.md), which puts the row on one line and gives its parts the buttons' rounded gray |
 | [133](0133-say-the-branchs-upstream-under-its-name-and-leave-main-to-the-popover.md) | Say the branch's upstream under its name, and leave main to the popover | Its line made to say how far the branch is from every other remote that has it, after the upstream, by [136](0136-say-how-far-the-branch-is-from-every-remote-that-has-it.md), and the line moved after the name, in lowercase, by [138](0138-put-the-branch-row-on-one-line-with-the-buttons-gray-under-the-pointer.md) |
@@ -211,3 +211,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [201](0201-show-a-remote-as-its-hosts-mark.md) | Show a remote as its host's mark | Accepted |
 | [202](0202-put-each-worktrees-row-right-above-its-commit.md) | Put each worktree's row right above its commit | Accepted |
 | [203](0203-check-what-to-keep-of-each-conflict.md) | Check what to keep of each conflict | Accepted |
+| [204](0204-number-releases-by-year-and-month.md) | Number releases by year and month, and end the beta | Accepted |

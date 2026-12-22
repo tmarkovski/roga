@@ -108,18 +108,11 @@ import Testing
     }
 
     @Test func aReleaseLinksToItsNotesAndADevelopmentBuildToEveryRelease() {
-        #expect(AboutLinks.version(info: ["CFBundleShortVersionString": "0.0.12"]) == "0.0.12")
+        #expect(AboutLinks.version(info: ["CFBundleShortVersionString": "26.12.1"]) == "26.12.1")
         #expect(AboutLinks.version(info: ["CFBundleShortVersionString": "0.0.0"]) == nil)
         #expect(AboutLinks.version(info: nil) == nil)
-        #expect(AboutLinks.releaseNotes(for: "0.0.12").absoluteString == "https://github.com/tmarkovski/roga/releases/tag/v0.0.12")
+        #expect(AboutLinks.releaseNotes(for: "26.12.1").absoluteString == "https://github.com/tmarkovski/roga/releases/tag/v26.12.1")
         #expect(AboutLinks.releaseNotes(for: nil).absoluteString == "https://github.com/tmarkovski/roga/releases")
-    }
-
-    @Test func itsInBetaUntilOnePointOh() {
-        #expect(AboutLinks.isBeta("0.0.12"))
-        #expect(AboutLinks.isBeta(nil))
-        #expect(!AboutLinks.isBeta("1.0.0"))
-        #expect(!AboutLinks.isBeta("2.3"))
     }
 
     @Test func checkForUpdatesAsksSparkle() {
