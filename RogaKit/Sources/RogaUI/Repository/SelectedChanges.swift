@@ -394,7 +394,7 @@ final class SelectedChanges {
             case .resizeDraft: progress.cards[index].draftLines = progress.cards[index].draft?.lineCount ?? 0
             case .keepDraft:
                 guard let draft = progress.cards[index].draft else { return }
-                progress.cards[index].own = ConflictedFile.lines(typed: draft.text)
+                progress.cards[index].own = progress.original.lines(typed: draft.text)
                 progress.cards[index].kept = .own
                 progress.cards[index].draft = nil
             case .cancelDraft: progress.cards[index].draft = nil
@@ -404,7 +404,8 @@ final class SelectedChanges {
     }
 
     /// What writing lines starts from: the ones written before, or what's kept, or
-    /// both sides.
+    /// both sides. They end with a newline alone, as what someone types does, and
+    /// get the file's own line endings back once they're kept.
     private static func draft(for index: Int, of progress: ConflictResolution.Progress) -> String {
         let card = progress.cards[index]
         let conflict = progress.original.conflicts[index]
@@ -412,7 +413,8 @@ final class SelectedChanges {
         case nil: card.own ?? progress.original.lines(.both, for: conflict)
         default: card.choice.map { progress.original.lines($0, for: conflict) } ?? []
         }
-        let text = String(decoding: lines, as: UTF8.self)
+        var text = String(decoding: lines, as: UTF8.self)
+        if progress.original.hasWindowsLineEndings { text = text.replacing("\r\n", with: "\n") }
         return text.hasSuffix("\n") ? String(text.dropLast()) : text
     }
 
@@ -621,7 +623,7 @@ final class SelectedChanges {
                     }
                     progress.notes[index] = nil
                     progress.cards[index].suggestion = ConflictCard.Suggestion(
-                        lines: ConflictedFile.lines(typed: lines), name: "Suggested by \(agent.name)", reason: said.reason,
+                        lines: progress.original.lines(typed: lines), name: "Suggested by \(agent.name)", reason: said.reason,
                         keepTitle: "Keep \(agent.name)'s", keptTitle: "Kept \(agent.name)'s"
                     )
                 }

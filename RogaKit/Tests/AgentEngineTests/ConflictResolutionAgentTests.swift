@@ -92,6 +92,26 @@ struct ConflictResolutionAgentTests {
         #expect(ConflictResolutionPrompt.parse(reply, count: 2) == [0: .init(reason: "Nothing says whether 4 or 12 is right.", lines: nil)])
     }
 
+    /// Claude Code and OpenCode mostly wrote it like this when they were tried,
+    /// where the instructions ask for it in place of the lines and their tags.
+    @Test(arguments: ["\n<unsure/>\n", "<unsure/>", "\n  <unsure />\n", "\n<unsure></unsure>\n", "\n<unsure/>\n  \"maxRetries\": 4,\n"])
+    func aMarkForNotKnowingIsNeverALineOfTheFile(_ lines: String) {
+        let reply = "<conflict n=\"1\">\n<why>Nothing says whether 4 or 12 is right.</why>\n<lines>\(lines)</lines>\n</conflict>"
+        #expect(ConflictResolutionPrompt.parse(reply, count: 1) == [0: .init(reason: "Nothing says whether 4 or 12 is right.", lines: nil)])
+        // Nor when it doesn't say why.
+        #expect(ConflictResolutionPrompt.parse("<conflict n=\"1\"><lines>\(lines)</lines></conflict>", count: 1).isEmpty)
+    }
+
+    @Test func aLineThatOnlyHasTheMarkInItIsALine() {
+        let reply = "<conflict n=\"1\"><why>Kept it.</why><lines>\nlet mark = \"<unsure/>\"\n</lines></conflict>"
+        #expect(ConflictResolutionPrompt.parse(reply, count: 1) == [0: .init(reason: "Kept it.", lines: "let mark = \"<unsure/>\"")])
+    }
+
+    @Test func readsAReplyWithWindowsLineEndings() {
+        let reply = "<conflict n=\"1\">\r\n<why>Kept both.</why>\r\n<lines>\r\nport=443\r\ntls=on\r\n</lines>\r\n</conflict>"
+        #expect(ConflictResolutionPrompt.parse(reply, count: 1) == [0: .init(reason: "Kept both.", lines: "port=443\ntls=on")])
+    }
+
     @Test func leavesOutConflictsItDidntAnswerAndCodeFences() {
         let reply = "<conflict n=\"2\">\n<lines>\n```swift\nb\n```\n</lines>\n</conflict>"
         #expect(ConflictResolutionPrompt.parse(reply, count: 2) == [1: .init(reason: "", lines: "b")])
