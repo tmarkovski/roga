@@ -47,6 +47,59 @@ extension BranchModelTests {
         #expect(model.branch.undoFinished?.help == "Restore branch name to agent/fix")
     }
 
+    @Test func aRenamedBranchForcePushesToItsUpstreamByName() async throws {
+        let clones = try await clones()
+        let model = try await pushedBranchModel(clones)
+        #expect(await model.branch.rename(try startRename(model), to: "fix-login") == nil)
+        let pushed = try await git("rev-parse", "HEAD", in: clones.work)
+        try await git("reset", "--quiet", "--hard", "HEAD~1", in: clones.work)
+        let mine = try await commit("Again", in: clones.work)
+        await model.branch.refresh()
+        await model.branch.measuring?.value
+
+        model.branch.askToForcePush()
+        try #require(await AgentTestSupport.eventually { model.branch.forcePush != nil })
+        let dialog = try dialogContent(model)
+        #expect(dialog.message?.plain == "This replaces origin/agent/fix with fix-login, removing 1 commit from the remote branch.")
+        #expect(dialog.note?.plain == "Git rejects the force push if origin/agent/fix differs from your local remote-tracking branch.")
+        #expect(dialog.terminal == [.command(["push", "--force-with-lease=agent/fix:\(pushed)", "origin", "fix-login:agent/fix"])])
+
+        model.branch.confirmForcePush()
+        await model.branch.running?.value
+        #expect(model.branch.failure == nil)
+        #expect(try await git("rev-parse", "agent/fix", in: clones.remote) == mine)
+    }
+
+    @Test func aRenamedBranchSaysWhyItCantForcePushOverCommitsItNeverHad() async throws {
+        let clones = try await clones()
+        let model = try await pushedBranchModel(clones)
+        #expect(await model.branch.rename(try startRename(model), to: "fix-login") == nil)
+        try await git("fetch", "--quiet", in: clones.other)
+        try await git("switch", "--quiet", "agent/fix", in: clones.other)
+        try await commit("From someone else", in: clones.other)
+        try await git("push", "--quiet", "origin", "HEAD", in: clones.other)
+        try await git("fetch", "--quiet", in: clones.work)
+        await model.branch.refresh()
+        await model.branch.measuring?.value
+
+        model.branch.askToForcePush()
+        try #require(await AgentTestSupport.eventually { model.branch.failure != nil })
+        #expect(model.branch.failure?.title == "Can't force push fix-login")
+        #expect(model.branch.failure?.message == "origin/agent/fix has commits that fix-login has never contained. Pull them before you push.")
+        #expect(model.branch.forcePush == nil)
+    }
+
+    /// With `push.default` set to `upstream`, a plain force push would put the
+    /// branch in place of main (decision 206).
+    @Test func aBranchTrackingMainCantForcePush() async throws {
+        let clones = try await clones()
+        try await git("switch", "--quiet", "--create", "agent/new", "--track", "origin/main", in: clones.work)
+        try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
+        let model = try await measuredModel(clones)
+        #expect(model.branch.status?.upstream == "refs/remotes/origin/main")
+        #expect(model.branch.forcePushTarget == nil)
+    }
+
     /// As `git worktree add -b fix ../fix origin/main` makes it
     /// (decision 205).
     @Test func aBranchTrackingMainPushesUnderItsOwnName() async throws {

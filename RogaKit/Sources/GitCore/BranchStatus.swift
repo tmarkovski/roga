@@ -109,7 +109,7 @@ public struct BranchStatus: Sendable, Hashable {
     ///   `refs/remotes/origin/main`, or nil when that isn't known.
     public func push(main: String?) -> Push? {
         guard let main, let upstream else { return push }
-        let nameOnRemote = upstreamOnRemote.map(Ref.shortName) ?? Ref.nameOnItsRemote(upstream)
+        let nameOnRemote = self.nameOnRemote(of: upstream)
         guard nameOnRemote != Ref.shortName(branch) else { return push }
         if Ref.isMain(upstream, onRemote: nameOnRemote, main: main) {
             guard let pushRemote else { return push }
@@ -118,6 +118,38 @@ public struct BranchStatus: Sendable, Hashable {
         guard push == .toUpstream, let remote, let onRemote = upstreamOnRemote, onRemote.hasPrefix(Ref.branchPrefix) else { return push }
         return .otherBranch(Ref.shortName(branch), remote: remote, onRemote: Ref.shortName(onRemote))
     }
+
+    /// Which remote branch Force Push may overwrite, or nil when there's none.
+    ///
+    /// It's never the main branch for a branch that only tracks it, which a
+    /// plain force push does overwrite when `push.default` is `upstream`. So
+    /// while there's no telling which branch is main, there's none for a branch
+    /// whose upstream has another name (decision 206).
+    ///
+    /// - Parameter main: The main branch's full name, as
+    ///   `refs/remotes/origin/main`, or nil when that isn't known.
+    public func forcePushTarget(main: String?) -> ForcePushTarget? {
+        guard let upstream else { return nil }
+        let nameOnRemote = self.nameOnRemote(of: upstream)
+        if nameOnRemote == Ref.shortName(branch) { return .sameName }
+        guard let main, !Ref.isMain(upstream, onRemote: nameOnRemote, main: main) else { return nil }
+        guard let remote, let onRemote = upstreamOnRemote, onRemote.hasPrefix(Ref.branchPrefix) else { return nil }
+        return .otherName(Ref.shortName(onRemote), remote: remote)
+    }
+
+    /// What the upstream is called where it is, as `main` for
+    /// `refs/remotes/origin/main`, or nil when there's no telling.
+    private func nameOnRemote(of upstream: String) -> String? {
+        upstreamOnRemote.map(Ref.shortName) ?? Ref.nameOnItsRemote(upstream)
+    }
+}
+
+/// The remote branch a force push overwrites, which is the branch's upstream.
+public enum ForcePushTarget: Sendable, Hashable {
+    /// It's called the same as the branch.
+    case sameName
+    /// It's called something else on the remote, as after Rename Branch….
+    case otherName(String, remote: String)
 }
 
 /// How far a branch is from its upstream, without what pulling and pushing
@@ -209,6 +241,15 @@ public enum Push: Sendable, Hashable {
     /// (decision 20): a lease alone trusts the remote branch as it was last
     /// fetched, which may have brought in commits nobody has seen.
     case forceWithLease
+    /// Overwrites the upstream of a branch, by its short name, when that's
+    /// called something else on the remote (decision 206). It names the commit
+    /// it replaces, and git refuses when the remote branch is on another one.
+    ///
+    /// `--force-if-includes` can't be used here. git looks for the commits in
+    /// the reflog of a local branch with the remote branch's name, which a
+    /// renamed branch no longer has, so it rejects every push. Roga checks the
+    /// branch's own reflog before it offers this.
+    case forceOtherName(String, remote: String, onRemote: String, replacing: ObjectID)
     /// A branch by its short name, to the remote branch it tracks: one other
     /// than the one checked out, or the one checked out when its upstream is
     /// called something else on the remote (decision 120). `onRemote` is what
@@ -234,6 +275,8 @@ public enum Push: Sendable, Hashable {
         case .toUpstream: ["push"]
         case .firstTime(let remote): ["push", "--set-upstream", remote, "HEAD"]
         case .forceWithLease: ["push", "--force-with-lease", "--force-if-includes"]
+        case .forceOtherName(let branch, let remote, let onRemote, let commit):
+            ["push", "--force-with-lease=\(onRemote):\(commit.hex)", remote, "\(branch):\(onRemote)"]
         case .otherBranch(let branch, let remote, let onRemote): ["push", remote, onRemote.map { "\(branch):\($0)" } ?? branch]
         case .otherBranchFirstTime(let branch, let remote): ["push", "--set-upstream", remote, branch]
         case .otherBranchTrackingMain(let branch, let remote): ["push", "--set-upstream", remote, "\(branch):\(branch)"]

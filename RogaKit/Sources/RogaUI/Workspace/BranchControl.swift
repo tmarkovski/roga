@@ -769,7 +769,7 @@ struct BranchMenuItems: View {
                 .disabled(branch.pushToRun == nil || branch.isBusy)
                 .modifierKeyAlternate(.option) {
                     item(isInMenuBar ? "Force Push with Lease…" : "Force push with lease…", icon: .push, action: branch.askToForcePush)
-                        .disabled(status.upstream == nil || branch.isBusy)
+                        .disabled(branch.forcePushTarget == nil || branch.isBusy)
                 }
             item("Fetch", icon: .fetch, action: branch.fetch)
                 .keyboardShortcut(RepositoryCommands.fetchShortcut)

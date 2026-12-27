@@ -612,11 +612,14 @@ extension BranchModel {
         if push.count > 0 {
             let commits = push.count == 1 ? "1 commit" : "\(push.count.formatted()) commits"
             message = "This replaces \(code: push.upstream) with \(code: push.branch), removing \(commits) from the remote branch."
-            note = "Git rejects the force push if \(code: push.upstream) has commits that \(code: push.branch) has never contained."
         } else {
             message = "This replaces \(code: push.upstream) with \(code: push.branch). All remote commits are already in \(code: push.branch)."
-            note = "Git rejects the force push if \(code: push.upstream) differs from your local remote-tracking branch."
         }
+        // For a renamed branch, git only looks at which commit the remote branch
+        // is on. Whether the branch has had those commits is already known.
+        note = push.count > 0 && push.push == .forceWithLease
+            ? "Git rejects the force push if \(code: push.upstream) has commits that \(code: push.branch) has never contained."
+            : "Git rejects the force push if \(code: push.upstream) differs from your local remote-tracking branch."
         let rows = DialogContent.commitRows(push.commits, total: push.count)
         return DialogContent(
             id: "forcePush",
@@ -624,7 +627,7 @@ extension BranchModel {
             message: message,
             cards: rows.isEmpty ? [] : [rows],
             note: note,
-            terminal: [.command(Push.forceWithLease.arguments)],
+            terminal: [.command(push.push.arguments)],
             buttons: [
                 .cancel(cancel),
                 .init(title: "Force push", kind: .destructive) { [weak self] in self?.confirmForcePush() },

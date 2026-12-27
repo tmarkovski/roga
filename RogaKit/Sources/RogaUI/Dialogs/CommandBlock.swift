@@ -263,7 +263,8 @@ enum ShellCommand {
             if index == 0 || (index == 1 && subcommandsWithVerbs.contains(arguments[0])) {
                 kind = .command
             } else if argument.hasPrefix("-") {
-                kind = dangerousOptions.contains(argument) ? .dangerousOption : .option
+                // Without its value, as in `--force-with-lease=fix:8f3c1d20`.
+                kind = dangerousOptions.contains(String(argument.prefix { $0 != "=" })) ? .dangerousOption : .option
             } else {
                 kind = .value
             }

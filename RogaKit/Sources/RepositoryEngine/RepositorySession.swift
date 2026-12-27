@@ -935,6 +935,22 @@ public actor RepositorySession {
         }
     }
 
+    /// Works out the force push that overwrites a branch's upstream, without
+    /// changing anything.
+    ///
+    /// - Parameters:
+    ///   - branch: The branch's full name.
+    ///   - upstream: Its upstream's full name.
+    ///   - target: What `BranchStatus.forcePushTarget(main:)` said.
+    ///   - worktree: The worktree's folder.
+    /// - Throws: `RepositoryError.neverHadCommits` when the upstream has another
+    ///   name on the remote, and commits the branch never had. git finds that
+    ///   out by itself when the names match, and rejects the push.
+    @concurrent
+    public nonisolated func forcePush(of branch: String, over upstream: String, target: ForcePushTarget, in worktree: String) async throws -> Push {
+        try await RemoteCommands.forcePush(of: branch, over: upstream, target: target, in: worktree, git: git)
+    }
+
     /// Pushes a bookmark through jj from a jj workspace, first moving it to
     /// `commit` when that's given, or making it there when it's new, once any
     /// fetch that's running has stopped (decisions 142 and 146).

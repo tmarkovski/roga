@@ -574,6 +574,72 @@ struct RemoteCommandsTests {
         #expect(try await runGit("rev-parse", "main", in: clones.remote) == theirs)
     }
 
+    /// `work` on a branch it pushed as `agent/fix`, then renamed and amended.
+    /// Gives the commit that's on the remote, and the one that replaces it.
+    func renamedAndAmended(_ clones: Clones) async throws -> (pushed: String, mine: String) {
+        try await runGit("switch", "--quiet", "-c", "agent/fix", in: clones.work)
+        let pushed = try await commit("First try", in: clones.work)
+        try await runGit("push", "--quiet", "--set-upstream", "origin", "HEAD", in: clones.work)
+        try await runGit("branch", "-m", "agent/fix", "fix-login", in: clones.work)
+        try await runGit("reset", "--quiet", "--hard", "HEAD~1", in: clones.work)
+        return (pushed, try await commit("Second try", in: clones.work))
+    }
+
+    func forcePushOfRenamed(_ clones: Clones) async throws -> Push {
+        try await clones.session.forcePush(
+            of: "refs/heads/fix-login",
+            over: "refs/remotes/origin/agent/fix",
+            target: .otherName("agent/fix", remote: "origin"),
+            in: clones.work
+        )
+    }
+
+    /// Puts a commit on the remote's `agent/fix`, from someone else.
+    func pushToFixFromOther(_ clones: Clones) async throws -> String {
+        try await runGit("fetch", "--quiet", in: clones.other)
+        try await runGit("switch", "--quiet", "agent/fix", in: clones.other)
+        let theirs = try await commit("From someone else", in: clones.other)
+        try await runGit("push", "--quiet", "origin", "HEAD", in: clones.other)
+        return theirs
+    }
+
+    /// `--force-if-includes` rejects this one, since git looks for the commits
+    /// in the reflog of a local `agent/fix` (decision 206).
+    @Test func forcePushOfARenamedBranchReplacesItsUpstream() async throws {
+        let clones = try await clones()
+        let (pushed, mine) = try await renamedAndAmended(clones)
+        let replaced = try #require(ObjectID(hex: pushed))
+        let push = try await forcePushOfRenamed(clones)
+        #expect(push == .forceOtherName("fix-login", remote: "origin", onRemote: "agent/fix", replacing: replaced))
+        try await clones.session.push(push, in: clones.work)
+        #expect(try await runGit("rev-parse", "agent/fix", in: clones.remote) == mine)
+    }
+
+    @Test func forcePushOfARenamedBranchRefusesCommitsThatOnlyAFetchHasSeen() async throws {
+        let clones = try await clones()
+        _ = try await renamedAndAmended(clones)
+        let theirs = try await pushToFixFromOther(clones)
+        _ = await clones.session.fetchQuietly(from: "origin")
+        await #expect(throws: RepositoryError.neverHadCommits(branch: "refs/heads/fix-login", upstream: "refs/remotes/origin/agent/fix")) {
+            _ = try await forcePushOfRenamed(clones)
+        }
+        #expect(try await runGit("rev-parse", "agent/fix", in: clones.remote) == theirs)
+    }
+
+    /// Whatever happens after the question was asked, git only replaces the
+    /// commit it was asked about, even once a fetch has brought in another.
+    @Test func forcePushOfARenamedBranchRefusesWhenTheRemoteHasMovedSince() async throws {
+        let clones = try await clones()
+        _ = try await renamedAndAmended(clones)
+        let push = try await forcePushOfRenamed(clones)
+        let theirs = try await pushToFixFromOther(clones)
+        _ = await clones.session.fetchQuietly(from: "origin")
+        await #expect(throws: GitError.self) {
+            try await clones.session.push(push, in: clones.work)
+        }
+        #expect(try await runGit("rev-parse", "agent/fix", in: clones.remote) == theirs)
+    }
+
     // MARK: Pushing a tag
 
     func tags(in folder: String) async throws -> [String] {

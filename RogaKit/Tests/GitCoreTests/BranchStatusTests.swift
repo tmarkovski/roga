@@ -161,6 +161,50 @@ struct BranchStatusTests {
         #expect(status.push(main: "refs/remotes/origin/main") == nil)
     }
 
+    // MARK: Force pushing
+
+    @Test func aForcePushOverwritesAnUpstreamWithTheBranchsName() {
+        #expect(status(ahead: 1, behind: 1).forcePushTarget(main: "refs/remotes/origin/main") == .sameName)
+        // The names say enough, so there's no need to know which one is main.
+        #expect(status(ahead: 1, behind: 1).forcePushTarget(main: nil) == .sameName)
+    }
+
+    @Test func aRenamedBranchForcePushesToItsUpstreamByName() throws {
+        var status = renamed()
+        status.behind = 1
+        #expect(status.forcePushTarget(main: "refs/remotes/origin/main") == .otherName("old", remote: "origin"))
+        // A name with a slash is all the branch's, not a remote's.
+        status = renamed(upstream: "refs/remotes/origin/agent/fix", onRemote: "refs/heads/agent/fix")
+        #expect(status.forcePushTarget(main: "refs/remotes/origin/main") == .otherName("agent/fix", remote: "origin"))
+
+        let hash = String(repeating: "8f", count: 20)
+        let push = Push.forceOtherName("new", remote: "origin", onRemote: "agent/fix", replacing: try #require(ObjectID(hex: hash)))
+        #expect(push.arguments == ["push", "--force-with-lease=agent/fix:\(hash)", "origin", "new:agent/fix"])
+    }
+
+    /// A plain force push overwrites main for these when `push.default` is
+    /// `upstream` (decision 206).
+    @Test func aBranchTrackingMainNeverForcePushes() {
+        let main = "refs/remotes/origin/main"
+        #expect(renamed(upstream: main, onRemote: "refs/heads/main").forcePushTarget(main: main) == nil)
+        #expect(renamed(upstream: "refs/remotes/upstream/main", onRemote: "refs/heads/main").forcePushTarget(main: main) == nil)
+        var here = renamed(upstream: "refs/heads/main")
+        here.upstreamOnRemote = nil
+        #expect(here.forcePushTarget(main: main) == nil)
+    }
+
+    @Test func aRenamedBranchDoesntForcePushWhileMainIsUnknown() {
+        #expect(renamed().forcePushTarget(main: nil) == nil)
+    }
+
+    @Test func thereIsNothingToForcePushToWithoutAnUpstreamOnARemote() {
+        var status = renamed()
+        status.upstreamOnRemote = nil
+        #expect(status.forcePushTarget(main: "refs/remotes/origin/main") == nil)
+        status.upstream = nil
+        #expect(status.forcePushTarget(main: "refs/remotes/origin/main") == nil)
+    }
+
     @Test func renamingRunsBranchMove() {
         let rename = BranchRename(branch: "agent/fix", name: "fix-login")
         #expect(rename.arguments == ["branch", "-m", "agent/fix", "fix-login"])

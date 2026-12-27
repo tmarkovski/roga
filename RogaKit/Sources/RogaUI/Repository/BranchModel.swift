@@ -277,6 +277,8 @@ final class BranchModel {
         /// How many commits it overwrites, and the first few.
         var count: Int
         var commits: [ListedCommit]
+        /// What agreeing to it runs, which the dialog shows.
+        var push: Push = .forceWithLease
     }
 
     /// A merge or a rebase that's waiting for someone to agree to it.
@@ -1225,17 +1227,32 @@ final class BranchModel {
         }
     }
 
-    /// Finds out what a force push would overwrite, and asks about that.
+    /// Which remote branch Force Push overwrites, or nil when it's off, as for a
+    /// branch that tracks the main branch (decision 206).
+    var forcePushTarget: ForcePushTarget? {
+        status?.forcePushTarget(main: mainBranch)
+    }
+
+    /// Finds out what a force push would overwrite, and asks about that, or says
+    /// why it can't.
     func askToForcePush() {
-        guard !isBusy, let status, let upstream = status.upstream else { return }
+        guard !isBusy, let status, let upstream = status.upstream, let target = forcePushTarget else { return }
         preview(nil)
         Task {
+            let push: Push
+            do {
+                push = try await session.forcePush(of: status.branch, over: upstream, target: target, in: worktree)
+            } catch {
+                failure = Failure(title: "Can't force push \(Ref.shortName(status.branch))", error: error, changedNothing: true)
+                return
+            }
             let overwritten = (try? await session.commits(from: "HEAD", to: upstream, limit: Self.overwrittenLimit, in: worktree)) ?? []
             forcePush = ForcePush(
                 branch: Ref.shortName(status.branch),
                 upstream: Ref.shortName(upstream),
                 count: status.behind,
-                commits: await listed(overwritten)
+                commits: await listed(overwritten),
+                push: push
             )
         }
     }
@@ -1248,9 +1265,10 @@ final class BranchModel {
 
     /// Runs the force push that was asked about.
     func confirmForcePush() {
+        guard let push = forcePush?.push else { return }
         forcePush = nil
         run(.forcePushing, failure: "Can't force push \(branchName)", changesNothing: true, fetchesAfterFailing: true) { [session, worktree] in
-            try await session.push(.forceWithLease, in: worktree)
+            try await session.push(push, in: worktree)
             return "Pushed"
         }
     }

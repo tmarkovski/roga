@@ -40,6 +40,32 @@ enum RemoteCommands {
         return command
     }
 
+    /// Works out the force push that overwrites a branch's upstream. For an
+    /// upstream with another name, that makes sure first that the branch has had
+    /// every commit there, which git only does when the names match (decision
+    /// 206).
+    ///
+    /// - Parameters:
+    ///   - branch: The branch's full name.
+    ///   - upstream: Its upstream's full name.
+    /// - Throws: `RepositoryError.neverHadCommits` when it hasn't, or
+    ///   `RepositoryError.noSuchRef` when the upstream isn't there any more.
+    static func forcePush(of branch: String, over upstream: String, target: ForcePushTarget, in worktree: String, git: Git) async throws -> Push {
+        guard case .otherName(let onRemote, let remote) = target else { return .forceWithLease }
+        var resolve = GitCommand("rev-parse", "--verify", "--quiet", upstream + "^{commit}", in: worktree)
+        resolve.successStatuses = [0, 1]
+        guard let tip = ObjectID(hex: try await git.text(resolve)) else { throw RepositoryError.noSuchRef(upstream) }
+
+        // Every commit the branch has been on, and the one it's on now, which is
+        // all there is to go by when the repository keeps no reflogs. A rename
+        // takes the reflog along.
+        let had = try await git.text(GitCommand("rev-list", "--walk-reflogs", branch, "--", in: worktree)).split(separator: "\n")
+        let input = ([tip.hex, "^" + branch] + had.map { "^" + $0 }).joined(separator: "\n") + "\n"
+        let unseen = try await git.run(GitCommand("rev-list", "--max-count=1", "--stdin", in: worktree), input: Array(input.utf8)).output
+        guard unseen.isEmpty else { throw RepositoryError.neverHadCommits(branch: branch, upstream: upstream) }
+        return .forceOtherName(Ref.shortName(branch), remote: remote, onRemote: onRemote, replacing: tip)
+    }
+
     /// Says whether a worktree is partway through a merge, a rebase or a revert,
     /// whoever started it. A pull that hit a conflict leaves it that way, and so
     /// does a revert that hit one or was left uncommitted.
