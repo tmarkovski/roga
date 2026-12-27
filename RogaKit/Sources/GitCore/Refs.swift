@@ -68,24 +68,6 @@ public struct Ref: Sendable, Hashable {
         return String(remoteAndBranch[remoteAndBranch.index(after: slash)...])
     }
 
-    /// Whether a branch's upstream is the main branch: on the remote that says
-    /// which branch is main, on another remote, as `upstream/main` is in a
-    /// fork whose `origin` says it, or here.
-    ///
-    /// - Parameters:
-    ///   - upstream: The upstream's full name.
-    ///   - onRemote: What the upstream is called on its remote, without
-    ///     `refs/heads/`, when git said.
-    ///   - main: The main branch's full name, as `refs/remotes/origin/main`.
-    public static func isMain(_ upstream: String, onRemote: String? = nil, main: String) -> Bool {
-        func branchName(_ name: String) -> String? {
-            name.hasPrefix(branchPrefix) ? shortName(name) : nameOnItsRemote(name)
-        }
-        if upstream == main { return true }
-        guard let mainName = branchName(main) else { return false }
-        return (onRemote ?? branchName(upstream)) == mainName
-    }
-
     /// What jj calls a ref: a remote's branch as its bookmark at the remote,
     /// as in `tm/fix@origin` for `refs/remotes/origin/tm/fix`, and any other
     /// ref by its short name. The remote's name is up to the first slash, as
@@ -162,14 +144,6 @@ public struct RefList: Sendable, Hashable {
         return refs.first { $0.name == target }
     }
 
-    /// The full name of the main branch on the remote, as
-    /// `refs/remotes/origin/main`, which is the one `MainDistance` compares
-    /// with: `remoteMainBranch`, or without a remote's `HEAD`, the main
-    /// branch's upstream, or the main branch itself when it has none.
-    public var mainBranchOnRemote: String? {
-        remoteMainBranch?.name ?? mainBranch.map { $0.upstream ?? $0.name }
-    }
-
     /// The commits that say where the main branch's work is, each once: the
     /// main branch's own first, then its upstream's and `remoteMainBranch`'s.
     /// A branch with no upstream is ahead of the main branch by the fewest
@@ -192,5 +166,47 @@ public struct RefList: Sendable, Hashable {
     private var remoteHead: Ref? {
         let remoteHeads = refs.filter { $0.kind == .remoteBranch && $0.symbolicTarget != nil && $0.name.hasSuffix("/HEAD") }
         return remoteHeads.first { $0.name == Ref.remoteBranchPrefix + "origin/HEAD" } ?? remoteHeads.first
+    }
+}
+
+/// What the main branch may be called on any of the repository's remotes, which
+/// says whether a branch that was renamed still has a remote branch of its own.
+/// Someone who has committed to main by mistake renames it to go on from there,
+/// and main isn't that branch's own (decision 205).
+public struct MainNames: Sendable, Hashable {
+    /// The names, or nil when no remote says and there's no `main` or `master`
+    /// here, so that any branch could be main.
+    private var known: Set<String>?
+
+    /// The refs that say: every remote's `HEAD`, and `main` and `master` here.
+    ///
+    /// - Parameter refs: Refs by their full names, with the ref that each one
+    ///   points to when it's symbolic. Any others are left out.
+    public init(_ refs: some Sequence<(name: String, symbolicTarget: String?)>) {
+        var names: Set<String> = []
+        for ref in refs {
+            if ref.name == Ref.branchPrefix + "main" || ref.name == Ref.branchPrefix + "master" {
+                names.insert(Ref.shortName(ref.name))
+            } else if let target = ref.symbolicTarget, ref.name.hasPrefix(Ref.remoteBranchPrefix), ref.name.hasSuffix("/HEAD") {
+                // Up to `HEAD` it's the remote's folder, whose name can have a slash.
+                let folder = ref.name.dropLast("HEAD".count)
+                if target.hasPrefix(folder) { names.insert(String(target.dropFirst(folder.count))) }
+            }
+        }
+        // A remote's `HEAD` stays as it was cloned when the remote changes its
+        // main branch, so both of the usual names count either way.
+        known = names.isEmpty ? nil : names.union(["main", "master"])
+    }
+
+    /// Whether a remote's branch could be the main branch, by its name there,
+    /// without `refs/heads/`.
+    public func mayInclude(_ name: String) -> Bool {
+        known?.contains(name) ?? true
+    }
+}
+
+extension RefList {
+    public var mainNames: MainNames {
+        MainNames(refs.lazy.map { (name: $0.name, symbolicTarget: $0.symbolicTarget) })
     }
 }

@@ -56,6 +56,7 @@ struct BranchRenameTests {
         #expect(status.branch == "refs/heads/fix-login")
         #expect(status.upstream == "refs/remotes/origin/agent/fix")
         #expect(status.upstreamOnRemote == "refs/heads/agent/fix")
+        #expect(status.tracksFormerName)
         // Nothing happens on the remote.
         #expect(try await remoteBranches(clones) == ["agent/fix", "main"])
     }
@@ -67,13 +68,77 @@ struct BranchRenameTests {
         let status = try #require(try await clones.session.branchStatus(in: clones.work))
         // A plain push refuses, since the names differ.
         await #expect(throws: GitError.self) { try await clones.session.push(.toUpstream, in: clones.work) }
-        let push = try #require(status.push(main: "refs/remotes/origin/main"))
+        let push = try #require(status.push)
         try await clones.session.push(push, in: clones.work)
         let head = try await runGit("rev-parse", "HEAD", in: clones.work)
         #expect(try await runGit("rev-parse", "agent/fix", in: clones.remote) == head)
         #expect(try await remoteBranches(clones) == ["agent/fix", "main"])
         // The remote branch here has moved too, so there's nothing left to push.
         #expect(try await clones.session.branchStatus(in: clones.work)?.ahead == 0)
+    }
+
+    /// How the branch checked out, and the same branch in a menu, say where its
+    /// pushes go.
+    func tracksFormerName(_ clones: Clones, _ branch: String) async throws -> [Bool?] {
+        let head = try #require(ObjectID(hex: try await runGit("rev-parse", "HEAD", in: clones.work)))
+        let relations = try await clones.session.refRelations(to: head, in: clones.work)
+        return [try await clones.session.branchStatus(in: clones.work)?.tracksFormerName, relations["refs/heads/" + branch]?.upstream?.isFormerName]
+    }
+
+    @Test func aRenameIsRememberedThroughAnother() async throws {
+        let clones = try await clones()
+        // This would otherwise make git look for `^Branch` as it's written.
+        try await runGit("config", "grep.patternType", "fixed", in: clones.work)
+        try await runGit("branch", "--move", "agent/fix", "mid", in: clones.work)
+        try await runGit("branch", "--move", "mid", "fix-login", in: clones.work)
+        #expect(try await tracksFormerName(clones, "fix-login") == [true, true])
+        // Back to the name the remote has, there's nothing to tell apart.
+        try await runGit("branch", "--move", "fix-login", "agent/fix", in: clones.work)
+        #expect(try await tracksFormerName(clones, "agent/fix") == [false, false])
+        #expect(try await clones.session.branchStatus(in: clones.work)?.pushDestination?.name == "agent/fix")
+    }
+
+    /// The remote branch belongs to someone else in each of these, though the
+    /// branch tracks it by another name (decision 205).
+    @Test func aBranchStartedFromAnotherWasntRenamed() async throws {
+        let clones = try await clones()
+        try await runGit("switch", "--quiet", "--create", "fix", "--track", "origin/agent/fix", in: clones.work)
+        #expect(try await tracksFormerName(clones, "fix") == [false, false])
+        // A commit can't pass for a rename.
+        try await runGit("commit", "--quiet", "--allow-empty", "--message=Branch: renamed refs/heads/agent/fix to refs/heads/fix", in: clones.work)
+        #expect(try await tracksFormerName(clones, "fix") == [false, false])
+    }
+
+    @Test func aCopyOfARenamedBranchWasntRenamed() async throws {
+        let clones = try await clones()
+        try await runGit("branch", "--move", "agent/fix", "fix-login", in: clones.work)
+        try await runGit("branch", "--copy", "fix-login", "copy", in: clones.work)
+        try await runGit("switch", "--quiet", "copy", in: clones.work)
+        #expect(try await tracksFormerName(clones, "copy") == [false, false])
+    }
+
+    @Test func aBranchWhoseOldNameIsTakenAgainLeavesItTheRemoteBranch() async throws {
+        let clones = try await clones()
+        try await runGit("branch", "--move", "agent/fix", "fix-login", in: clones.work)
+        try await runGit("branch", "agent/fix", "origin/agent/fix", in: clones.work)
+        #expect(try await tracksFormerName(clones, "fix-login") == [false, false])
+    }
+
+    /// As someone does who has committed to main by mistake, whatever main is
+    /// called.
+    @Test(arguments: ["main", "trunk"])
+    func aBranchThatWasMainDoesntPushThere(main: String) async throws {
+        let clones = try await clones()
+        try await runGit("branch", "--move", "main", main == "main" ? "unused" : main, in: clones.remote)
+        if main == "main" { try await runGit("branch", "--move", "unused", main, in: clones.remote) }
+        try await runGit("fetch", "--quiet", "--prune", "origin", in: clones.work)
+        try await runGit("remote", "set-head", "origin", main, in: clones.work)
+        try await runGit("switch", "--quiet", "--force-create", main, "--track", "origin/" + main, in: clones.work)
+        try await runGit("branch", "--move", main, "oops", in: clones.work)
+        try await runGit("commit", "--quiet", "--allow-empty", "--message=Oops", in: clones.work)
+        #expect(try await tracksFormerName(clones, "oops") == [false, false])
+        let status = try #require(try await clones.session.branchStatus(in: clones.work))
+        #expect(status.push == .firstTime(remote: "origin"))
     }
 
     @Test func refusesANameAnotherBranchHas() async throws {

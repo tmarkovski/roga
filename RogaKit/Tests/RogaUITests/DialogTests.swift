@@ -15,7 +15,7 @@ import Testing
         #expect(tokens.map(\.text) == ["git", "push", "--force-with-lease", "--force-if-includes"])
         #expect(tokens.map(\.kind) == [.command, .command, .dangerousOption, .dangerousOption])
         // One with a value is as dangerous.
-        let named = ShellCommand.tokens(["push", "--force-with-lease=agent/fix:8f3c1d20", "origin", "fix-login:agent/fix"])
+        let named = ShellCommand.tokens(["push", "--force-with-lease=refs/heads/agent/fix:8f3c1d20", "origin", "refs/heads/fix-login:refs/heads/agent/fix"])
         #expect(named.map(\.kind) == [.command, .command, .dangerousOption, .value, .value])
     }
 

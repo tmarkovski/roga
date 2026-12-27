@@ -152,9 +152,10 @@ public enum RepositoryError: Error, Sendable, Hashable, CustomStringConvertible 
     case notAStash(ObjectID)
     /// A ref isn't in the repository any more, by its full name.
     case noSuchRef(String)
-    /// A force push would overwrite commits that a fetch brought in and the
-    /// branch never had. Both are by their full names.
-    case neverHadCommits(branch: String, upstream: String)
+    /// A force push would overwrite commits that the branch's reflog doesn't
+    /// have, so a fetch may have brought them in from someone else. Both are by
+    /// their full names.
+    case notInReflog(branch: String, upstream: String)
 
     public var description: String {
         switch self {
@@ -172,8 +173,8 @@ public enum RepositoryError: Error, Sendable, Hashable, CustomStringConvertible 
             "\(id.hex.prefix(8)) isn't a stash, because it doesn't have the parents git gives a stash."
         case .noSuchRef(let name):
             "\(Ref.shortName(name)) isn't in the repository any more."
-        case .neverHadCommits(let branch, let upstream):
-            "\(Ref.shortName(upstream)) has commits that \(Ref.shortName(branch)) has never contained. Pull them before you push."
+        case .notInReflog(let branch, let upstream):
+            "\(Ref.shortName(upstream)) has commits that aren't in the reflog of \(Ref.shortName(branch)), so they may be someone else's. Pull them first, or if they're yours, force push from a terminal."
         }
     }
 }

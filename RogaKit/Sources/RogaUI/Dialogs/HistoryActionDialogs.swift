@@ -273,9 +273,9 @@ extension BranchModel {
             total = integration.ownCount
             let yours = total == 1 ? "1 commit" : "\(total.formatted()) commits"
             sentences.append("Git reapplies \(yours) from \(code: here) on top of \(code: other) with new hashes.")
-            // A branch that tracks main is pushed under its own name instead
+            // A branch that was started from its upstream isn't pushed there
             // (decision 205).
-            if integration.pushedCount > 0, forcePushTarget != nil {
+            if integration.pushedCount > 0, status?.tracksAnotherBranch != true {
                 note = integration.pushedCount == 1
                     ? "1 of these is already on its upstream, so pushing afterward will need a force push."
                     : "\(integration.pushedCount.formatted()) of these are already on its upstream, so pushing afterward will need a force push."

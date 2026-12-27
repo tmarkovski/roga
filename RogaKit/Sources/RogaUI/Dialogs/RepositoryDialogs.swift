@@ -260,7 +260,7 @@ extension RepositoryModel {
             if let push {
                 terminal.insert(.command(push.arguments), at: 0)
                 buttons.append(DialogButton(title: "Push, Then Reset", kind: .primary) { [weak self] in self?.pushThenConfirmCommitSwitch() })
-            } else if let upstream = branch.status?.upstream.map(Ref.shortName) {
+            } else if let upstream = branch.status?.branchAheadOfPush.map(Ref.shortName) {
                 notes.append("You can't push before resetting because \(code: upstream) has commits that \(code: name) is missing.")
             }
             return DialogContent(
@@ -611,15 +611,16 @@ extension BranchModel {
         let note: DialogText
         if push.count > 0 {
             let commits = push.count == 1 ? "1 commit" : "\(push.count.formatted()) commits"
-            message = "This replaces \(code: push.upstream) with \(code: push.branch), removing \(commits) from the remote branch."
+            message = "This replaces \(code: push.remoteBranch) with \(code: push.branch), removing \(commits) from the remote branch."
         } else {
-            message = "This replaces \(code: push.upstream) with \(code: push.branch). All remote commits are already in \(code: push.branch)."
+            message = "This replaces \(code: push.remoteBranch) with \(code: push.branch). All remote commits are already in \(code: push.branch)."
         }
         // For a renamed branch, git only looks at which commit the remote branch
         // is on. Whether the branch has had those commits is already known.
-        note = push.count > 0 && push.push == .forceWithLease
-            ? "Git rejects the force push if \(code: push.upstream) has commits that \(code: push.branch) has never contained."
-            : "Git rejects the force push if \(code: push.upstream) differs from your local remote-tracking branch."
+        let isRenamed = if case .forceFormerName = push.push { true } else { false }
+        note = push.count > 0 && !isRenamed
+            ? "Git rejects the force push if \(code: push.remoteBranch) has commits that \(code: push.branch) has never contained."
+            : "Git rejects the force push if \(code: push.remoteBranch) differs from your local remote-tracking branch."
         let rows = DialogContent.commitRows(push.commits, total: push.count)
         return DialogContent(
             id: "forcePush",

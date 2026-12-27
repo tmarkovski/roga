@@ -28,7 +28,7 @@ extension BranchModelTests {
         let clones = try await clones()
         let model = try await pushedBranchModel(clones)
         let start = try startRename(model)
-        #expect(start == BranchModel.RenameStart(branch: "refs/heads/agent/fix", upstream: "refs/remotes/origin/agent/fix"))
+        #expect(start == BranchModel.RenameStart(branch: "refs/heads/agent/fix", upstream: "refs/remotes/origin/agent/fix", pushesToUpstream: true))
         #expect(model.branch.renamePlace == nil)
         #expect(model.branch.renameNote(for: start) == "This branch still tracks origin/agent/fix. Pushes go to that same remote branch.")
     }
@@ -62,7 +62,7 @@ extension BranchModelTests {
         let dialog = try dialogContent(model)
         #expect(dialog.message?.plain == "This replaces origin/agent/fix with fix-login, removing 1 commit from the remote branch.")
         #expect(dialog.note?.plain == "Git rejects the force push if origin/agent/fix differs from your local remote-tracking branch.")
-        #expect(dialog.terminal == [.command(["push", "--force-with-lease=agent/fix:\(pushed)", "origin", "fix-login:agent/fix"])])
+        #expect(dialog.terminal == [.command(["push", "--force-with-lease=refs/heads/agent/fix:\(pushed)", "origin", "refs/heads/fix-login:refs/heads/agent/fix"])])
 
         model.branch.confirmForcePush()
         await model.branch.running?.value
@@ -85,19 +85,49 @@ extension BranchModelTests {
         model.branch.askToForcePush()
         try #require(await AgentTestSupport.eventually { model.branch.failure != nil })
         #expect(model.branch.failure?.title == "Can't force push fix-login")
-        #expect(model.branch.failure?.message == "origin/agent/fix has commits that fix-login has never contained. Pull them before you push.")
+        #expect(model.branch.failure?.message == "origin/agent/fix has commits that aren't in the reflog of fix-login, so they may be someone else's. Pull them first, or if they're yours, force push from a terminal.")
         #expect(model.branch.forcePush == nil)
     }
 
-    /// With `push.default` set to `upstream`, a plain force push would put the
-    /// branch in place of main (decision 206).
-    @Test func aBranchTrackingMainCantForcePush() async throws {
+    /// It has no branch of its own on the remote until it's pushed, and then
+    /// that's the one Force Push overwrites (decision 206).
+    @Test func aBranchTrackingMainForcePushesOnlyItsOwnRemoteBranch() async throws {
         let clones = try await clones()
         try await git("switch", "--quiet", "--create", "agent/new", "--track", "origin/main", in: clones.work)
         try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
         let model = try await measuredModel(clones)
+        #expect(!model.branch.canForcePush)
+
+        // As a terminal pushes it, which leaves it tracking main.
+        try await git("push", "--quiet", "origin", "HEAD", in: clones.work)
+        try await git("commit", "--quiet", "--amend", "--message=Again", in: clones.work)
+        await model.branch.refresh()
         #expect(model.branch.status?.upstream == "refs/remotes/origin/main")
-        #expect(model.branch.forcePushTarget == nil)
+        #expect(model.branch.canForcePush)
+        #expect(model.branch.pushToRun == nil)
+        #expect(model.branch.pushHelp == "agent/new is behind origin/agent/new. Click for pull and push options.")
+
+        let main = try await git("rev-parse", "main", in: clones.remote)
+        model.branch.askToForcePush()
+        try #require(await AgentTestSupport.eventually { model.branch.forcePush != nil })
+        #expect(try dialogContent(model).message?.plain == "This replaces origin/agent/new with agent/new, removing 1 commit from the remote branch.")
+        model.branch.confirmForcePush()
+        await model.branch.running?.value
+        await model.branch.refresh()
+        #expect(model.branch.failure == nil)
+        let mine = try await git("rev-parse", "HEAD", in: clones.work)
+        #expect(try await git("rev-parse", "agent/new", in: clones.remote) == mine)
+        #expect(try await git("rev-parse", "main", in: clones.remote) == main)
+        #expect(model.branch.status?.upstream == "refs/remotes/origin/agent/new")
+    }
+
+    @Test func pushingABranchTheRemoteAlreadyHasDoesntSayItsTheFirstTime() async throws {
+        let clones = try await clones()
+        try await git("switch", "--quiet", "--create", "agent/new", "--track", "origin/main", in: clones.work)
+        try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
+        try await git("push", "--quiet", "origin", "HEAD", in: clones.work)
+        let model = try await measuredModel(clones)
+        #expect(model.branch.pushHelp == "Push agent/new to origin/agent/new\ngit push --set-upstream origin HEAD")
     }
 
     /// As `git worktree add -b fix ../fix origin/main` makes it

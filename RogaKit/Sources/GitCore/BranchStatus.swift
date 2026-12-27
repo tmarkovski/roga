@@ -24,6 +24,11 @@ public struct BranchStatus: Sendable, Hashable {
     /// What its upstream is called on the remote, as `refs/heads/fix-login`,
     /// when it tracks a branch on a remote that's configured.
     public var upstreamOnRemote: String?
+    /// Whether its upstream has the name the branch had before it was renamed,
+    /// so that the remote branch is still its own. Any other upstream with
+    /// another name is a branch it was started from, as `origin/main`
+    /// (decision 205).
+    public var tracksFormerName: Bool
     /// The other remotes' branches of its name, which it doesn't track, and
     /// how far it is from each (decision 136).
     public var copies: [Copy]
@@ -57,6 +62,7 @@ public struct BranchStatus: Sendable, Hashable {
         pushRemote: String? = nil,
         pullRebase: String? = nil,
         upstreamOnRemote: String? = nil,
+        tracksFormerName: Bool = false,
         copies: [Copy] = []
     ) {
         self.branch = branch
@@ -68,6 +74,7 @@ public struct BranchStatus: Sendable, Hashable {
         self.pushRemote = pushRemote
         self.pullRebase = pullRebase
         self.upstreamOnRemote = upstreamOnRemote
+        self.tracksFormerName = tracksFormerName
         self.copies = copies
     }
 
@@ -86,70 +93,92 @@ public struct BranchStatus: Sendable, Hashable {
 
     /// What clicking to push runs, or nil when there's nothing to push, or when
     /// git would reject the push because the branch is behind.
+    ///
+    /// A branch goes to its upstream when that has the branch's name, or the
+    /// name it had before Rename Branch… (decision 120). One that was started
+    /// from its upstream, as `git worktree add -b fix ../fix origin/main` makes
+    /// it, goes under its own name instead, which becomes its upstream, so that
+    /// `↑` can't put its commits on main or another shared branch (decision
+    /// 205). Being behind that branch doesn't stop it, since it isn't where the
+    /// push goes.
     public var push: Push? {
         if upstream == nil { return pushRemote.map(Push.firstTime) }
-        return ahead > 0 && behind == 0 ? .toUpstream : nil
+        if upstreamHasItsName { return ahead > 0 && behind == 0 ? .toUpstream : nil }
+        guard ahead > 0, let destination = pushDestination, destination.behind == 0 else { return nil }
+        return destination.isFormerName
+            ? .otherBranch(Ref.shortName(branch), remote: destination.remote, onRemote: destination.name)
+            : .firstTime(remote: destination.remote)
     }
 
-    /// What clicking to push runs, knowing which branch is main. A branch whose
-    /// upstream is called something else on the remote, as after Rename
-    /// Branch…, pushes to it by that name (decision 120), since a plain `git
-    /// push` refuses then under `push.default=simple`, which is git's default.
-    ///
-    /// A branch that tracks the main branch, as `git worktree add -b fix
-    /// ../fix origin/main` makes it, is pushed under its own name instead,
-    /// which becomes its upstream, so that `↑` can't put its commits on main
-    /// (decision 205). Being behind main doesn't stop that, since main isn't
-    /// where it goes.
-    ///
-    /// While there's no telling which branch is main, a branch whose upstream
-    /// has another name keeps the plain push, which refuses.
-    ///
-    /// - Parameter main: The main branch's full name, as
-    ///   `refs/remotes/origin/main`, or nil when that isn't known.
-    public func push(main: String?) -> Push? {
-        guard let main, let upstream else { return push }
-        let nameOnRemote = self.nameOnRemote(of: upstream)
-        guard nameOnRemote != Ref.shortName(branch) else { return push }
-        if Ref.isMain(upstream, onRemote: nameOnRemote, main: main) {
-            guard let pushRemote else { return push }
-            return ahead > 0 ? .firstTime(remote: pushRemote) : nil
+    /// The remote branch a push goes to, or nil when there's no remote to push
+    /// to. For a branch that pushes to another remote than it pulls from, as
+    /// `remote.pushDefault` makes it, that isn't its upstream.
+    public var pushDestination: PushDestination? {
+        if let upstream, let remote, let upstreamOnRemote, upstreamOnRemote.hasPrefix(Ref.branchPrefix),
+           tracksFormerName || (upstreamOnRemote == branch && (pushRemote ?? remote) == remote) {
+            return PushDestination(remote: remote, name: Ref.shortName(upstreamOnRemote), isFormerName: tracksFormerName, copy: upstream, ahead: ahead, behind: behind)
         }
-        guard push == .toUpstream, let remote, let onRemote = upstreamOnRemote, onRemote.hasPrefix(Ref.branchPrefix) else { return push }
-        return .otherBranch(Ref.shortName(branch), remote: remote, onRemote: Ref.shortName(onRemote))
+        guard let pushRemote else { return nil }
+        let copy = copies.first { $0.remote == pushRemote }
+        return PushDestination(remote: pushRemote, name: Ref.shortName(branch), copy: copy?.name, ahead: copy?.ahead ?? 0, behind: copy?.behind ?? 0)
     }
 
-    /// Which remote branch Force Push may overwrite, or nil when there's none.
-    ///
-    /// It's never the main branch for a branch that only tracks it, which a
-    /// plain force push does overwrite when `push.default` is `upstream`. So
-    /// while there's no telling which branch is main, there's none for a branch
-    /// whose upstream has another name (decision 206).
-    ///
-    /// - Parameter main: The main branch's full name, as
-    ///   `refs/remotes/origin/main`, or nil when that isn't known.
-    public func forcePushTarget(main: String?) -> ForcePushTarget? {
+    /// The full name of the remote branch that keeps the branch from being
+    /// pushed, because it has commits the branch doesn't, or nil when none does.
+    public var branchAheadOfPush: String? {
         guard let upstream else { return nil }
-        let nameOnRemote = self.nameOnRemote(of: upstream)
-        if nameOnRemote == Ref.shortName(branch) { return .sameName }
-        guard let main, !Ref.isMain(upstream, onRemote: nameOnRemote, main: main) else { return nil }
-        guard let remote, let onRemote = upstreamOnRemote, onRemote.hasPrefix(Ref.branchPrefix) else { return nil }
-        return .otherName(Ref.shortName(onRemote), remote: remote)
+        if upstreamHasItsName { return behind > 0 ? upstream : nil }
+        guard let destination = pushDestination, destination.behind > 0 else { return nil }
+        return destination.copy
     }
 
-    /// What the upstream is called where it is, as `main` for
-    /// `refs/remotes/origin/main`, or nil when there's no telling.
-    private func nameOnRemote(of upstream: String) -> String? {
-        upstreamOnRemote.map(Ref.shortName) ?? Ref.nameOnItsRemote(upstream)
+    /// Whether its upstream is a branch it was started from, rather than its own.
+    public var tracksAnotherBranch: Bool {
+        upstream != nil && !upstreamHasItsName && !tracksFormerName
+    }
+
+    /// What Force Push runs, or nil when the remote has no branch for it to
+    /// overwrite. It only ever overwrites the branch that `pushDestination` says
+    /// (decision 206).
+    ///
+    /// - Parameter commit: The commit that branch is on, as last fetched.
+    public func forcePush(replacing commit: ObjectID) -> Push? {
+        guard let destination = pushDestination, destination.copy != nil else { return nil }
+        return destination.isFormerName
+            ? .forceFormerName(Ref.shortName(branch), remote: destination.remote, onRemote: destination.name, replacing: commit)
+            : .forceOwnName(Ref.shortName(branch), remote: destination.remote, setsUpstream: upstream == nil || tracksAnotherBranch)
+    }
+
+    /// Whether its upstream has the branch's name where it is.
+    private var upstreamHasItsName: Bool {
+        guard let upstream else { return false }
+        return (upstreamOnRemote.map(Ref.shortName) ?? Ref.nameOnItsRemote(upstream)) == Ref.shortName(branch)
     }
 }
 
-/// The remote branch a force push overwrites, which is the branch's upstream.
-public enum ForcePushTarget: Sendable, Hashable {
-    /// It's called the same as the branch.
-    case sameName
-    /// It's called something else on the remote, as after Rename Branch….
-    case otherName(String, remote: String)
+/// The remote branch that a push of a branch goes to.
+public struct PushDestination: Sendable, Hashable {
+    public var remote: String
+    /// What it's called on the remote, without `refs/heads/`.
+    public var name: String
+    /// Whether that's the name the branch had before it was renamed.
+    public var isFormerName: Bool
+    /// The full name of this repository's copy of it, or nil when the remote
+    /// had no such branch when it was last fetched.
+    public var copy: String?
+    /// How many commits the branch has that it doesn't.
+    public var ahead: Int
+    /// How many commits it has that the branch doesn't.
+    public var behind: Int
+
+    public init(remote: String, name: String, isFormerName: Bool = false, copy: String?, ahead: Int = 0, behind: Int = 0) {
+        self.remote = remote
+        self.name = name
+        self.isFormerName = isFormerName
+        self.copy = copy
+        self.ahead = ahead
+        self.behind = behind
+    }
 }
 
 /// How far a branch is from its upstream, without what pulling and pushing
@@ -233,36 +262,37 @@ public enum Pull: Sendable, Hashable {
 public enum Push: Sendable, Hashable {
     /// To the branch's upstream.
     case toUpstream
-    /// Under the branch's own name, to a remote that doesn't have it yet, which
-    /// becomes its upstream, in place of the main branch when it tracks that.
+    /// Under the branch's own name, which becomes its upstream, in place of the
+    /// branch it was started from when it tracks that.
     case firstTime(remote: String)
-    /// Overwrites the upstream, unless it has commits that the branch never
-    /// had. `--force-if-includes` is there because Roga fetches by itself
-    /// (decision 20): a lease alone trusts the remote branch as it was last
-    /// fetched, which may have brought in commits nobody has seen.
-    case forceWithLease
-    /// Overwrites the upstream of a branch, by its short name, when that's
-    /// called something else on the remote (decision 206). It names the commit
-    /// it replaces, and git refuses when the remote branch is on another one.
+    /// Overwrites the remote's branch of the same name, unless it has commits
+    /// that the branch never had. `--force-if-includes` is there because Roga
+    /// fetches by itself (decision 20): a lease alone trusts the remote branch
+    /// as it was last fetched, which may have brought in commits nobody has seen.
+    ///
+    /// The command names both ends in full, so that no setting sends it to
+    /// another branch, or more than this one along, and it can't move a tag of
+    /// that name (decision 206).
+    case forceOwnName(String, remote: String, setsUpstream: Bool)
+    /// Overwrites the remote's branch with the name the branch had before it was
+    /// renamed (decision 206). It names the commit it replaces, and git refuses
+    /// when the remote branch is on another one.
     ///
     /// `--force-if-includes` can't be used here. git looks for the commits in
     /// the reflog of a local branch with the remote branch's name, which a
     /// renamed branch no longer has, so it rejects every push. Roga checks the
     /// branch's own reflog before it offers this.
-    case forceOtherName(String, remote: String, onRemote: String, replacing: ObjectID)
+    case forceFormerName(String, remote: String, onRemote: String, replacing: ObjectID)
     /// A branch by its short name, to the remote branch it tracks: one other
-    /// than the one checked out, or the one checked out when its upstream is
-    /// called something else on the remote (decision 120). `onRemote` is what
-    /// that's called there, when it isn't called the same.
+    /// than the one checked out, or the one checked out after it was renamed
+    /// (decision 120). `onRemote` is what that's called there, when it isn't
+    /// called the same.
     case otherBranch(String, remote: String, onRemote: String?)
-    /// A branch other than the one checked out, to a remote that doesn't have it
-    /// yet, which becomes its upstream.
+    /// A branch other than the one checked out, under its own name, which
+    /// becomes its upstream. The command names both ends, because git sends a
+    /// branch given by its name alone to its upstream when `push.default` is
+    /// `upstream` (decision 205).
     case otherBranchFirstTime(String, remote: String)
-    /// A branch other than the one checked out that tracks the main branch,
-    /// under its own name, which becomes its upstream (decision 205). The
-    /// command names both ends, because git sends a branch given by its name
-    /// alone to its upstream when `push.default` is `upstream`.
-    case otherBranchTrackingMain(String, remote: String)
     /// One tag, by its short name, and no other. `--tags` would push every tag,
     /// and `--follow-tags` leaves lightweight tags behind, which is what Roga
     /// makes. The full name keeps git from pushing a branch with the same name
@@ -274,12 +304,13 @@ public enum Push: Sendable, Hashable {
         switch self {
         case .toUpstream: ["push"]
         case .firstTime(let remote): ["push", "--set-upstream", remote, "HEAD"]
-        case .forceWithLease: ["push", "--force-with-lease", "--force-if-includes"]
-        case .forceOtherName(let branch, let remote, let onRemote, let commit):
-            ["push", "--force-with-lease=\(onRemote):\(commit.hex)", remote, "\(branch):\(onRemote)"]
+        case .forceOwnName(let branch, let remote, let setsUpstream):
+            ["push", "--force-with-lease", "--force-if-includes"] + (setsUpstream ? ["--set-upstream"] : [])
+                + [remote, Ref.branchPrefix + branch + ":" + Ref.branchPrefix + branch]
+        case .forceFormerName(let branch, let remote, let onRemote, let commit):
+            ["push", "--force-with-lease=\(Ref.branchPrefix)\(onRemote):\(commit.hex)", remote, "\(Ref.branchPrefix)\(branch):\(Ref.branchPrefix)\(onRemote)"]
         case .otherBranch(let branch, let remote, let onRemote): ["push", remote, onRemote.map { "\(branch):\($0)" } ?? branch]
-        case .otherBranchFirstTime(let branch, let remote): ["push", "--set-upstream", remote, branch]
-        case .otherBranchTrackingMain(let branch, let remote): ["push", "--set-upstream", remote, "\(branch):\(branch)"]
+        case .otherBranchFirstTime(let branch, let remote): ["push", "--set-upstream", remote, "\(branch):\(branch)"]
         case .tag(let name, let remote): ["push", remote, Ref.tagPrefix + name]
         }
     }

@@ -662,9 +662,16 @@ extension RepositoryModel {
             }
         }
         if let ref = target.ref, target.refIsLocalBranch {
+            let upstream = relation(of: ref)?.upstream
             // The status knows the current branch's upstream before the refs do.
-            let upstream = ref == history?.refs.currentBranch ? branch.status?.upstream : relation(of: ref)?.upstream?.name
-            actions.rename = { [weak self] in self?.branch.startRename(of: ref, upstream: upstream, from: MenuAnchor.current) }
+            let isCurrent = ref == history?.refs.currentBranch && branch.status?.branch == ref
+            actions.rename = { [weak self] in
+                if isCurrent {
+                    self?.branch.startRename(from: MenuAnchor.current)
+                } else {
+                    self?.branch.startRename(of: ref, upstream: upstream, from: MenuAnchor.current)
+                }
+            }
         }
         if let ref = target.ref, target.refIsTag, let remote = branch.tagRemote {
             actions.pushTag = { [weak self] in self?.branch.push(tag: Ref.shortName(ref), to: remote) }

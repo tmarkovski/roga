@@ -638,11 +638,18 @@ public actor RepositorySession {
         )
         command.environment["GIT_NO_LAZY_FETCH"] = "1"
         let output = try await git.run(command).output
+        var relations: [String: RefRelation]
         do {
-            return try RefRelationParser.parse(output)
+            relations = try RefRelationParser.parse(output)
         } catch {
             throw RepositoryError.unexpectedOutput(command, error.description)
         }
+        // git gives `.` as the remote of a branch that tracks one here.
+        let upstreams = relations.compactMapValues { relation in relation.upstream?.remote == "." ? nil : relation.upstream?.branchOnRemote }
+        for branch in try await FormerNames.tracked(by: upstreams, git: git, in: worktree, priority: .utility) {
+            relations[branch]?.upstream?.isFormerName = true
+        }
+        return relations
     }
 
     /// Goes to a commit. git refuses when the worktree's uncommitted changes are in
@@ -935,20 +942,16 @@ public actor RepositorySession {
         }
     }
 
-    /// Works out the force push that overwrites a branch's upstream, without
-    /// changing anything.
+    /// Works out the force push that overwrites the remote branch a branch pushes
+    /// to, without changing anything.
     ///
-    /// - Parameters:
-    ///   - branch: The branch's full name.
-    ///   - upstream: Its upstream's full name.
-    ///   - target: What `BranchStatus.forcePushTarget(main:)` said.
-    ///   - worktree: The worktree's folder.
-    /// - Throws: `RepositoryError.neverHadCommits` when the upstream has another
-    ///   name on the remote, and commits the branch never had. git finds that
-    ///   out by itself when the names match, and rejects the push.
+    /// - Throws: `RepositoryError.notInReflog` when a branch that was renamed may
+    ///   never have had the commits there. git finds that out by itself when the
+    ///   names match, and rejects the push. It throws `RepositoryError.noSuchRef`
+    ///   when there's no such remote branch any more.
     @concurrent
-    public nonisolated func forcePush(of branch: String, over upstream: String, target: ForcePushTarget, in worktree: String) async throws -> Push {
-        try await RemoteCommands.forcePush(of: branch, over: upstream, target: target, in: worktree, git: git)
+    public nonisolated func forcePush(of status: BranchStatus, in worktree: String) async throws -> Push {
+        try await RemoteCommands.forcePush(of: status, in: worktree, git: git)
     }
 
     /// Pushes a bookmark through jj from a jj workspace, first moving it to

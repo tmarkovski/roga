@@ -14,13 +14,17 @@ public struct RefRelation: Sendable, Hashable {
         /// What it's called on its remote, without `refs/heads/`, or nil when git
         /// can't say.
         public var branchOnRemote: String?
+        /// Whether that's the name the branch had before it was renamed, as
+        /// `BranchStatus.tracksFormerName` says.
+        public var isFormerName: Bool
 
-        public init(name: String, ahead: Int = 0, behind: Int = 0, remote: String? = nil, branchOnRemote: String? = nil) {
+        public init(name: String, ahead: Int = 0, behind: Int = 0, remote: String? = nil, branchOnRemote: String? = nil, isFormerName: Bool = false) {
             self.name = name
             self.ahead = ahead
             self.behind = behind
             self.remote = remote
             self.branchOnRemote = branchOnRemote
+            self.isFormerName = isFormerName
         }
     }
 
@@ -49,33 +53,25 @@ public struct RefRelation: Sendable, Hashable {
     /// out, or nil when there's nothing to push, or git would reject it
     /// because the branch is behind.
     ///
-    /// It keeps off the main branch as `BranchStatus.push(main:)` does. No
-    /// plain push reaches a branch that isn't checked out, so while there's no
-    /// telling which branch is main, one whose upstream has another name has
-    /// no push.
+    /// It goes to its upstream or under its own name as `BranchStatus.push` does.
     ///
     /// - Parameters:
     ///   - branch: The branch's short name.
-    ///   - main: The main branch's full name, as `refs/remotes/origin/main`,
-    ///     or nil when that isn't known.
     ///   - fallback: The remote a first push goes to when git's settings don't
     ///     say, which is where the branch that's checked out goes.
-    public func push(_ branch: String, main: String?, fallback: String?) -> Push? {
+    public func push(_ branch: String, fallback: String?) -> Push? {
         guard let upstream else {
             return (pushRemote ?? fallback).map { .otherBranchFirstTime(branch, remote: $0) }
         }
         guard upstream.ahead > 0, let remote = upstream.remote else { return nil }
-        let onRemote = upstream.branchOnRemote == branch ? nil : upstream.branchOnRemote
-        if let onRemote {
-            guard let main else { return nil }
-            if Ref.isMain(upstream.name, onRemote: onRemote, main: main) {
-                // A branch that tracks the main branch here has `.` for both
-                // of its remotes, which is this repository.
-                return [pushRemote, remote, fallback].compactMap(\.self).first { $0 != "." }
-                    .map { .otherBranchTrackingMain(branch, remote: $0) }
-            }
+        if upstream.isFormerName || upstream.branchOnRemote == branch {
+            let onRemote = upstream.branchOnRemote == branch ? nil : upstream.branchOnRemote
+            return upstream.behind == 0 ? .otherBranch(branch, remote: remote, onRemote: onRemote) : nil
         }
-        return upstream.behind == 0 ? .otherBranch(branch, remote: remote, onRemote: onRemote) : nil
+        // A branch that tracks one here has `.` for both of its remotes, which
+        // is this repository.
+        return [pushRemote, remote, fallback].compactMap(\.self).first { $0 != "." }
+            .map { .otherBranchFirstTime(branch, remote: $0) }
     }
 }
 

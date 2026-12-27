@@ -288,8 +288,8 @@ struct CommitComposerTests {
         #expect(work.composer.note == "\(hash) is on origin/main, so pushing this afterward will need a force push.")
     }
 
-    /// Its next push goes under its own name, and Force Push is off for it
-    /// (decision 206).
+    /// Its next push goes under its own name, where there's nothing to replace
+    /// (decision 205).
     @Test func amendingOnABranchTrackingMainNeedsNone() async throws {
         let work = try await worktree()
         try await git("switch", "--quiet", "--create", "agent/new", "--track", "origin/main", in: work.path)

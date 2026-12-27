@@ -1,19 +1,19 @@
 /// Reads how far the branch checked out in a worktree is from the other
 /// remotes' branches of its name, which it doesn't track, from
-/// `git for-each-ref` over `refs/remotes/*/<name>` (decision 136).
+/// `git for-each-ref` over `refs/remotes/**/<name>` (decision 136).
 public enum BranchCopiesParser {
     /// The format to pass to `git for-each-ref --format`, which compares each
     /// ref with `HEAD`, the branch's tip. Each ref is a line, and its fields
     /// are separated by NUL bytes.
     public static let format = "%(refname)%00%(ahead-behind:HEAD)"
 
-    /// The pattern to pass to `git for-each-ref`. Its `*` matches slashes too,
-    /// so it also finds branches whose names only end in the branch's, which
+    /// The pattern to pass to `git for-each-ref`. Its `**` matches slashes too,
+    /// as a remote's name can have, so it also finds branches whose names only end in the branch's, which
     /// `parse` leaves out.
     ///
     /// - Parameter branch: The branch's full name.
     public static func pattern(for branch: String) -> String {
-        Ref.remoteBranchPrefix + "*/" + Ref.shortName(branch)
+        Ref.remoteBranchPrefix + "**/" + Ref.shortName(branch)
     }
 
     /// - Parameters:
