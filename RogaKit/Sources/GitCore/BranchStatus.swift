@@ -95,16 +95,27 @@ public struct BranchStatus: Sendable, Hashable {
     /// upstream is called something else on the remote, as after Rename
     /// Branch…, pushes to it by that name (decision 120), since a plain `git
     /// push` refuses then under `push.default=simple`, which is git's default.
-    /// A branch whose upstream is the main branch keeps the plain one, which
-    /// refuses, so that `↑` can't put its commits on main, and so does any
-    /// branch while there's no telling which branch is main.
+    ///
+    /// A branch that tracks the main branch, as `git worktree add -b fix
+    /// ../fix origin/main` makes it, is pushed under its own name instead,
+    /// which becomes its upstream, so that `↑` can't put its commits on main
+    /// (decision 205). Being behind main doesn't stop that, since main isn't
+    /// where it goes.
+    ///
+    /// While there's no telling which branch is main, a branch whose upstream
+    /// has another name keeps the plain push, which refuses.
     ///
     /// - Parameter main: The main branch's full name, as
     ///   `refs/remotes/origin/main`, or nil when that isn't known.
     public func push(main: String?) -> Push? {
-        guard let push, push == .toUpstream, let main, let upstream, upstream != main,
-              let remote, let onRemote = upstreamOnRemote, onRemote.hasPrefix(Ref.branchPrefix), onRemote != branch
-        else { return push }
+        guard let main, let upstream else { return push }
+        let nameOnRemote = upstreamOnRemote.map(Ref.shortName) ?? Ref.nameOnItsRemote(upstream)
+        guard nameOnRemote != Ref.shortName(branch) else { return push }
+        if Ref.isMain(upstream, onRemote: nameOnRemote, main: main) {
+            guard let pushRemote else { return push }
+            return ahead > 0 ? .firstTime(remote: pushRemote) : nil
+        }
+        guard push == .toUpstream, let remote, let onRemote = upstreamOnRemote, onRemote.hasPrefix(Ref.branchPrefix) else { return push }
         return .otherBranch(Ref.shortName(branch), remote: remote, onRemote: Ref.shortName(onRemote))
     }
 }
@@ -190,7 +201,8 @@ public enum Pull: Sendable, Hashable {
 public enum Push: Sendable, Hashable {
     /// To the branch's upstream.
     case toUpstream
-    /// To a remote that doesn't have the branch yet, which becomes its upstream.
+    /// Under the branch's own name, to a remote that doesn't have it yet, which
+    /// becomes its upstream, in place of the main branch when it tracks that.
     case firstTime(remote: String)
     /// Overwrites the upstream, unless it has commits that the branch never
     /// had. `--force-if-includes` is there because Roga fetches by itself
@@ -205,6 +217,11 @@ public enum Push: Sendable, Hashable {
     /// A branch other than the one checked out, to a remote that doesn't have it
     /// yet, which becomes its upstream.
     case otherBranchFirstTime(String, remote: String)
+    /// A branch other than the one checked out that tracks the main branch,
+    /// under its own name, which becomes its upstream (decision 205). The
+    /// command names both ends, because git sends a branch given by its name
+    /// alone to its upstream when `push.default` is `upstream`.
+    case otherBranchTrackingMain(String, remote: String)
     /// One tag, by its short name, and no other. `--tags` would push every tag,
     /// and `--follow-tags` leaves lightweight tags behind, which is what Roga
     /// makes. The full name keeps git from pushing a branch with the same name
@@ -219,6 +236,7 @@ public enum Push: Sendable, Hashable {
         case .forceWithLease: ["push", "--force-with-lease", "--force-if-includes"]
         case .otherBranch(let branch, let remote, let onRemote): ["push", remote, onRemote.map { "\(branch):\($0)" } ?? branch]
         case .otherBranchFirstTime(let branch, let remote): ["push", "--set-upstream", remote, branch]
+        case .otherBranchTrackingMain(let branch, let remote): ["push", "--set-upstream", remote, "\(branch):\(branch)"]
         case .tag(let name, let remote): ["push", remote, Ref.tagPrefix + name]
         }
     }

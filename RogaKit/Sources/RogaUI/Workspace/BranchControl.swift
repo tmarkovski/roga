@@ -766,7 +766,7 @@ struct BranchMenuItems: View {
                 .disabled((status.pull == nil && !asks) || branch.isBusy)
             item("Push", icon: .push, action: branch.push)
                 .keyboardShortcut(RepositoryCommands.pushShortcut)
-                .disabled(status.push == nil || branch.isBusy)
+                .disabled(branch.pushToRun == nil || branch.isBusy)
                 .modifierKeyAlternate(.option) {
                     item(isInMenuBar ? "Force Push with Lease…" : "Force push with lease…", icon: .push, action: branch.askToForcePush)
                         .disabled(status.upstream == nil || branch.isBusy)
@@ -1239,10 +1239,11 @@ struct BranchCounts: View {
 
     @ViewBuilder private func pushCount(_ status: BranchStatus) -> some View {
         // While there's something to pull too, that's what comes first.
-        let isNext = isNext && status.push != nil && status.behind == 0
-        let label = BranchCount(icon: .push, text: isNext ? "Push \(status.ahead.formatted())" : status.ahead.formatted(), isOrange: status.push != nil, isFilled: isNext)
+        let canPush = branch.pushToRun != nil
+        let isNext = isNext && canPush && status.behind == 0
+        let label = BranchCount(icon: .push, text: isNext ? "Push \(status.ahead.formatted())" : status.ahead.formatted(), isOrange: canPush, isFilled: isNext)
         Group {
-            if status.push != nil {
+            if canPush {
                 Button(action: branch.push) { label }
                     .buttonStyle(.plain)
             } else {

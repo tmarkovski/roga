@@ -1599,6 +1599,7 @@ final class RepositoryModel {
         branchesOnlyHere = Self.branchesOnlyHere(history.refs.refs)
         remoteOrder = RemoteOrder(configured: remoteNames, hosts: remoteHosts, refs: history.refs.refs)
         reviewMain = Self.reviewMain(history.refs)
+        branch.mainInHistory = history.refs.mainBranchOnRemote
         updateRefRelations(head: history.refs.head)
     }
 

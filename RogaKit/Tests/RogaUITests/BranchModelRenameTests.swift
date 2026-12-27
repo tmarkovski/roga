@@ -47,13 +47,28 @@ extension BranchModelTests {
         #expect(model.branch.undoFinished?.help == "Restore branch name to agent/fix")
     }
 
-    @Test func aBranchTrackingMainKeepsThePlainPush() async throws {
+    /// As `git worktree add -b fix ../fix origin/main` makes it
+    /// (decision 205).
+    @Test func aBranchTrackingMainPushesUnderItsOwnName() async throws {
         let clones = try await clones()
-        try await git("switch", "--quiet", "--create", "feature", "--track", "origin/main", in: clones.work)
+        try await git("switch", "--quiet", "--create", "agent/new", "--track", "origin/main", in: clones.work)
         try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
         let model = try await measuredModel(clones)
         #expect(model.branch.renameNote(for: try startRename(model)) == "This branch still tracks origin/main.")
-        #expect(model.branch.pushToRun == .toUpstream)
+        #expect(model.branch.pushToRun == .firstTime(remote: "origin"))
+        #expect(model.branch.pushHelp == "Push agent/new to origin for the first time\ngit push --set-upstream origin HEAD")
+
+        let main = try await git("rev-parse", "main", in: clones.remote)
+        model.branch.push()
+        await model.branch.running?.value
+        await model.branch.refresh()
+        #expect(model.branch.failure == nil)
+        let mine = try await git("rev-parse", "HEAD", in: clones.work)
+        #expect(try await git("rev-parse", "agent/new", in: clones.remote) == mine)
+        #expect(try await git("rev-parse", "main", in: clones.remote) == main)
+        // It tracks its own branch from here on, so there's nothing left to push.
+        #expect(model.branch.status?.upstream == "refs/remotes/origin/agent/new")
+        #expect(model.branch.status?.ahead == 0)
     }
 
     @Test func aNameAnotherBranchHasIsRefusedAndNothingChanges() async throws {

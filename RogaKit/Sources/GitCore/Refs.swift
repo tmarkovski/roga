@@ -68,6 +68,24 @@ public struct Ref: Sendable, Hashable {
         return String(remoteAndBranch[remoteAndBranch.index(after: slash)...])
     }
 
+    /// Whether a branch's upstream is the main branch: on the remote that says
+    /// which branch is main, on another remote, as `upstream/main` is in a
+    /// fork whose `origin` says it, or here.
+    ///
+    /// - Parameters:
+    ///   - upstream: The upstream's full name.
+    ///   - onRemote: What the upstream is called on its remote, without
+    ///     `refs/heads/`, when git said.
+    ///   - main: The main branch's full name, as `refs/remotes/origin/main`.
+    public static func isMain(_ upstream: String, onRemote: String? = nil, main: String) -> Bool {
+        func branchName(_ name: String) -> String? {
+            name.hasPrefix(branchPrefix) ? shortName(name) : nameOnItsRemote(name)
+        }
+        if upstream == main { return true }
+        guard let mainName = branchName(main) else { return false }
+        return (onRemote ?? branchName(upstream)) == mainName
+    }
+
     /// What jj calls a ref: a remote's branch as its bookmark at the remote,
     /// as in `tm/fix@origin` for `refs/remotes/origin/tm/fix`, and any other
     /// ref by its short name. The remote's name is up to the first slash, as
@@ -142,6 +160,14 @@ public struct RefList: Sendable, Hashable {
     public var remoteMainBranch: Ref? {
         guard let target = remoteHead?.symbolicTarget else { return nil }
         return refs.first { $0.name == target }
+    }
+
+    /// The full name of the main branch on the remote, as
+    /// `refs/remotes/origin/main`, which is the one `MainDistance` compares
+    /// with: `remoteMainBranch`, or without a remote's `HEAD`, the main
+    /// branch's upstream, or the main branch itself when it has none.
+    public var mainBranchOnRemote: String? {
+        remoteMainBranch?.name ?? mainBranch.map { $0.upstream ?? $0.name }
     }
 
     /// The commits that say where the main branch's work is, each once: the

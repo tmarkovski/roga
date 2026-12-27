@@ -204,6 +204,10 @@ struct HistoryMenuTests {
         // It's behind, so git would reject a push.
         #expect(isEnabled("Push feature", in: remote) == false)
         #expect(isEnabled("Fast-forward from origin/feature", in: remote) == true)
+
+        situation.push = .otherBranch("feature", remote: "origin", onRemote: nil)
+        let pushable = try #require(submenu("Remote", in: entries(target(ref: feature), situation, actions: actions)))
+        #expect(isEnabled("Push feature", in: pushable) == true)
     }
 
     @Test func aRemoteBranchHasNothingToPush() {
@@ -219,6 +223,7 @@ struct HistoryMenuTests {
     @Test func theCurrentBranchHasPullPushAndFetch() {
         var situation = situation
         situation.status = BranchStatus(branch: main, upstream: "refs/remotes/origin/main", ahead: 1, behind: 0, remote: "origin")
+        situation.push = .toUpstream
         let all = entries(target(ref: main, commit: head), situation)
         #expect(titles(all) == ["# main", "Pull", "Push", "Fetch", "-", "Create ▸", "Copy ▸"])
         #expect(isEnabled("Pull", in: all) == false)

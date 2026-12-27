@@ -112,9 +112,43 @@ struct BranchStatusTests {
         #expect(status.push(main: "refs/remotes/origin/main") == .toUpstream)
     }
 
-    @Test func aBranchTrackingMainNeverPushesToItByName() {
-        let status = renamed(upstream: "refs/remotes/origin/main", onRemote: "refs/heads/main")
+    /// As `git worktree add -b new ../new origin/main` makes it (decision 205).
+    @Test func aBranchTrackingMainPushesUnderItsOwnName() {
+        var status = renamed(upstream: "refs/remotes/origin/main", onRemote: "refs/heads/main")
+        let push = status.push(main: "refs/remotes/origin/main")
+        #expect(push == .firstTime(remote: "origin"))
+        #expect(push?.arguments == ["push", "--set-upstream", "origin", "HEAD"])
+        // Main isn't where it goes, so being behind it is no reason to wait.
+        status.behind = 3
+        #expect(status.push(main: "refs/remotes/origin/main") == .firstTime(remote: "origin"))
+        status.ahead = 0
+        #expect(status.push(main: "refs/remotes/origin/main") == nil)
+    }
+
+    /// In a fork, `origin/HEAD` says which branch is main, and new branches
+    /// start from the original's.
+    @Test func aBranchTrackingAnotherRemotesMainPushesUnderItsOwnName() {
+        var status = renamed(upstream: "refs/remotes/upstream/main", onRemote: "refs/heads/main")
+        status.remote = "upstream"
+        #expect(status.push(main: "refs/remotes/origin/main") == .firstTime(remote: "origin"))
+    }
+
+    /// As `branch.autoSetupMerge=always` makes one that starts from it.
+    @Test func aBranchTrackingMainHerePushesUnderItsOwnName() {
+        var status = renamed(upstream: "refs/heads/main")
+        status.upstreamOnRemote = nil
+        #expect(status.push(main: "refs/remotes/origin/main") == .firstTime(remote: "origin"))
+        status.pushRemote = nil
         #expect(status.push(main: "refs/remotes/origin/main") == .toUpstream)
+    }
+
+    @Test func mainItselfPushesPlainly() {
+        #expect(status(ahead: 1).push(main: "refs/remotes/origin/main") == .toUpstream)
+        var fork = status(ahead: 1)
+        fork.upstream = "refs/remotes/upstream/main"
+        fork.remote = "upstream"
+        fork.upstreamOnRemote = "refs/heads/main"
+        #expect(fork.push(main: "refs/remotes/origin/main") == .toUpstream)
     }
 
     @Test func aRenamedBranchPushesPlainlyWhileMainIsUnknown() {

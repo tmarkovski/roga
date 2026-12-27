@@ -500,6 +500,9 @@ final class BranchModel {
     @ObservationIgnored var remotesChanged: () -> Void = {}
     /// The names of the repository's remotes, as the menus last read them.
     @ObservationIgnored var remoteNames: () -> [String] = { [] }
+    /// The main branch's full name on the remote, as history's refs have it,
+    /// or nil until those have been read, or when there's no main branch.
+    var mainInHistory: String?
     /// The order the remotes come in, as history has it, which the branch row
     /// names them in.
     var remoteOrder = RemoteOrder([String]())
@@ -1133,14 +1136,29 @@ final class BranchModel {
 
     // MARK: Pushing
 
+    /// The main branch's full name on the remote, which a push keeps other
+    /// branches off (decision 205), or nil while that isn't known. It comes
+    /// from the last time a distance was worked out, for whichever branch,
+    /// since it's the same one, and otherwise from history's refs, as while
+    /// the main branch itself is checked out.
+    private var mainBranch: String? { measuredDistance?.base ?? mainInHistory }
+
     /// What clicking `↑` runs: what the status says, except that a branch
     /// whose upstream is called something else on the remote, as after
-    /// Rename Branch…, pushes to it by that name (decision 120), unless its
-    /// upstream is the main branch. Which branch is main comes from the last
-    /// time that was worked out, for whichever branch, since it's the same
-    /// one.
+    /// Rename Branch…, pushes to it by that name (decision 120), and one that
+    /// tracks the main branch pushes under its own name (decision 205).
     var pushToRun: Push? {
-        status?.push(main: measuredDistance?.base)
+        status?.push(main: mainBranch)
+    }
+
+    /// What Push in the menu of a branch other than the one checked out runs,
+    /// or nil when there's nothing to push or git would reject it.
+    ///
+    /// - Parameters:
+    ///   - name: The branch's full name.
+    ///   - relation: What it tracks, and where git's settings send it.
+    func pushToRun(for name: String, _ relation: RefRelation) -> Push? {
+        relation.push(Ref.shortName(name), main: mainBranch, fallback: status?.pushRemote)
     }
 
     /// Pushes the way clicking `↑` does.
@@ -1280,19 +1298,9 @@ final class BranchModel {
     ///
     /// - Parameters:
     ///   - name: The branch's full name.
-    ///   - upstream: What it tracks, or nil to push it for the first time.
-    ///   - pushRemote: Where git's settings send this branch, if they say,
-    ///     which a first push goes to rather than where the current branch goes.
-    func push(branch name: String, upstream: RefRelation.Upstream?, pushRemote: String? = nil) {
+    ///   - push: What `pushToRun(for:_:)` said to run.
+    func push(branch name: String, by push: Push) {
         let short = Ref.shortName(name)
-        let push: Push
-        if let upstream, let remote = upstream.remote {
-            push = .otherBranch(short, remote: remote, onRemote: upstream.branchOnRemote == short ? nil : upstream.branchOnRemote)
-        } else if upstream == nil, let remote = pushRemote ?? status?.pushRemote {
-            push = .otherBranchFirstTime(short, remote: remote)
-        } else {
-            return
-        }
         run(.pushing, failure: "Can't push \(short)", changesNothing: true, fetchesAfterFailing: true) { [session, worktree] in
             try await session.push(push, in: worktree)
             return "Pushed \(Self.shortened(short))"
@@ -1684,7 +1692,7 @@ final class BranchModel {
     func renameNote(for start: RenameStart) -> String? {
         guard let upstream = start.upstream else { return nil }
         let name = Ref.shortName(upstream)
-        if upstream == measuredDistance?.base { return "This branch still tracks \(name)." }
+        if let mainBranch, Ref.isMain(upstream, main: mainBranch) { return "This branch still tracks \(name)." }
         return "This branch still tracks \(name). Pushes go to that same remote branch."
     }
 

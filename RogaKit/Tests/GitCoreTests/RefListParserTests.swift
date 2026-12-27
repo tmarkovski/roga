@@ -48,6 +48,32 @@ struct RefListParserTests {
         #expect(Ref.nameOnItsRemote("refs/heads/tm/fix") == nil)
     }
 
+    @Test func knowsMainOnAnyRemoteAndHere() {
+        let main = "refs/remotes/origin/main"
+        #expect(Ref.isMain(main, main: main))
+        #expect(Ref.isMain("refs/remotes/upstream/main", main: main))
+        #expect(Ref.isMain("refs/heads/main", main: main))
+        #expect(!Ref.isMain("refs/remotes/origin/fix", main: main))
+        #expect(!Ref.isMain("refs/remotes/origin/tm/main", main: main))
+        // Without a remote, main is the branch here.
+        #expect(Ref.isMain("refs/heads/main", main: "refs/heads/main"))
+        // A remote's name can have a slash, which only git can tell from the branch's.
+        #expect(Ref.isMain("refs/remotes/ana/fork/main", onRemote: "main", main: main))
+        #expect(Ref.isMain("refs/remotes/ana/fork/main", onRemote: "main", main: "refs/remotes/ana/fork/main"))
+    }
+
+    @Test func saysWhereMainIsOnTheRemote() throws {
+        func list(_ refs: Ref...) -> String? { RefList(refs: refs, currentBranch: nil).mainBranchOnRemote }
+        let id = try #require(ObjectID(hex: commit))
+        let onRemote = Ref(name: "refs/remotes/origin/main", target: id)
+        let head = Ref(name: "refs/remotes/origin/HEAD", target: id, symbolicTarget: "refs/remotes/origin/main")
+        #expect(list(try ref("refs/heads/main", upstream: nil), head, onRemote) == "refs/remotes/origin/main")
+        #expect(list(head, onRemote) == "refs/remotes/origin/main")
+        #expect(list(try ref("refs/heads/main", upstream: "refs/remotes/origin/main"), onRemote) == "refs/remotes/origin/main")
+        #expect(list(try ref("refs/heads/master", upstream: nil)) == "refs/heads/master")
+        #expect(list(try ref("refs/heads/fix", upstream: nil)) == nil)
+    }
+
     @Test func knowsAnUpstreamOfAnotherName() throws {
         #expect(try ref("refs/heads/main", upstream: nil).upstreamOfSameName == nil)
         #expect(try ref("refs/heads/fix", upstream: "refs/remotes/origin/tm/fix").upstreamOfSameName == nil)
