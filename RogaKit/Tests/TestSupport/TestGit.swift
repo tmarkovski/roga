@@ -41,3 +41,10 @@ public enum TestGit {
         return try await GitInstallation.locate(configuredPath: nil, searchPath: path)
     }
 }
+
+/// The arguments of the push that deletes a branch from a remote as long as it's
+/// still on the commit its copy in `folder` is on (decision 207).
+public func pushDeleting(_ branch: String, from remote: String = "origin", in folder: String) async throws -> [String] {
+    let tip = try await TestGit.make().text(GitCommand("rev-parse", "refs/remotes/\(remote)/\(branch)", in: folder))
+    return ["push", "--delete", "--force-with-lease=refs/heads/\(branch):\(tip)", remote, "refs/heads/\(branch)"]
+}

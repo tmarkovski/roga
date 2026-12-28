@@ -156,6 +156,9 @@ public enum RepositoryError: Error, Sendable, Hashable, CustomStringConvertible 
     /// have, so a fetch may have brought them in from someone else. Both are by
     /// their full names.
     case notInReflog(branch: String, upstream: String)
+    /// A remote has these branches on other commits than this repository does, so
+    /// they weren't deleted there. They're by the full names of the copies here.
+    case movedOnRemote([String])
 
     public var description: String {
         switch self {
@@ -175,6 +178,10 @@ public enum RepositoryError: Error, Sendable, Hashable, CustomStringConvertible 
             "\(Ref.shortName(name)) isn't in the repository any more."
         case .notInReflog(let branch, let upstream):
             "\(Ref.shortName(upstream)) has commits that aren't in the reflog of \(Ref.shortName(branch)), so they may be someone else's. Pull them first, or if they're yours, force push from a terminal."
+        case .movedOnRemote(let names):
+            names.count == 1
+                ? "\(Ref.shortName(names[0])) has changed on the remote since the last fetch. Fetch, then try again."
+                : "\(names.count.formatted()) branches have changed on the remote since the last fetch. Fetch, then try again."
         }
     }
 }

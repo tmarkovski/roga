@@ -808,15 +808,20 @@ extension BranchModel {
             losing: choice.lostCount,
             stayingOn: keeper
         )
-        // Each switch that's off leaves room for its command.
-        let terminal = choice.deletions.map { TerminalLine.command($0.arguments) }
-            + staying.map { TerminalLine.room($0.arguments) }
+        let message: DialogText? = if case .mergedOnRemotes(let main) = choice.kind {
+            .ofDeletingMergedBranches(deletion, into: main, from: choice.remotes)
+        } else {
+            nil
+        }
         return DialogContent(
             id: "branchChoice",
             title: choice.title,
+            message: message,
             switches: deletion.branches.enumerated().map { index, branch in
                 let others = deletion.branches.filter { $0.ref != branch.ref }
                 let detail: DialogText = switch choice.kind {
+                case .mergedOnRemotes:
+                    .ofDeletingMergedBranch(branch, in: deletion)
                 case _ where branch.place != .local:
                     .ofDeletingRemoteBranch(branch)
                 case .onCommit:
@@ -842,7 +847,8 @@ extension BranchModel {
                 deletion.main.map { "\(code: $0.shortName) is the main branch and will be kept." },
                 .stayingCheckedOut(deletion.checkedOut.map(\.shortName)),
             ].compactMap(\.self)),
-            terminal: terminal,
+            terminal: BranchDeletion.commands(deleting: choice.deletions).map(TerminalLine.command),
+            terminalRoom: BranchDeletion.commands(deleting: deletion.branches).map(TerminalLine.command),
             buttons: [
                 .cancel(cancel),
                 .init(title: "Delete", kind: choice.isDestructive ? .destructive : .primary, isEnabled: !choice.deletions.isEmpty) { [weak self] in
@@ -979,9 +985,6 @@ extension WorktreeDeletionModel {
             losing: deletion.lostCount,
             stayingOn: pending.scope.deletesBranch ? choice.remoteBranch?.shortName : choice.branch?.shortName
         )
-        // Each switch that's off leaves a line for its command.
-        var terminal = deletion.steps.map(TerminalLine.init)
-        terminal += Array(repeating: .blank, count: choice.mostCommands - terminal.count)
         return DialogContent(
             id: "worktreeDeletion",
             title: pending.title,
@@ -990,7 +993,8 @@ extension WorktreeDeletionModel {
             switches: switches,
             cardsAfterSwitches: commits.isEmpty ? [] : [commits],
             note: deletion.lockReason.map { "Lock reason · \($0)" },
-            terminal: terminal,
+            terminal: deletion.steps.map(TerminalLine.init),
+            terminalRoom: choice.deletion(for: choice.widest).steps.map(TerminalLine.init),
             buttons: [
                 .cancel(cancel),
                 .init(title: deletion.isLocked || deletion.hasSubmodules ? "Delete Anyway" : "Delete", kind: deletion.asksFirst ? .destructive : .primary) { [weak self] in self?.confirm() },
@@ -1033,6 +1037,35 @@ extension DialogText {
         if only > 1 { return "\(only.formatted()) commits aren't on any other branch or tag." }
         if deletion.lostCount(sharedBy: ref) > 0 { return "Some of its commits are only on branches in this list." }
         return "Its commits are all on other branches or tags."
+    }
+
+    /// What the dialog for the merged branches that only remotes have says above its
+    /// switches, which is true whatever they say. A branch that has moved since the
+    /// card listed it can have commits that aren't merged, and its switch says so.
+    static func ofDeletingMergedBranches(_ deletion: CommitBranchesDeletion, into main: String, from remotes: [String]) -> DialogText? {
+        var sentences: [DialogText] = []
+        if deletion.lostCount == 0 { sentences.append("Their commits are all in \(code: main).") }
+        sentences.append(remotes.count == 1
+            ? "The branches will be deleted from \(code: remotes[0]) for everyone."
+            : "The branches will be deleted from their remotes for everyone.")
+        if deletion.branches.contains(where: { $0.lastCommit?.isYours != true }) {
+            sentences.append("Branches whose last commit isn't yours start switched off.")
+        }
+        return .sentences(sentences)
+    }
+
+    /// What a switch says for one of those branches: any commits that would go
+    /// with it, and whose its latest commit is.
+    static func ofDeletingMergedBranch(_ branch: BranchDeletion, in deletion: CommitBranchesDeletion, now: Date = Date()) -> DialogText {
+        var sentences: [DialogText] = []
+        if deletion.lostCount(onlyBy: branch.ref) > 0 || deletion.lostCount(sharedBy: branch.ref) > 0 {
+            sentences.append(.ofDeletingOneOf(branch.ref, in: deletion))
+        }
+        if let commit = branch.lastCommit {
+            let when = commit.date.map { " " + RefDates.relative($0, now: now) } ?? ""
+            sentences.append("Last commit\(when) by \(commit.isYours ? "you" : commit.author)")
+        }
+        return .sentences(sentences) ?? .ofDeletingRemoteBranch(branch)
     }
 
     /// What a switch for deleting a remote branch says.

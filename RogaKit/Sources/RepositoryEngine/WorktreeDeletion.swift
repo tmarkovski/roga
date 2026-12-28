@@ -54,11 +54,6 @@ public struct WorktreeDeletion: Sendable, Hashable {
             Scope(deletesBranch: branch != nil, deletesRemoteBranch: remoteBranch != nil)
         }
 
-        /// How many commands the scope that goes furthest runs.
-        public var mostCommands: Int {
-            deletion(for: widest).steps.count
-        }
-
         /// Whether someone should see this before anything happens. With something
         /// to choose, they always do. A deletion that git will refuse needs no
         /// question.
@@ -249,9 +244,9 @@ public struct WorktreeDeletion: Sendable, Hashable {
         // lists it, but it's jj's to take away, not the workspace's files.
         let ignored = jjWorkspace == nil ? changes.ignored : changes.ignored.filter { $0 != ".jj" && !$0.hasPrefix(".jj/") }
 
-        let branchDeletion = try await deletion(of: branch, in: directory, git: git)
-        let remoteDeletion = try await deletion(of: remoteBranch, in: directory, git: git)
         let refs = branch == nil ? [] : try await RefsLoader.load(git: git, in: directory).refs
+        let branchDeletion = try await deletion(of: branch, among: refs, in: directory, git: git)
+        let remoteDeletion = try await deletion(of: remoteBranch, among: refs, in: directory, git: git)
         let whatStays = WorktreeDeletion(
             worktree: path,
             isRefused: worktree.isMain,
@@ -324,9 +319,10 @@ public struct WorktreeDeletion: Sendable, Hashable {
 
     /// The step for a branch or remote branch. The commits were counted for the
     /// whole deletion, so there's nothing for this to say about them.
-    private static func deletion(of name: String?, in directory: String, git: Git) async throws -> BranchDeletion? {
+    private static func deletion(of name: String?, among refs: [Ref], in directory: String, git: Git) async throws -> BranchDeletion? {
         guard let name else { return nil }
-        return BranchDeletion(ref: name, place: try await BranchDeletion.place(of: name, in: directory, git: git), isCheckedOut: false, lostCount: 0, lost: [])
+        guard let ref = refs.first(where: { $0.name == name }) else { throw RepositoryError.noSuchRef(name) }
+        return BranchDeletion(ref: name, place: try await BranchDeletion.place(of: name, in: directory, git: git), tip: ref.peeled, isCheckedOut: false, lostCount: 0, lost: [])
     }
 
     /// Lists what's in a worktree that git can't bring back. `--ignore-submodules`

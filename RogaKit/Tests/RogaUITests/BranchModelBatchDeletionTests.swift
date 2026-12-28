@@ -32,7 +32,8 @@ extension BranchModelTests {
         try flip(0, model)
         dialog = try choiceDialog(model)
         #expect(dialog.cardsAfterSwitches.first?.first == .heading("1 commit stays on tm/one", isLost: false))
-        #expect(dialog.terminal == [.command(["branch", "-D", "tm/two"]), .room(["branch", "-D", "tm/one"])])
+        #expect(dialog.terminal == [.command(["branch", "-D", "tm/two"])])
+        #expect(dialog.terminalRoom == [.command(["branch", "-D", "tm/one"]), .command(["branch", "-D", "tm/two"])])
 
         try flip(0, model)
         model.branch.confirmBranchChoice()

@@ -162,6 +162,9 @@ final class RefsModel {
     /// thousands of branches, and the card asks for them on every step of the
     /// arrow keys.
     @ObservationIgnored private var grouped: (sort: Sort, filter: String, collapsed: Set<String>, listed: Set<String>, rows: BranchRows)?
+    /// The latest merged branches that only remotes have, for the same reason.
+    @ObservationIgnored private var mergedOnRemotes: [RemoteCopy]?
+
     init(session: RepositorySession, worktree: String) {
         self.session = session
         self.worktree = worktree
@@ -201,6 +204,7 @@ final class RefsModel {
         }
         sorted = nil
         grouped = nil
+        mergedOnRemotes = nil
         // A picked branch that's gone, as one just deleted is, isn't picked.
         if !picked.isEmpty, case .loaded(let details) = new {
             let names = Set(details.branches.map(\.name))
@@ -219,6 +223,29 @@ final class RefsModel {
 
     static func deletableMergedBranches(in details: RefDetails) -> [BranchDetails] {
         details.branches.filter { $0.isMerged && $0.worktree == nil && $0.name != details.currentBranch }
+    }
+
+    /// The remotes' copies of the merged branches that nothing here has or tracks,
+    /// which the button on the Only on remotes heading deletes (decision 207), from
+    /// the lists as git gave them rather than as the filter leaves them.
+    var deletableMergedOnRemotes: [RemoteCopy] {
+        guard case .loaded(let details) = content else { return [] }
+        if let mergedOnRemotes { return mergedOnRemotes }
+        let merged = Self.deletableMergedOnRemotes(in: details)
+        mergedOnRemotes = merged
+        return merged
+    }
+
+    /// A branch counts when its row says `merged`, which is when it's merged on
+    /// every remote that has it. A remote that isn't configured any more has
+    /// nothing to delete from.
+    static func deletableMergedOnRemotes(in details: RefDetails) -> [RemoteCopy] {
+        let configured = Set(details.remotes.filter { $0.address != nil }.map(\.name))
+        return BranchLine.lines(of: details).onlyOnRemotes
+            .filter(\.isMerged)
+            .flatMap(\.copies)
+            .filter { configured.contains($0.remote) }
+            .sorted { $0.name < $1.name }
     }
 
     /// Lists the worktree's submodules again, and then reads how each one's

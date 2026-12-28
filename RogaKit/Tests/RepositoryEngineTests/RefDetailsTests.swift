@@ -165,6 +165,9 @@ struct RefDetailsTests {
         try await TestGit.make().run(GitCommand("clone", "--quiet", server, clone))
         // Another remote's main branch isn't merged, however far behind it is.
         try await runGit("update-ref", "refs/remotes/fork/main", "origin/main~1", in: clone)
+        // Neither is one with another name that the remote's HEAD names.
+        try await runGit("update-ref", "refs/remotes/fork/develop", "origin/done", in: clone)
+        try await runGit("symbolic-ref", "refs/remotes/fork/HEAD", "refs/remotes/fork/develop", in: clone)
         // later is merged on the server after the clone, and the clone fetches
         // without pulling, so its main is behind origin/main.
         try await runGit("switch", "--quiet", "--create", "later", in: server)
@@ -182,6 +185,7 @@ struct RefDetailsTests {
         #expect(try !branch("origin/open").isMerged)
         #expect(try !branch("origin/main").isMerged)
         #expect(try !branch("fork/main").isMerged)
+        #expect(try !branch("fork/develop").isMerged)
     }
 
     @Test func saysWhenTheWorktreeThatHasABranchIsLocked() async throws {

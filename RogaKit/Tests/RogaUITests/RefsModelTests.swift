@@ -52,6 +52,31 @@ struct RefsModelTests {
         #expect(sorted.tags.map(\.shortName) == ["v2", "v1", "undated"])
     }
 
+    /// Only branches whose row under Only on remotes says `merged` go with the
+    /// button on its heading (decision 207).
+    @Test func deletesMergedBranchesOnlyFromRemotesThatHaveThemAlone() {
+        func merged(_ name: String, on remote: String = "origin") -> RemoteBranchDetails {
+            var branch = remoteBranch(name, on: remote)
+            branch.isMerged = true
+            return branch
+        }
+        var tracking = branch("tracking")
+        tracking.upstream = "refs/remotes/origin/tracked"
+        let details = RefDetails(
+            branches: [tracking, branch("same")],
+            remotes: [
+                RemoteDetails(name: "fork", address: "fork.example.com", branches: [merged("both", on: "fork"), remoteBranch("one-of-two", on: "fork")]),
+                RemoteDetails(name: "origin", address: "origin.example.com", branches: [
+                    merged("zed"), merged("both"), merged("one-of-two"), merged("same"), merged("tracked"), remoteBranch("open"),
+                ]),
+                RemoteDetails(name: "removed", branches: [merged("old", on: "removed")]),
+            ]
+        )
+        #expect(RefsModel.deletableMergedOnRemotes(in: details).map(\.name) == [
+            "refs/remotes/fork/both", "refs/remotes/origin/both", "refs/remotes/origin/zed",
+        ])
+    }
+
     @Test func tagsAndStashesGoAwayWhenThereAreNoneAndAFilterHidesAnyEmptySection() {
         for section in [RefsModel.Section.tags, .stashes] {
             #expect(!section.isShown(count: 0, isFiltering: false))

@@ -46,10 +46,11 @@ enum RefDetailsLoader {
             remotes[index].host = RemoteHost(url: url)
         }
         // A remote's own main branch isn't merged into the main branch, however
-        // far behind it is, and neither is another remote's of the same name.
+        // far behind it is, and neither is another remote's of the same name, or
+        // whichever one a remote's `HEAD` names.
         let main = refs.mainBranch
         let mainName = main.flatMap { $0.kind == .branch ? $0.shortName : nil }
-        let mainRefs = Set([main?.name, main?.upstream, refs.remoteMainBranch?.name].compactMap(\.self))
+        let mainRefs = Set([main?.name, main?.upstream, refs.remoteMainBranch?.name].compactMap(\.self) + refs.refs.compactMap(\.symbolicTarget))
         for remote in remotes.indices {
             for index in remotes[remote].branches.indices {
                 let branch = remotes[remote].branches[index]

@@ -16,6 +16,10 @@ public struct BranchDeletion: Sendable, Hashable {
     /// The branch's full name.
     public var ref: String
     public var place: Place
+    /// The commit it was on when someone was asked about it, as far as this
+    /// repository knows. A remote only deletes its branch while it's still on
+    /// this one (decision 207).
+    public var tip: ObjectID
     /// Whether a worktree has the branch checked out, which git refuses to
     /// delete.
     public var isCheckedOut: Bool
@@ -24,6 +28,8 @@ public struct BranchDeletion: Sendable, Hashable {
     public var lostCount: Int
     /// The newest of those commits.
     public var lost: [ObjectID]
+    /// Its latest commit, when that was asked for.
+    public var lastCommit: LastCommit? = nil
 
     public var shortName: String { Ref.shortName(ref) }
 
@@ -47,9 +53,9 @@ public struct BranchDeletion: Sendable, Hashable {
     /// refuses a branch whose commits are safe on another branch.
     public var arguments: [String] {
         switch place {
-        case .local: ["branch", "-D"] + Self.safe(shortName)
-        case .remote(let remote, let branch): ["push", "--delete", remote, Ref.branchPrefix + branch]
-        case .leftBehind: Self.deletingCopy(of: shortName)
+        case .local: ["branch", "-D"] + Self.safe([shortName])
+        case .remote(let remote, _): Self.push(deleting: [self], from: remote)
+        case .leftBehind: Self.deletingCopies(of: [shortName])
         }
     }
 
@@ -59,9 +65,11 @@ public struct BranchDeletion: Sendable, Hashable {
     ///   - name: The full name of the branch or remote branch.
     ///   - limit: The most commits to list.
     static func prepare(ref name: String, limit: Int, in worktree: String, worktrees: [Worktree], git: Git) async throws -> BranchDeletion {
+        let refs = try await RefsLoader.load(git: git, in: worktree).refs
+        guard let ref = refs.first(where: { $0.name == name }) else { throw RepositoryError.noSuchRef(name) }
         let lost = try await LostCommits.find(
             from: [name],
-            leaving: try await LostCommits.leaving([name], in: worktree, git: git),
+            leaving: LostCommits.leaving([name], among: refs),
             keeping: ["--all"],
             limit: limit,
             in: worktree,
@@ -70,6 +78,7 @@ public struct BranchDeletion: Sendable, Hashable {
         return BranchDeletion(
             ref: name,
             place: try await place(of: name, in: worktree, git: git),
+            tip: ref.peeled,
             isCheckedOut: worktrees.contains { $0.branch == name },
             lostCount: lost.count,
             lost: lost.newest
@@ -90,37 +99,22 @@ public struct BranchDeletion: Sendable, Hashable {
         return remotes.contains(remote) ? .remote(remote, branch: String(short.dropFirst(remote.count + 1))) : .leftBehind
     }
 
-    /// Deletes the branch. When a remote no longer has it, because someone else
-    /// deleted it first, git refuses and leaves this repository's copy until a
-    /// fetch prunes it, so that copy is what's left to delete.
+    /// Deletes the branch, as `run(_:in:git:)` deletes several.
     func run(in worktree: String, git: Git) async throws {
-        do {
-            _ = try await git.run(RemoteCommands.asked(arguments, in: worktree))
-        } catch {
-            guard case .remote(let remote, let branch) = place, await Self.isGone(branch, from: remote, in: worktree, git: git) else { throw error }
-            _ = try await git.run(RemoteCommands.asked(Self.deletingCopy(of: shortName), in: worktree))
-        }
+        if let error = await Self.run([self], in: worktree, git: git).error { throw error }
     }
 
-    /// Whether a remote answers that it has no such branch, rather than not
-    /// answering, which `git ls-remote --exit-code` tells apart by its status.
-    private static func isGone(_ branch: String, from remote: String, in worktree: String, git: Git) async -> Bool {
-        var command = RemoteCommands.asked(["ls-remote", "--exit-code", remote, Ref.branchPrefix + branch], in: worktree)
-        command.successStatuses = [0, 2]
-        return (try? await git.run(command).status) == 2
-    }
-
-    /// `-r` deletes this repository's copy of a remote branch, whatever `-d` would
-    /// say about its commits.
-    private static func deletingCopy(of shortName: String) -> [String] {
-        ["branch", "-d", "-r"] + safe(shortName)
+    /// `-r` deletes this repository's copies of remote branches, whatever `-d` would
+    /// say about their commits.
+    static func deletingCopies(of shortNames: [String]) -> [String] {
+        ["branch", "-d", "-r"] + safe(shortNames)
     }
 
     /// A ref can be named like an option, even if git won't create a branch with
     /// such a name. Only those get `--end-of-options`, so that the dialog shows the
     /// command as someone would type it.
-    private static func safe(_ shortName: String) -> [String] {
-        shortName.hasPrefix("-") ? ["--end-of-options", shortName] : [shortName]
+    private static func safe(_ shortNames: [String]) -> [String] {
+        shortNames.contains { $0.hasPrefix("-") } ? ["--end-of-options"] + shortNames : shortNames
     }
 }
 
@@ -183,11 +177,14 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
     ///     they are now, leaving out any that are gone.
     ///   - keepingMain: Whether the main branch stays when it's among them, in
     ///     `main` rather than `branches`.
+    ///   - namingAuthors: Whether to read each branch's latest commit, for a dialog
+    ///     that says whose it is.
     ///   - limit: The most commits to list.
     static func prepare(
         branches names: [String],
         on commit: ObjectID?,
         keepingMain: Bool = false,
+        namingAuthors: Bool = false,
         limit: Int,
         in worktree: String,
         worktrees: [Worktree],
@@ -198,12 +195,17 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
         let list = try await refList
         let refs = list.refs
         let remotes = Set(try await remoteAddresses.keys)
-        let here = Set(refs.filter { ref in commit.map { ref.peeled == $0 } ?? true }.map(\.name))
+        let here = Dictionary(
+            refs.filter { ref in commit.map { ref.peeled == $0 } ?? true }.map { ($0.name, $0.peeled) },
+            uniquingKeysWith: { first, _ in first }
+        )
 
-        let all = names.filter(here.contains).map { name in
-            BranchDeletion(
+        let all = names.compactMap { name -> BranchDeletion? in
+            guard let tip = here[name] else { return nil }
+            return BranchDeletion(
                 ref: name,
                 place: BranchDeletion.place(of: name, amongRemotes: remotes),
+                tip: tip,
                 isCheckedOut: worktrees.contains { $0.branch == name },
                 lostCount: 0,
                 lost: []
@@ -225,6 +227,11 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
         if branches.count == 1 {
             branches[0].lostCount = lost.count
             branches[0].lost = lost.newest
+        }
+        if namingAuthors {
+            let email = try await CommitIdentityCommands.read(git: git, in: worktree).email?.value
+            let commits = try await LastCommit.load(of: branches.map(\.ref), yourEmail: email, in: worktree, git: git)
+            for index in branches.indices { branches[index].lastCommit = commits[branches[index].ref] }
         }
         let going = Set(branches.map(\.ref))
         var lostBy: [Set<String>: Int] = lost.count > 0 ? [going: lost.count] : [:]
@@ -335,11 +342,6 @@ struct LostCommits {
 
     /// Adds the symbolic refs that point to refs that are going. One such as
     /// `origin/HEAD` goes when its branch goes, so it doesn't keep the commits.
-    static func leaving(_ names: [String], in directory: String, git: Git) async throws -> [String] {
-        leaving(names, among: try await RefsLoader.load(git: git, in: directory).refs)
-    }
-
-    /// The same, for someone who has already listed the refs.
     static func leaving(_ names: [String], among refs: [Ref]) -> [String] {
         names + refs.filter { $0.symbolicTarget.map(names.contains) ?? false }.map(\.name)
     }

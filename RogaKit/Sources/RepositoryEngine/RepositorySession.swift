@@ -826,7 +826,7 @@ public actor RepositorySession {
     /// for it and it may be on a slow connection, and it can run again as soon
     /// as Roga next has a reason to fetch. One that someone asked for runs to its
     /// end.
-    func withoutAFetch(_ work: () async throws -> Void) async throws {
+    func withoutAFetch<Result: Sendable>(_ work: () async throws -> Result) async rethrows -> Result {
         await stopFetching()
         runningWithoutAFetch += 1
         defer {
@@ -837,7 +837,7 @@ public actor RepositorySession {
                 for fetch in waiting { fetch.resume() }
             }
         }
-        try await work()
+        return try await work()
     }
 
     /// Returns once no fetch is running, stopping any that Roga started by
@@ -994,6 +994,8 @@ public actor RepositorySession {
     ///     on different commits, which are taken wherever they are now.
     ///   - keepingMain: Whether the main branch stays when it's among them, as it
     ///     does when several branches are deleted together (decision 121).
+    ///   - namingAuthors: Whether to read each branch's latest commit too, for a
+    ///     dialog that says whose it is (decision 207).
     ///   - limit: The most commits to list of those deleting all of them would lose.
     ///   - worktree: The worktree's folder.
     @concurrent
@@ -1001,6 +1003,7 @@ public actor RepositorySession {
         branches names: [String],
         on commit: ObjectID?,
         keepingMain: Bool = false,
+        namingAuthors: Bool = false,
         limit: Int,
         in worktree: String
     ) async throws -> CommitBranchesDeletion {
@@ -1008,6 +1011,7 @@ public actor RepositorySession {
             branches: names,
             on: commit,
             keepingMain: keepingMain,
+            namingAuthors: namingAuthors,
             limit: limit,
             in: worktree,
             worktrees: try await worktrees(),
@@ -1018,11 +1022,22 @@ public actor RepositorySession {
     /// Deletes a branch. Deleting one from a remote first stops any fetch that's
     /// running, because that fetch could bring the branch's copy back.
     ///
-    /// - Throws: `GitError` when git refuses, which says why.
+    /// - Throws: `GitError` when git refuses, which says why, or
+    ///   `RepositoryError.movedOnRemote` when the remote has it on another commit
+    ///   than this repository does.
     public func delete(_ deletion: BranchDeletion, in worktree: String) async throws {
-        guard case .remote = deletion.place else { return try await deletion.run(in: worktree, git: git) }
-        try await withoutAFetch {
-            try await deletion.run(in: worktree, git: git)
+        if let error = await delete([deletion], in: worktree).error { throw error }
+    }
+
+    /// Deletes several branches, the ones here first and then each remote's in one
+    /// push, stopping at the first refusal (decision 207). As for one branch, a
+    /// remote's are deleted without a fetch running.
+    public func delete(_ deletions: [BranchDeletion], in worktree: String) async -> DeletedBranches {
+        guard deletions.contains(where: \.reachesRemote) else {
+            return await BranchDeletion.run(deletions, in: worktree, git: git)
+        }
+        return await withoutAFetch {
+            await BranchDeletion.run(deletions, in: worktree, git: git)
         }
     }
 
