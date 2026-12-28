@@ -18,7 +18,7 @@ public struct BranchDeletion: Sendable, Hashable {
     public var place: Place
     /// The commit it was on when someone was asked about it, as far as this
     /// repository knows. A remote only deletes its branch while it's still on
-    /// this one (decision 207).
+    /// this one (decision 209).
     public var tip: ObjectID
     /// Whether a worktree has the branch checked out, which git refuses to
     /// delete.
@@ -252,7 +252,7 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
     /// Finds out what deleting merged branches from their remotes would come to, with
     /// the latest commit on each, which the dialog names. None of them loses anything,
     /// since it leaves out any that isn't merged on a remote any more, as one that
-    /// has moved since it was listed may not be (decision 207).
+    /// has moved since it was listed may not be (decision 209).
     ///
     /// - Parameter names: The full names of the copies here.
     static func prepare(mergedOnRemotes names: [String], in worktree: String, git: Git) async throws -> CommitBranchesDeletion {

@@ -186,7 +186,7 @@ public struct RemoteBranchDetails: Sendable, Hashable {
     /// Whether it's merged in the main branch on its own remote too, rather
     /// than only in the one here, which may not have been pushed there. Only
     /// then does nobody lose a commit when it's deleted from that remote
-    /// (decision 207). It's never true of a copy of something other than the
+    /// (decision 209). It's never true of a copy of something other than the
     /// remote's branch of its name, as a pull request's is.
     public var isMergedOnRemote: Bool
 

@@ -164,7 +164,7 @@ public struct RefList: Sendable, Hashable {
     /// The main branch as one remote has it: the branch that the remote's `HEAD`
     /// names, the one with the main branch's name, and the main branch's upstream when
     /// it's on that remote. Other remotes' don't count, since deleting a branch from
-    /// one would take commits that only another has (decision 207).
+    /// one would take commits that only another has (decision 209).
     public func mainBranches(on remote: String) -> [Ref] {
         guard let main = mainBranch else { return [] }
         // Without a local one, main is the branch that `remoteHead` names.

@@ -36,7 +36,7 @@ public struct DeletedBranches: Sendable {
     }
 }
 
-/// Deleting several branches together (decision 207). The ones here go one at a
+/// Deleting several branches together (decision 209). The ones here go one at a
 /// time, and then each remote's go in one push, since every push has to connect
 /// to the remote again.
 extension BranchDeletion {

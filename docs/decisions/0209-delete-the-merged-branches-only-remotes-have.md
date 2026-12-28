@@ -1,4 +1,4 @@
-# 207. Delete the merged branches only remotes have, and only as they were last fetched
+# 209. Delete the merged branches only remotes have, and only as they were last fetched
 
 Accepted on 2026-12-28. It gives the Only on remotes heading of the refs card the button that [decision 119](0119-branches-on-one-line-and-what-the-pointer-lights-up.md) put on Branches. It also changes what deleting any branch from a remote runs, from [decision 38](0038-one-delete-on-a-commit-with-its-branches-in-the-dialog.md) and [decision 121](0121-delete-a-folder-of-branches-or-the-branches-picked.md).
 

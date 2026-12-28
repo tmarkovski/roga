@@ -1017,7 +1017,7 @@ public actor RepositorySession {
 
     /// Finds out what deleting merged branches from their remotes would come to,
     /// without changing anything. It leaves out any that has moved since it was
-    /// listed and isn't merged there any more (decision 207).
+    /// listed and isn't merged there any more (decision 209).
     ///
     /// - Parameters:
     ///   - names: The full names of the copies here, as in
@@ -1039,7 +1039,7 @@ public actor RepositorySession {
     }
 
     /// Deletes several branches, the ones here first and then each remote's in one
-    /// push (decision 207). git refusing one here stops everything after it, but a
+    /// push (decision 209). git refusing one here stops everything after it, but a
     /// remote refusing some of its own doesn't stop the others. As for one branch, a
     /// remote's are deleted without a fetch running.
     ///

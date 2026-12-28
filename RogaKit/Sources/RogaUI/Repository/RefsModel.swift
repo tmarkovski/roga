@@ -226,7 +226,7 @@ final class RefsModel {
     }
 
     /// The remotes' copies of the merged branches that nothing here has or tracks,
-    /// which the button on the Only on remotes heading deletes (decision 207), from
+    /// which the button on the Only on remotes heading deletes (decision 209), from
     /// the lists as git gave them rather than as the filter leaves them.
     var deletableMergedOnRemotes: [RemoteCopy] {
         guard case .loaded(let details) = content else { return [] }

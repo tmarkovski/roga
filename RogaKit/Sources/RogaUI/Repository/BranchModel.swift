@@ -318,7 +318,7 @@ final class BranchModel {
             case merged(into: String)
             /// The merged branches that the button on the Only on remotes
             /// heading deletes, with the main branch's short name (decision
-            /// 207).
+            /// 209).
             case mergedOnRemotes(into: String)
             /// The local branches in a folder of the refs card, from the folder's
             /// menu, with the folder's path, as in `tm/`.
@@ -342,7 +342,7 @@ final class BranchModel {
         /// telling then which name to keep, so nothing starts on. Of the branches
         /// merged on remotes, only the ones that look like finished work of yours
         /// start on, since someone may still be using the rest, and those come
-        /// first, so that a long list opens on what's going (decision 207).
+        /// first, so that a long list opens on what's going (decision 209).
         init(deletion: CommitBranchesDeletion, commits: [ListedCommit], kind: Kind = .onCommit) {
             self.deletion = deletion
             self.commits = commits
@@ -1515,7 +1515,7 @@ final class BranchModel {
     }
 
     /// Asks which of the merged branches that only remotes have should go, from the
-    /// button on the Only on remotes heading (decision 207). The dialog says whose
+    /// button on the Only on remotes heading (decision 209). The dialog says whose
     /// the latest commit on each is, and starts with yours.
     ///
     /// - Parameters:
@@ -1600,7 +1600,7 @@ final class BranchModel {
 
     /// Deletes what was picked. Remotes go last, so that git refusing a branch here
     /// stops everything before anyone else sees a change, and each remote's branches
-    /// go in one push (decision 207).
+    /// go in one push (decision 209).
     func confirmBranchChoice() {
         guard let choice = branchChoice, !choice.deletions.isEmpty else { return }
         branchChoice = nil

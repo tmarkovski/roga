@@ -423,7 +423,7 @@ struct RefsCard: View {
     }
 
     /// The button on the Only on remotes heading that deletes the merged
-    /// branches there, while there are any (decision 207). A jj workspace has
+    /// branches there, while there are any (decision 209). A jj workspace has
     /// none, as on Branches.
     private var deleteMergedOnRemotesCommand: SectionCommand? {
         guard !model.isJJWorkspace else { return nil }
@@ -1066,7 +1066,7 @@ private struct RefsNote: View {
 }
 
 /// A command on a section's heading: on Branches and Only on remotes, Delete
-/// Merged… while there are merged branches to delete (decisions 119 and 207).
+/// Merged… while there are merged branches to delete (decisions 119 and 209).
 /// It's in words while there's room, as the buttons on the headings of
 /// uncommitted files are, and an icon when there isn't (decision 125).
 struct SectionCommand {

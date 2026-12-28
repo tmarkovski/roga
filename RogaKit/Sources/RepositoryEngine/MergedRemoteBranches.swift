@@ -2,7 +2,7 @@ import GitCore
 import GitRunner
 
 /// Finds the remotes' branches that can go without anyone losing a commit, because
-/// the main branch on the same remote has all of theirs (decision 207).
+/// the main branch on the same remote has all of theirs (decision 209).
 enum MergedRemoteBranches {
     /// It leaves out the main branches, the branches on the commit that one of those
     /// is on, and the copies of something other than the remote's branch of their

@@ -53,7 +53,7 @@ struct RefsModelTests {
     }
 
     /// Only branches whose row under Only on remotes says `merged` go with the
-    /// button on its heading (decision 207).
+    /// button on its heading (decision 209).
     @Test func deletesMergedBranchesOnlyFromRemotesThatHaveThemAlone() {
         func merged(_ name: String, on remote: String = "origin", onlyHere: Bool = false) -> RemoteBranchDetails {
             var branch = remoteBranch(name, on: remote)

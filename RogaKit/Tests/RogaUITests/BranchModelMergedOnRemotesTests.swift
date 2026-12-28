@@ -8,7 +8,7 @@ import Testing
 @testable import RogaUI
 
 /// Deleting the merged branches that only remotes have, from the button on the Only
-/// on remotes heading (decision 207).
+/// on remotes heading (decision 209).
 extension BranchModelTests {
     /// Merges branches into `main` on the remote from the clone, each with a commit
     /// by someone, and leaves them only on the remote.

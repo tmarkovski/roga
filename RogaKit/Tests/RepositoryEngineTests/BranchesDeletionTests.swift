@@ -6,7 +6,7 @@ import Testing
 @testable import RepositoryEngine
 
 /// Deleting several branches together, and what a remote does with the ones that
-/// aren't as this repository last saw them (decision 207).
+/// aren't as this repository last saw them (decision 209).
 extension BranchDeletionTests {
     /// Pushes branches from `main` with a commit of their own each, which the clone
     /// then has only as remote branches.

@@ -203,7 +203,7 @@ struct RefDetailsTests {
     }
 
     /// The full names of the remote branches that are merged, and of the ones that
-    /// can go without anyone losing a commit (decision 207).
+    /// can go without anyone losing a commit (decision 209).
     func merged(_ clone: String) async throws -> (here: [String], onRemotes: [String]) {
         let branches = try await openSession(clone).refDetails(in: clone).remotes.flatMap(\.branches)
         func names(_ picked: [RemoteBranchDetails]) -> [String] { picked.map { String($0.name.dropFirst(Ref.remoteBranchPrefix.count)) } }
