@@ -32,6 +32,11 @@ public struct BranchStatus: Sendable, Hashable {
     /// The other remotes' branches of its name, which it doesn't track, and
     /// how far it is from each (decision 136).
     public var copies: [Copy]
+    /// Whether the branch has had every commit on the remote branch it pushes
+    /// to, so that what it's missing there was left behind by a rebase, an amend
+    /// or a reset here. It's only looked up once the two have diverged, and it's
+    /// false for a branch that may be the main one (decision 207).
+    public var hasHadRemoteCommits: Bool
 
     /// A remote's branch of the branch's name that the branch doesn't track.
     public struct Copy: Sendable, Hashable {
@@ -63,7 +68,8 @@ public struct BranchStatus: Sendable, Hashable {
         pullRebase: String? = nil,
         upstreamOnRemote: String? = nil,
         tracksFormerName: Bool = false,
-        copies: [Copy] = []
+        copies: [Copy] = [],
+        hasHadRemoteCommits: Bool = false
     ) {
         self.branch = branch
         self.upstream = upstream
@@ -76,6 +82,7 @@ public struct BranchStatus: Sendable, Hashable {
         self.upstreamOnRemote = upstreamOnRemote
         self.tracksFormerName = tracksFormerName
         self.copies = copies
+        self.hasHadRemoteCommits = hasHadRemoteCommits
     }
 
     /// Whether git would have to combine the branch with its upstream to pull,
@@ -148,6 +155,22 @@ public struct BranchStatus: Sendable, Hashable {
             ? .forceFormerName(Ref.shortName(branch), remote: destination.remote, onRemote: destination.name, replacing: commit)
             : .forceOwnName(Ref.shortName(branch), remote: destination.remote, setsUpstream: upstream == nil || tracksAnotherBranch)
     }
+
+    /// Whether Force Push is one of the ways on from here, because the branch and
+    /// the remote branch it pushes to each have commits the other doesn't, so
+    /// that git would reject a plain push (decision 207).
+    public var canChooseForcePush: Bool {
+        guard push == nil, let destination = pushDestination, destination.copy != nil else { return false }
+        return destination.ahead > 0 && destination.behind > 0
+    }
+
+    /// Whether Force Push is what comes next, because the branch was rewritten
+    /// after it was pushed, as by a rebase (decision 207).
+    public var needsForcePush: Bool { canChooseForcePush && hasHadRemoteCommits }
+
+    /// Whether a pull would only bring back what a rewrite left behind. It isn't
+    /// so for a branch that pulls from another one than it pushes to.
+    public var pullBringsBackOldCommits: Bool { needsForcePush && pushDestination?.copy == upstream }
 
     /// Whether its upstream has the branch's name where it is.
     private var upstreamHasItsName: Bool {

@@ -214,3 +214,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [204](0204-number-releases-by-year-and-month.md) | Number releases by year and month, and end the beta | Accepted |
 | [205](0205-push-a-branch-under-its-own-name-unless-it-was-renamed.md) | Push a branch under its own name, unless it was renamed | Accepted |
 | [206](0206-force-push-only-over-the-branchs-own-remote-branch.md) | Force push only over the branch's own remote branch | Accepted |
+| [207](0207-offer-a-force-push-once-a-branch-has-diverged.md) | Offer a force push once a branch has diverged | Accepted |

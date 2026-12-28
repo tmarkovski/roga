@@ -105,7 +105,8 @@ extension BranchModelTests {
         #expect(model.branch.status?.upstream == "refs/remotes/origin/main")
         #expect(model.branch.canForcePush)
         #expect(model.branch.pushToRun == nil)
-        #expect(model.branch.pushHelp == "agent/new is behind origin/agent/new. Click for pull and push options.")
+        #expect(model.branch.status?.needsForcePush == true)
+        #expect(model.branch.pushHelp == "Force push agent/new to origin/agent/new\nReplaces 1 commit that agent/new no longer has")
 
         let main = try await git("rev-parse", "main", in: clones.remote)
         model.branch.askToForcePush()
