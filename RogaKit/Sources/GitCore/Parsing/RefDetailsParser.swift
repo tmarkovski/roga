@@ -195,26 +195,42 @@ public enum RemoteListParser {
     /// git exits with status 1 when there are no remotes.
     public static let arguments = ["config", "-z", "--get-regexp", #"^remote\..*\.url$"#]
 
-    /// Each entry is the setting's name, a line break and its value, ending in
-    /// a NUL byte. A remote with several URLs fetches from the first.
+    /// A remote with several URLs fetches from the first.
     ///
     /// - Returns: Each remote's URL, by the remote's name.
     public static func parse(_ output: [UInt8]) throws(ParseError) -> [String: String] {
         var urls: [String: String] = [:]
+        for (name, url) in try settings("url", of: output) where urls[name] == nil { urls[name] = url }
+        return urls
+    }
+
+    /// The remotes' settings of one kind, in git's order. Each entry is the
+    /// setting's name, a line break and its value, ending in a NUL byte.
+    static func settings(_ kind: String, of output: [UInt8]) throws(ParseError) -> [(remote: String, value: String)] {
+        var settings: [(remote: String, value: String)] = []
         for entry in output.split(separator: 0) {
             guard let lineBreak = entry.firstIndex(of: UInt8(ascii: "\n")) else {
                 throw ParseError("git config printed a setting without a value.")
             }
             let key = String(decoding: entry[..<lineBreak], as: UTF8.self)
-            guard key.hasPrefix("remote."), key.hasSuffix(".url") else {
-                throw ParseError("git config printed \(key) when asked for the remotes' URLs.")
+            guard key.hasPrefix("remote."), key.hasSuffix("." + kind) else {
+                throw ParseError("git config printed \(key) when asked for the remotes' \(kind) settings.")
             }
-            let name = String(key.dropFirst("remote.".count).dropLast(".url".count))
-            if urls[name] == nil {
-                urls[name] = String(decoding: entry[entry.index(after: lineBreak)...], as: UTF8.self)
-            }
+            let name = String(key.dropFirst("remote.".count).dropLast(kind.count + 1))
+            settings.append((name, String(decoding: entry[entry.index(after: lineBreak)...], as: UTF8.self)))
         }
-        return urls
+        return settings
+    }
+}
+
+/// Reads what the remotes fetch from `git config`.
+public enum FetchRefspecListParser {
+    /// git exits with status 1 when no remote says.
+    public static let arguments = ["config", "-z", "--get-regexp", #"^remote\..*\.fetch$"#]
+
+    /// - Returns: The rules that make copies here, whichever remote they're for.
+    public static func parse(_ output: [UInt8]) throws(ParseError) -> [FetchRefspec] {
+        try RemoteListParser.settings("fetch", of: output).compactMap { FetchRefspec($0.value) }
     }
 }
 

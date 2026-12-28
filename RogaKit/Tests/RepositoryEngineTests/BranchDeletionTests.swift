@@ -452,7 +452,7 @@ struct BranchDeletionTests {
 
     @Test func runsWhatItShows() async throws {
         let clone = try await clone()
-        #expect(try await prepare("refs/remotes/origin/feature", in: clone).arguments == ["push", "--delete", "origin", "refs/heads/feature"])
+        #expect(try await prepare("refs/remotes/origin/feature", in: clone).arguments == pushDeleting("feature", in: clone.work))
         try await runGit("branch", "other", in: clone.work)
         #expect(try await prepare("refs/heads/other", in: clone).arguments == ["branch", "-D", "other"])
         try await runGit("update-ref", "refs/heads/--detach", "HEAD", in: clone.work)

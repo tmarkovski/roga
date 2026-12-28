@@ -231,6 +231,10 @@ struct DialogContent: Identifiable {
     /// A smaller gray line after the cards.
     var note: DialogText?
     var terminal: [TerminalLine] = []
+    /// The most the terminal block can come to show, for a dialog whose commands
+    /// change with its switches. The block keeps the room these take, since a sheet
+    /// can't change size.
+    var terminalRoom: [TerminalLine] = []
     /// Whether the terminal block shows an agent that hasn't answered yet, which a
     /// light moving along its top says (decision 68).
     var isWaitingForAgent = false

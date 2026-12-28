@@ -531,10 +531,11 @@ struct BranchModelTests {
         let model = model(clones, fetches: false)
         await model.appear()
         await askToDelete("refs/remotes/origin/feature", model)
+        let push = try await pushDeleting("feature", in: clones.work)
         let dialog = try dialogContent(model)
         #expect(dialog.title == "Delete feature from origin?")
         #expect(dialog.message?.plain == "The branch will be deleted from origin for everyone. Its commits are all on other branches or tags, so none are lost.")
-        #expect(dialog.terminal == [.command(["push", "--delete", "origin", "refs/heads/feature"])])
+        #expect(dialog.terminal == [.command(push)])
     }
 
     // MARK: Going to a commit
@@ -1578,12 +1579,14 @@ struct BranchModelTests {
         await model.appear()
 
         await askToDelete(branches: "feature", "origin/feature", model: model)
+        let push = try await pushDeleting("feature", in: clones.work)
         let dialog = try choiceDialog(model)
         #expect(dialog.title == "Choose branches to delete")
         #expect(dialog.switches.map(\.isOn) == [true, false])
         #expect(dialog.switches.map(\.title.plain) == ["feature", "origin/feature"])
         #expect(dialog.switches.last?.detail.plain == "The branch will be deleted from origin for everyone.")
-        #expect(dialog.terminal == [.command(["branch", "-D", "feature"]), .room(["push", "--delete", "origin", "refs/heads/feature"])])
+        #expect(dialog.terminal == [.command(["branch", "-D", "feature"])])
+        #expect(dialog.terminalRoom == [.command(["branch", "-D", "feature"]), .command(push)])
         #expect(dialog.buttons.map(\.kind) == [.secondary, .primary])
         #expect(try await exists("refs/heads/feature", in: clones.work))
 
@@ -1602,12 +1605,10 @@ struct BranchModelTests {
 
         await askToDelete(branches: "feature", "origin/feature", model: model)
         try flip(1, model)
+        let push = try await pushDeleting("feature", in: clones.work)
         let dialog = try choiceDialog(model)
         #expect(dialog.switches.map(\.isOn) == [true, true])
-        #expect(dialog.terminal == [
-            .command(["branch", "-D", "feature"]),
-            .command(["push", "--delete", "origin", "refs/heads/feature"]),
-        ])
+        #expect(dialog.terminal == [.command(["branch", "-D", "feature"]), .command(push)])
         #expect(dialog.buttons.map(\.kind) == [.secondary, .destructive])
 
         model.branch.confirmBranchChoice()
@@ -1644,7 +1645,7 @@ struct BranchModelTests {
         try flip(0, model)
         let dialog = try choiceDialog(model)
         #expect(dialog.buttons.map(\.isEnabled) == [true, false])
-        #expect(dialog.terminal == [.room(["branch", "-D", "feature"]), .room(["push", "--delete", "origin", "refs/heads/feature"])])
+        #expect(dialog.terminal.isEmpty)
         #expect(CommandBlock.copied(dialog.terminal).trimmingCharacters(in: .newlines).isEmpty)
         model.branch.confirmBranchChoice()
         #expect(model.branch.branchChoice != nil)
@@ -1666,13 +1667,17 @@ struct BranchModelTests {
         #expect(dialog.switches.map(\.isOn) == [true, true, false, false])
         #expect(dialog.switches.map(\.key) == ["1", "2", "3", "4"])
         #expect(dialog.switches[2].detail.plain == "The branch will be deleted from fork for everyone.")
-        // The block always has room for each switch's command, because a sheet can't grow.
-        #expect(dialog.terminal == [
+        #expect(dialog.terminal == [.command(["branch", "-D", "feature"]), .command(["branch", "-D", "copy"])])
+        // The block always has room for every switch's command, because a sheet can't grow.
+        let fork = try await pushDeleting("feature", from: "fork", in: clones.work)
+        let origin = try await pushDeleting("feature", in: clones.work)
+        let everything: [TerminalLine] = [
             .command(["branch", "-D", "feature"]),
             .command(["branch", "-D", "copy"]),
-            .room(["push", "--delete", "fork", "refs/heads/feature"]),
-            .room(["push", "--delete", "origin", "refs/heads/feature"]),
-        ])
+            .command(fork),
+            .command(origin),
+        ]
+        #expect(dialog.terminalRoom == everything)
         #expect(dialog.buttons.last?.kind == .primary)
 
         try flip(3, model)
@@ -1680,20 +1685,15 @@ struct BranchModelTests {
         #expect(dialog.terminal == [
             .command(["branch", "-D", "feature"]),
             .command(["branch", "-D", "copy"]),
-            .command(["push", "--delete", "origin", "refs/heads/feature"]),
-            .room(["push", "--delete", "fork", "refs/heads/feature"]),
+            .command(origin),
         ])
+        #expect(dialog.terminalRoom == everything)
         #expect(dialog.buttons.last?.kind == .destructive)
 
         try flip(0, model)
         dialog = try choiceDialog(model)
-        #expect(dialog.terminal == [
-            .command(["branch", "-D", "copy"]),
-            .command(["push", "--delete", "origin", "refs/heads/feature"]),
-            .room(["branch", "-D", "feature"]),
-            .room(["push", "--delete", "fork", "refs/heads/feature"]),
-        ])
-        #expect(CommandBlock.copied(dialog.terminal) == "git branch -D copy\ngit push --delete origin refs/heads/feature")
+        #expect(dialog.terminal == [.command(["branch", "-D", "copy"]), .command(origin)])
+        #expect(CommandBlock.copied(dialog.terminal) == "git branch -D copy\ngit " + origin.joined(separator: " "))
         #expect(dialog.switches.map(\.title.plain) == ["feature", "copy", "fork/feature", "origin/feature"])
     }
 
@@ -1851,7 +1851,8 @@ struct BranchModelTests {
         #expect(dialog.switches.map(\.title.plain) == ["copy", "origin/main"])
         #expect(dialog.switches.map(\.isOn) == [true, false])
         #expect(dialog.note?.plain == "main is checked out and will be kept.")
-        #expect(dialog.terminal == [.command(["branch", "-D", "copy"]), .room(["push", "--delete", "origin", "refs/heads/main"])])
+        #expect(dialog.terminal == [.command(["branch", "-D", "copy"])])
+        #expect(dialog.terminalRoom == [.command(["branch", "-D", "copy"]), .command(try await pushDeleting("main", in: clones.work))])
         // The current branch keeps the commits, whatever the switches say.
         #expect(dialog.cardsAfterSwitches.isEmpty)
     }
@@ -1940,7 +1941,7 @@ struct BranchModelTests {
         #expect(dialog.title == "Delete feature from origin?")
         #expect(dialog.switches.isEmpty)
         #expect(dialog.buttons.map(\.kind) == [.secondary, .destructive])
-        #expect(dialog.terminal == [.command(["push", "--delete", "origin", "refs/heads/feature"])])
+        #expect(dialog.terminal == [.command(try await pushDeleting("feature", in: clones.work))])
     }
 
     @Test func letsGitSayWhoHasTheOnlyBranchCheckedOut() async throws {
@@ -1973,7 +1974,7 @@ struct BranchModelTests {
         await askToDelete(branches: "feature", "copy", "origin/feature", model: model)
         let dialog = try choiceDialog(model)
         #expect(dialog.switches.map(\.title.plain) == ["copy", "origin/feature"])
-        #expect(dialog.terminal == [.command(["branch", "-D", "copy"]), .room(["push", "--delete", "origin", "refs/heads/feature"])])
+        #expect(dialog.terminal == [.command(["branch", "-D", "copy"])])
     }
 
     @Test func saysSoWhenEveryBranchHasGone() async throws {

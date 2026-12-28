@@ -358,7 +358,7 @@ struct RefsCard: View {
                             }
                         }
                     }
-                    section(.onlyOnRemotes, count: rows.onlyOnRemotesCount, first: first) {
+                    section(.onlyOnRemotes, count: rows.onlyOnRemotesCount, first: first, command: deleteMergedOnRemotesCommand) {
                         ForEach(rows.onlyOnRemotes) { row in
                             switch row.content {
                             case .folder(let ref, let name, let count, let isCollapsed):
@@ -419,6 +419,21 @@ struct RefsCard: View {
         let words = merged.count == 1 ? "Delete 1 merged branch…" : "Delete \(merged.count.formatted()) merged branches…"
         return SectionCommand(title: "Delete Merged…", icon: .deleteBranch, help: words, isDestructive: true) {
             run { model.branch.askToDelete(merged: merged.map(\.name), into: main) }
+        }
+    }
+
+    /// The button on the Only on remotes heading that deletes the merged
+    /// branches there, while there are any (decision 209). A jj workspace has
+    /// none, as on Branches.
+    private var deleteMergedOnRemotesCommand: SectionCommand? {
+        guard !model.isJJWorkspace else { return nil }
+        let merged = refs.deletableMergedOnRemotes
+        guard let main = merged.first?.branch?.main?.other else { return nil }
+        let remotes = Set(merged.map(\.remote))
+        let place = remotes.count == 1 ? merged[0].remote : "remotes"
+        let words = merged.count == 1 ? "Delete 1 merged branch" : "Delete \(merged.count.formatted()) merged branches"
+        return SectionCommand(title: "Delete Merged…", icon: .deleteBranch, help: "\(words) from \(place)…", isDestructive: true) {
+            run { model.branch.askToDelete(mergedOnRemotes: merged.map(\.name), into: main) }
         }
     }
 
@@ -1050,10 +1065,10 @@ private struct RefsNote: View {
     }
 }
 
-/// A command on a section's heading: on Branches, Delete Merged… while there are
-/// merged branches to delete (decision 119). It's in words while there's room,
-/// as the buttons on the headings of uncommitted files are, and an icon when
-/// there isn't (decision 125).
+/// A command on a section's heading: on Branches and Only on remotes, Delete
+/// Merged… while there are merged branches to delete (decisions 119 and 209).
+/// It's in words while there's room, as the buttons on the headings of
+/// uncommitted files are, and an icon when there isn't (decision 125).
 struct SectionCommand {
     let title: String
     let icon: Icon

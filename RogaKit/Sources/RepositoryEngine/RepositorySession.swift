@@ -826,7 +826,7 @@ public actor RepositorySession {
     /// for it and it may be on a slow connection, and it can run again as soon
     /// as Roga next has a reason to fetch. One that someone asked for runs to its
     /// end.
-    func withoutAFetch(_ work: () async throws -> Void) async throws {
+    func withoutAFetch<Result: Sendable>(_ work: () async throws -> Result) async rethrows -> Result {
         await stopFetching()
         runningWithoutAFetch += 1
         defer {
@@ -837,7 +837,7 @@ public actor RepositorySession {
                 for fetch in waiting { fetch.resume() }
             }
         }
-        try await work()
+        return try await work()
     }
 
     /// Returns once no fetch is running, stopping any that Roga started by
@@ -1015,14 +1015,46 @@ public actor RepositorySession {
         )
     }
 
+    /// Finds out what deleting merged branches from their remotes would come to,
+    /// without changing anything. It leaves out any that has moved since it was
+    /// listed and isn't merged there any more (decision 209).
+    ///
+    /// - Parameters:
+    ///   - names: The full names of the copies here, as in
+    ///     `refs/remotes/origin/fix-login`.
+    ///   - worktree: The worktree's folder.
+    @concurrent
+    public nonisolated func prepareToDelete(mergedOnRemotes names: [String], in worktree: String) async throws -> CommitBranchesDeletion {
+        try await CommitBranchesDeletion.prepare(mergedOnRemotes: names, in: worktree, git: git)
+    }
+
     /// Deletes a branch. Deleting one from a remote first stops any fetch that's
     /// running, because that fetch could bring the branch's copy back.
     ///
-    /// - Throws: `GitError` when git refuses, which says why.
+    /// - Throws: `GitError` when git refuses, which says why, or
+    ///   `RepositoryError.moved` when it's on another commit than the one someone was
+    ///   asked about.
     public func delete(_ deletion: BranchDeletion, in worktree: String) async throws {
-        guard case .remote = deletion.place else { return try await deletion.run(in: worktree, git: git) }
-        try await withoutAFetch {
-            try await deletion.run(in: worktree, git: git)
+        if let error = await delete([deletion], in: worktree).error { throw error }
+    }
+
+    /// Deletes several branches, the ones here first and then each remote's in one
+    /// push (decision 209). git refusing one here stops everything after it, but a
+    /// remote refusing some of its own doesn't stop the others. As for one branch, a
+    /// remote's are deleted without a fetch running.
+    ///
+    /// - Parameter wasCancelled: Whether someone has cancelled a question that git
+    ///   asked, which stops everything after that.
+    public func delete(
+        _ deletions: [BranchDeletion],
+        in worktree: String,
+        wasCancelled: @escaping @Sendable () async -> Bool = { false }
+    ) async -> DeletedBranches {
+        guard deletions.contains(where: \.reachesRemote) else {
+            return await BranchDeletion.run(deletions, in: worktree, git: git)
+        }
+        return await withoutAFetch {
+            await BranchDeletion.run(deletions, in: worktree, git: git, wasCancelled: wasCancelled)
         }
     }
 
@@ -1081,13 +1113,12 @@ public actor RepositorySession {
             do {
                 try await deletion.branch?.run(in: directory, git: git)
             } catch {
-                throw WorktreeDeletion.Stopped(at: .branch, message: (error as? GitError)?.message ?? String(describing: error))
+                throw WorktreeDeletion.Stopped(at: .branch, error: error)
             }
             guard let remoteBranch = deletion.remoteBranch else { return }
-            do {
-                try await delete(remoteBranch, in: directory)
-            } catch {
-                throw WorktreeDeletion.Stopped(at: .remoteBranch, message: (error as? GitError)?.message ?? String(describing: error))
+            let result = await delete([remoteBranch], in: directory)
+            if let error = result.error {
+                throw WorktreeDeletion.Stopped(at: result.copiesLeft.isEmpty ? .remoteBranch : .remoteTrackingBranch, error: error)
             }
         }
     }
@@ -1107,7 +1138,7 @@ public actor RepositorySession {
                 _ = try await Self.run(deletion.lockedWorktreeArguments, in: location.commonDirectory, git: git)
             }
         } catch {
-            throw WorktreeDeletion.Stopped(at: .lockedWorktree, message: (error as? GitError)?.message ?? String(describing: error))
+            throw WorktreeDeletion.Stopped(at: .lockedWorktree, error: error)
         }
     }
 

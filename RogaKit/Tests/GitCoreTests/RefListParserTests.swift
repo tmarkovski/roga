@@ -74,6 +74,32 @@ struct RefListParserTests {
         #expect(RefList(refs: [], currentBranch: nil).mainNames.mayInclude("fix"))
     }
 
+    @Test(arguments: [
+        ("Merge branch 'main' of github.com:acme/app", true),
+        ("Merge branch 'main' into fix", true),
+        ("Merge remote-tracking branch 'origin/trunk'", true),
+        ("Merge remote-tracking branch 'refs/remotes/ana/fork/trunk' into fix", true),
+        ("Merge branches 'fix' and 'main' into next", true),
+        ("Merge branch 'fix'", false),
+        ("Merge branch 'fix' into 'main'", false),
+        ("Merge branch 'fix/main-menu'", false),
+        ("Merge pull request #12 from acme/fix", false),
+        ("Merge pull request #13 from dana/main", false),
+        ("Merge pull request 'Turn main into trunk' (#12) from fix into main", false),
+        ("Merge remote-tracking branch 'origin'", true),
+        ("Merge remote-tracking branch 'origin/HEAD'", true),
+        ("Merge remote-tracking branch 'origin/fix'", false),
+        ("Merge branch 'acme:trunk' into trunk", true),
+        ("Merge branch 'acme:fix' into trunk", false),
+        ("Merge commit '0123abcd'", true),
+        ("Merge tag 'v2.2'", false),
+        ("Stop merging 'main' here", false),
+        ("Release 2.2", false),
+    ]) func knowsWhatMayBeAMergeOfMainByItsSubject(subject: String, isMains: Bool) {
+        let names = mainNames(("refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"))
+        #expect(names.wereMerged(by: subject) == isMains)
+    }
+
     @Test func readsTheRefsThatSayWhatMainIsCalled() throws {
         let output = "refs/heads/main\0\nrefs/remotes/origin/HEAD\0refs/remotes/origin/trunk\n"
         let refs = try MainNamesParser.parse(Array(output.utf8))

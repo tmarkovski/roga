@@ -1,7 +1,9 @@
+import AppKit
 import Foundation
 import GitCore
 import GitRunner
 import RepositoryEngine
+import SwiftUI
 import TestSupport
 import Testing
 @testable import RogaUI
@@ -251,14 +253,59 @@ struct WorktreeDeletionModelTests {
     @Test func saysWhatsLeftWhenTheRemoteCantBeReached() async throws {
         let setup = try await setup(pushed: true)
         try await setup.ask(.everything)
+        let push = try await pushDeleting("topic", in: setup.work)
         try FileManager.default.moveItem(atPath: setup.remote, toPath: setup.remote + ".moved")
         await setup.confirm()
         let failure = try #require(setup.model.failure)
         #expect(failure.title == "Can't delete origin/topic")
         #expect(failure.summary == "The worktree and local branch were deleted. The remote branch origin/topic could not be deleted.")
-        #expect(failure.command == ["push", "--delete", "origin", "refs/heads/topic"])
+        #expect(failure.command == push)
         #expect(failure.note == "To try again, choose Delete… from its commit's menu in history.")
         // The remote branch is still there to try again from.
+        #expect(try await exists("refs/remotes/origin/topic", in: setup.work))
+    }
+
+    /// git only hears that the connection dropped.
+    @Test func deletesTheRemoteBranchWhenTheRemotesAnswerGetsLost() async throws {
+        let setup = try await setup(pushed: true)
+        try await setup.ask(.everything)
+        let script = setup.folder + "/receive-pack"
+        try "#!/bin/sh\ngit receive-pack --advertise-refs \"$1\"\ngit receive-pack --stateless-rpc \"$1\" > /dev/null\n".write(toFile: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)
+        try await runGit("config", "remote.origin.receivepack", script, in: setup.work)
+        await setup.confirm()
+        #expect(setup.model.failure == nil)
+        #expect(try await !exists("refs/heads/topic", in: setup.remote))
+        #expect(try await !exists("refs/remotes/origin/topic", in: setup.work))
+    }
+
+    @Test func saysWhenOnlyTheCopyOfTheRemoteBranchIsLeft() async throws {
+        let setup = try await setup(pushed: true)
+        try await setup.ask(.everything)
+        try "".write(toFile: setup.work + "/.git/refs/remotes/origin/topic.lock", atomically: true, encoding: .utf8)
+        await setup.confirm()
+        let failure = try #require(setup.model.failure)
+        #expect(failure.title == "Can't delete origin/topic")
+        #expect(failure.summary == "The worktree and local branch were deleted. origin/topic is gone from the remote, but its local remote-tracking branch could not be deleted.")
+        #expect(failure.said.contains("topic.lock"))
+        #expect(try await !exists("refs/heads/topic", in: setup.remote))
+    }
+
+    /// The words are Roga's own, so they don't show as something git said.
+    @Test func saysWhenTheRemoteBranchHasMoved() async throws {
+        let setup = try await setup(pushed: true)
+        try await setup.ask(.everything)
+        let other = setup.folder + "/other"
+        try await runGit("clone", "--quiet", "--branch", "topic", setup.remote, other, in: setup.folder)
+        try await commit("From someone else", in: other)
+        try await runGit("push", "--quiet", in: other)
+        await setup.confirm()
+        let failure = try #require(setup.model.failure)
+        #expect(failure.title == "Can't delete origin/topic")
+        #expect(failure.summary == "The worktree and local branch were deleted. The remote branch origin/topic could not be deleted.")
+        #expect(failure.command == nil)
+        #expect(failure.said == "origin/topic has changed on the remote. Fetch, then try again.")
+        #expect(try await exists("refs/heads/topic", in: setup.remote))
         #expect(try await exists("refs/remotes/origin/topic", in: setup.work))
     }
 
@@ -302,7 +349,8 @@ struct WorktreeDeletionModelTests {
         #expect(dialog.switches.map(\.isOn) == [false])
         #expect(dialog.switches.first?.detail.plain == "1 commit isn't on any other branch or tag.")
         #expect(dialog.cardsAfterSwitches.first?.first == .heading("1 commit stays on topic", isLost: false))
-        #expect(dialog.terminal == [.command(["worktree", "remove", setup.linked]), .blank])
+        #expect(dialog.terminal == [.command(["worktree", "remove", setup.linked])])
+        #expect(dialog.terminalRoom == [.command(["worktree", "remove", setup.linked]), .command(["branch", "-D", "topic"])])
         #expect(dialog.buttons.map(\.kind) == [.secondary, .primary])
 
         dialog.switches[0].flip()
@@ -314,19 +362,27 @@ struct WorktreeDeletionModelTests {
     }
 
     /// A sheet can't change size once it's open.
+    @MainActor
     @Test func nothingComesOrGoesWhenTheSwitchesFlip() async throws {
         let setup = try await setup(pushed: true)
         try await commit("Only here", in: setup.linked)
         try await setup.ask()
         func shape() throws -> [Int] {
             let dialog = setup.model.dialog(for: try #require(setup.model.pending))
-            return [dialog.cards.count, dialog.switches.count, dialog.cardsAfterSwitches.first?.count ?? 0, dialog.terminal.count]
+            return [dialog.cards.count, dialog.switches.count, dialog.cardsAfterSwitches.first?.count ?? 0, dialog.terminalRoom.count]
+        }
+        // The push that deletes the remote branch takes more than one line.
+        func height() throws -> CGFloat {
+            NSHostingView(rootView: DialogSheet(content: setup.model.dialog(for: try #require(setup.model.pending)))).fittingSize.height
         }
         let before = try shape()
         #expect(before == [0, 2, 2, 3])
+        let opening = try height()
+        #expect(opening > 0)
         for scope in [WorktreeDeletion.Scope.worktree, .worktreeAndBranch, .init(deletesRemoteBranch: true), .everything] {
             setup.model.pending?.scope = scope
             #expect(try shape() == before)
+            #expect(try height() == opening)
         }
     }
 
@@ -352,16 +408,19 @@ struct WorktreeDeletionModelTests {
         #expect(dialog.switches.map(\.isOn) == [true, false])
         #expect(dialog.switches.last?.title.plain == "Also delete origin/topic")
         #expect(dialog.switches.last?.detail.plain == "The branch will be deleted from origin for everyone.")
-        #expect(dialog.terminal == [
+        let push = try await pushDeleting("topic", in: setup.work)
+        let everything: [TerminalLine] = [
             .command(["worktree", "remove", setup.linked]),
             .command(["branch", "-D", "topic"]),
-            .blank,
-        ])
+            .command(push),
+        ]
+        #expect(dialog.terminal == Array(everything.dropLast()))
+        #expect(dialog.terminalRoom == everything)
         #expect(dialog.buttons.map(\.kind) == [.secondary, .primary])
 
         dialog.switches[1].flip()
         dialog = setup.model.dialog(for: try #require(setup.model.pending))
-        #expect(dialog.terminal.last == .command(["push", "--delete", "origin", "refs/heads/topic"]))
+        #expect(dialog.terminal == everything)
         #expect(dialog.buttons.map(\.kind) == [.secondary, .destructive])
     }
 
@@ -419,7 +478,7 @@ struct WorktreeDeletionModelTests {
         #expect(dialog.title == "Delete the worktree for topic?")
         #expect(dialog.message?.plain == "Deleting a worktree with submodules requires force. Any changes stored only in its submodules will be lost.")
         #expect(dialog.cards == [[.fact("Submodule", "vendor/lib")]])
-        #expect(dialog.terminal == [.command(["worktree", "remove", "--force", setup.linked]), .blank])
+        #expect(dialog.terminal == [.command(["worktree", "remove", "--force", setup.linked])])
         #expect(dialog.buttons.map(\.title) == ["Cancel", "Delete Anyway"])
         #expect(dialog.buttons.map(\.kind) == [.secondary, .destructive])
 

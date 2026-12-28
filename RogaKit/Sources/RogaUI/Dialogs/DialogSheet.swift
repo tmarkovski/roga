@@ -82,9 +82,13 @@ struct DialogSheet<Extra: View>: View {
             .contentShape(Rectangle())
             .onHover { if !$0 { pointedAt = nil } }
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(EdgeInsets(top: 0, leading: 18, bottom: content.terminal.isEmpty ? 16 : 14, trailing: 18))
-            if !content.terminal.isEmpty {
-                CommandBlock(lines: content.terminal(pointingAt: pointedAt), fixedHeight: content.terminalHeight)
+            .padding(EdgeInsets(top: 0, leading: 18, bottom: hasTerminal ? 14 : 16, trailing: 18))
+            if hasTerminal {
+                CommandBlock(
+                    lines: content.terminal(pointingAt: pointedAt),
+                    fixedHeight: content.terminalHeight,
+                    reserving: content.terminalRoom.isEmpty ? [] : [content.terminalRoom]
+                )
                     .overlay(alignment: .top) {
                         if content.isWaitingForAgent {
                             AgentOutline(shape: .topEdge, showsLine: false, isWorking: true)
@@ -97,6 +101,11 @@ struct DialogSheet<Extra: View>: View {
         .background(DialogColors.surface)
         .font(.system(size: 13))
         .presentationSizing(.fitted)
+    }
+
+    /// Whether there's a block, which stays while every switch is off.
+    private var hasTerminal: Bool {
+        !content.terminal.isEmpty || !content.terminalRoom.isEmpty
     }
 
     private var header: some View {

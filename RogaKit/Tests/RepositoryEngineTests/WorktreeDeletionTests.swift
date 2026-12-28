@@ -339,7 +339,7 @@ struct WorktreeDeletionTests {
         #expect(deletion.commands == [
             ["worktree", "remove", clone.linked],
             ["branch", "-D", "topic"],
-            ["push", "--delete", "origin", "refs/heads/topic"],
+            try await pushDeleting("topic", in: clone.work),
         ])
         // Nothing else has this commit, so it goes for everyone.
         #expect(deletion.lostCount == 1)
@@ -456,7 +456,7 @@ struct WorktreeDeletionTests {
         try await push(in: clone)
         let choice = try await clone.session.prepareToDelete(worktree: clone.linked, limit: 5)
         #expect(choice.startingScope == .worktreeAndBranch)
-        #expect(choice.mostCommands == 3)
+        #expect(choice.deletion(for: choice.widest).steps.count == 3)
     }
 
     @Test func aWorktreeWithNoBranchHasNothingToChooseAndAsksOnlyAboutWhatItLoses() async throws {
@@ -505,7 +505,7 @@ struct WorktreeDeletionTests {
         #expect(deletion.asksFirst)
         #expect(deletion.commands == [
             ["worktree", "remove", clone.linked],
-            ["push", "--delete", "origin", "refs/heads/topic"],
+            try await pushDeleting("topic", in: clone.work),
         ])
 
         try await clone.session.delete(deletion)
@@ -539,7 +539,7 @@ struct WorktreeDeletionTests {
         #expect(deletion.commands == [
             ["worktree", "remove", "--force", "--force", clone.linked],
             ["branch", "-D", "topic"],
-            ["push", "--delete", "origin", "refs/heads/topic"],
+            try await pushDeleting("topic", in: clone.work),
         ])
 
         try await clone.session.delete(deletion)
