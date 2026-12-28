@@ -1352,6 +1352,33 @@ struct BranchModelTests {
         #expect(try await git("rev-parse", "main", in: clones.remote) == mine)
     }
 
+    /// Pulling would bring back the commit the rebase replaced (decision 207).
+    @Test func aRebasedBranchOffersTheForcePushFirst() async throws {
+        let clones = try await clones()
+        try await git("switch", "--quiet", "--create", "fix", in: clones.work)
+        try await commit("Fix", in: clones.work, file: "fix.txt", text: "fix\n")
+        try await git("push", "--quiet", "--set-upstream", "origin", "HEAD", in: clones.work)
+        try await pushFromOther(clones, file: "theirs.txt", text: "theirs\n")
+        try await git("fetch", "--quiet", in: clones.work)
+        try await git("rebase", "--quiet", "origin/main", in: clones.work)
+        let model = model(clones, fetches: false)
+        await model.appear()
+
+        #expect(model.branch.status?.needsForcePush == true)
+        #expect(model.branch.pushToRun == nil)
+        #expect(model.branch.pushHelp == "Force push fix to origin/fix\nReplaces 1 commit that fix no longer has")
+        #expect(model.branch.pullHelp == "origin/fix has 1 commit that fix no longer has. Click for pull and push options.")
+    }
+
+    @Test func aBranchBehindSomeoneElsesCommitsStillPullsFirst() async throws {
+        let clones = try await clones()
+        let model = try await divergedModel(clones)
+        #expect(model.branch.status?.canChooseForcePush == true)
+        #expect(model.branch.status?.needsForcePush == false)
+        #expect(model.branch.pushHelp == "main is behind origin/main. Click for pull and push options.")
+        #expect(model.branch.pullHelp == "main has diverged from origin/main. Click to choose whether to rebase or merge.")
+    }
+
     // MARK: Pushing a tag
 
     /// Puts `v0.0.1` on the remote from `other`, on a commit `work` hasn't got.

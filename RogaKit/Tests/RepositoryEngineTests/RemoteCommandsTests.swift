@@ -581,6 +581,61 @@ struct RemoteCommandsTests {
         #expect(try await runGit("rev-parse", "main", in: clones.remote) == theirs)
     }
 
+    /// `work` on `fix`, which has been pushed with one commit of its own.
+    func pushedFix(_ clones: Clones) async throws {
+        try await runGit("switch", "--quiet", "-c", "fix", in: clones.work)
+        try await commit("Fix", in: clones.work, file: "fix.txt", text: "fix\n")
+        try await runGit("push", "--quiet", "--set-upstream", "origin", "HEAD", in: clones.work)
+    }
+
+    /// The remote's commit is the branch's own, from before the rebase
+    /// (decision 207).
+    @Test func aBranchRebasedOntoANewMainNeedsAForcePush() async throws {
+        let clones = try await clones()
+        try await pushedFix(clones)
+        _ = try await pushFromOther(clones)
+        try await runGit("fetch", "--quiet", in: clones.work)
+        try await runGit("rebase", "--quiet", "origin/main", in: clones.work)
+        let status = try #require(try await clones.session.branchStatus(in: clones.work))
+        #expect(status.ahead == 2)
+        #expect(status.behind == 1)
+        #expect(status.needsForcePush)
+        #expect(status.pullBringsBackOldCommits)
+
+        let mine = try await runGit("rev-parse", "HEAD", in: clones.work)
+        try await clones.session.push(try await forcePush(clones), in: clones.work)
+        #expect(try await runGit("rev-parse", "fix", in: clones.remote) == mine)
+        #expect(try await clones.session.branchStatus(in: clones.work)?.needsForcePush == false)
+    }
+
+    /// Even after a rebase here, since the push would lose what they did.
+    @Test func aBranchSomeoneElsePushedToDoesntNeedAForcePush() async throws {
+        let clones = try await clones()
+        try await pushedFix(clones)
+        try await runGit("fetch", "--quiet", in: clones.other)
+        try await runGit("switch", "--quiet", "fix", in: clones.other)
+        try await commit("From someone else", in: clones.other, file: "theirs.txt", text: "theirs\n")
+        try await runGit("push", "--quiet", "origin", "HEAD", in: clones.other)
+        try await runGit("commit", "--quiet", "--amend", "--message=Again", in: clones.work)
+        try await runGit("fetch", "--quiet", in: clones.work)
+        let status = try #require(try await clones.session.branchStatus(in: clones.work))
+        #expect(status.behind == 2)
+        #expect(status.canChooseForcePush)
+        #expect(!status.needsForcePush)
+    }
+
+    /// Its reflog has everyone's commits, from every pull.
+    @Test func mainNeverNeedsAForcePush() async throws {
+        let clones = try await clones()
+        _ = try await pushFromOther(clones)
+        try await runGit("pull", "--quiet", "--ff-only", in: clones.work)
+        try await runGit("reset", "--quiet", "--hard", "HEAD~1", in: clones.work)
+        try await commit("Mine", in: clones.work)
+        let status = try #require(try await clones.session.branchStatus(in: clones.work))
+        #expect(status.canChooseForcePush)
+        #expect(!status.needsForcePush)
+    }
+
     /// `work` on a branch it pushed as `agent/fix`, then renamed and amended.
     /// Gives the commit that's on the remote, and the one that replaces it.
     func renamedAndAmended(_ clones: Clones) async throws -> (pushed: String, mine: String) {

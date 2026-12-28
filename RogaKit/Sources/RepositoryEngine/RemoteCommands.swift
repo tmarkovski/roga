@@ -54,14 +54,27 @@ enum RemoteCommands {
             throw RepositoryError.noSuchRef(copy)
         }
         guard destination.isFormerName else { return push }
-
-        // Every commit the branch has been on, and the one it's on now. A rename
-        // takes the reflog along.
-        let had = try await git.text(GitCommand("rev-list", "--walk-reflogs", status.branch, "--", in: worktree)).split(separator: "\n")
-        let input = ([tip.hex, "^" + status.branch] + had.map { "^" + $0 }).joined(separator: "\n") + "\n"
-        let unseen = try await git.run(GitCommand("rev-list", "--max-count=1", "--stdin", in: worktree), input: Array(input.utf8)).output
-        guard unseen.isEmpty else { throw RepositoryError.notInReflog(branch: status.branch, upstream: copy) }
+        guard try await hasHad(everythingOn: tip.hex, branch: status.branch, in: worktree, git: git) else {
+            throw RepositoryError.notInReflog(branch: status.branch, upstream: copy)
+        }
         return push
+    }
+
+    /// Whether a branch has ever had every commit on `tip`, going by its reflog,
+    /// as `--force-if-includes` does. A rename takes the reflog along.
+    ///
+    /// - Parameters:
+    ///   - tip: A commit's hash, or a ref's full name.
+    ///   - branch: The branch's full name.
+    static func hasHad(everythingOn tip: String, branch: String, in worktree: String, git: Git) async throws -> Bool {
+        // Every commit the branch has been on, and the one it's on now.
+        var reflog = GitCommand("rev-list", "--walk-reflogs", branch, "--", in: worktree)
+        reflog.environment["GIT_NO_LAZY_FETCH"] = "1"
+        let had = try await git.text(reflog).split(separator: "\n")
+        let input = ([tip, "^" + branch] + had.map { "^" + $0 }).joined(separator: "\n") + "\n"
+        var list = GitCommand("rev-list", "--max-count=1", "--stdin", in: worktree)
+        list.environment["GIT_NO_LAZY_FETCH"] = "1"
+        return try await git.run(list, input: Array(input.utf8)).output.isEmpty
     }
 
     /// Says whether a worktree is partway through a merge, a rebase or a revert,
