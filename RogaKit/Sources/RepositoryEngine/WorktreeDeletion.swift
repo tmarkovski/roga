@@ -69,6 +69,9 @@ public struct WorktreeDeletion: Sendable, Hashable {
         public enum Step: Sendable, Hashable {
             case branch
             case remoteBranch
+            /// This repository's copy of the remote branch, which is gone from the
+            /// remote.
+            case remoteTrackingBranch
             /// A locked jj workspace's git worktree, which git still lists once
             /// jj has removed the workspace and its folder.
             case lockedWorktree

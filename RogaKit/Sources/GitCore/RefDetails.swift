@@ -183,11 +183,11 @@ public struct RemoteBranchDetails: Sendable, Hashable {
     /// and the main branch has moved on past it. It's never true of a branch
     /// with a name that main has on any remote (`MainNames`).
     public var isMerged: Bool
-    /// Whether it's merged in a remote's main branch too, rather than only in
-    /// the one here, which may not have been pushed. Only then does nobody lose
-    /// a commit when it's deleted from its remote (decision 207). It's never
-    /// true of a copy of something other than the remote's branch of its name,
-    /// as a pull request's is.
+    /// Whether it's merged in the main branch on its own remote too, rather
+    /// than only in the one here, which may not have been pushed there. Only
+    /// then does nobody lose a commit when it's deleted from that remote
+    /// (decision 207). It's never true of a copy of something other than the
+    /// remote's branch of its name, as a pull request's is.
     public var isMergedOnRemote: Bool
 
     public init(

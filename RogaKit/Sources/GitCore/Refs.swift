@@ -161,20 +161,19 @@ public struct RefList: Sendable, Hashable {
         return commits
     }
 
-    /// The main branch as the remotes have it: its upstream, `remoteMainBranch`,
-    /// and the branch of its name on every remote. One remote's isn't enough,
-    /// because a fork's own is often behind the one it was forked from.
-    ///
-    /// - Parameter remotes: The configured remotes, since the copy of a branch
-    ///   whose remote is gone doesn't say what any remote has.
-    public func mainBranches(onRemotes remotes: Set<String>) -> [Ref] {
+    /// The main branch as one remote has it: the branch that the remote's `HEAD`
+    /// names, the one with the main branch's name, and the main branch's upstream when
+    /// it's on that remote. Other remotes' don't count, since deleting a branch from
+    /// one would take commits that only another has (decision 207).
+    public func mainBranches(on remote: String) -> [Ref] {
         guard let main = mainBranch else { return [] }
         // Without a local one, main is the branch that `remoteHead` names.
-        let folder = remoteHead?.name.dropLast("HEAD".count) ?? ""
-        let name = main.kind == .branch ? main.shortName : String(main.name.dropFirst(folder.count))
-        let folders = remotes.map { Ref.remoteBranchPrefix + $0 + "/" }
-        let names = Set([main.name, main.upstream, remoteMainBranch?.name].compactMap(\.self) + folders.map { $0 + name })
-        return refs.filter { ref in names.contains(ref.name) && folders.contains { ref.name.hasPrefix($0) } }
+        let itsFolder = remoteHead?.name.dropLast("HEAD".count) ?? ""
+        let name = main.kind == .branch ? main.shortName : String(main.name.dropFirst(itsFolder.count))
+        let folder = Ref.remoteBranchPrefix + remote + "/"
+        let head = refs.first { $0.name == folder + "HEAD" }?.symbolicTarget
+        let names = Set([folder + name, main.upstream, head].compactMap(\.self).filter { $0.hasPrefix(folder) })
+        return refs.filter { names.contains($0.name) }
     }
 
     /// A remote's `HEAD`, which names that remote's main branch, preferring
@@ -218,6 +217,35 @@ public struct MainNames: Sendable, Hashable {
     /// without `refs/heads/`.
     public func mayInclude(_ name: String) -> Bool {
         known?.contains(name) ?? true
+    }
+
+    /// Whether a merge may have brought in the main branch itself, going by the names
+    /// git puts in its subject. A pull that merges has `Merge branch 'main' of <url>`,
+    /// and `git merge origin/main` has `Merge remote-tracking branch 'origin/main'`.
+    public func wereMerged(by subject: String) -> Bool {
+        guard subject.hasPrefix("Merge ") else { return false }
+        // Merging a commit by its hash doesn't say which branch it's from.
+        if subject.hasPrefix("Merge commit '") { return true }
+        // `git merge origin` merges that remote's `HEAD`.
+        let mayBeRemote = subject.hasPrefix("Merge remote-tracking branch ")
+        // What it was merged into comes after this, and GitLab puts that in quotes too.
+        let merged = subject.firstRange(of: " into ").map { subject[..<$0.lowerBound] } ?? subject[...]
+        // Every other piece is between two quotes.
+        return merged.split(separator: "'", omittingEmptySubsequences: false).enumerated().contains { index, name in
+            index % 2 == 1 && (mayEnd(name) || mayBeRemote && !name.contains("/"))
+        }
+    }
+
+    /// Whether a name could be the main branch's once a remote's name, or a whole
+    /// `refs/remotes/origin/`, is taken off its start. GitHub has `acme:main` for a
+    /// branch of someone else's fork, and no branch's name can have a colon.
+    private func mayEnd(_ name: Substring) -> Bool {
+        var rest = name.split(separator: ":").last ?? name
+        while rest != "HEAD", !mayInclude(String(rest)) {
+            guard let slash = rest.firstIndex(of: "/") else { return false }
+            rest = rest[rest.index(after: slash)...]
+        }
+        return true
     }
 }
 

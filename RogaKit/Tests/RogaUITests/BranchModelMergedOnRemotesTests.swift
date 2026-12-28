@@ -40,6 +40,7 @@ extension BranchModelTests {
     @Test func deletesTheMergedBranchesOnlyTheRemoteHasInOnePush() async throws {
         let clones = try await clones()
         try await mergeOnRemote([("tm/one", yours.author, yours.email), ("tm/two", yours.author, yours.email)], clones)
+        try writeScript("echo push >> '\(clones.folder)/pushes'", to: clones.work + "/.git/hooks/pre-push")
         let model = model(clones, fetches: false)
         await model.appear()
 
@@ -62,6 +63,7 @@ extension BranchModelTests {
         #expect(model.branch.failure == nil)
         #expect(model.branch.finished == "Deleted 2 branches")
         #expect(try await git("for-each-ref", "--format=%(refname:short)", "refs/heads/", in: clones.remote) == "feature\nmain")
+        #expect(try String(contentsOfFile: clones.folder + "/pushes", encoding: .utf8) == "push\n")
     }
 
     /// Yours come first, so that a long list opens on what's going, and the button
@@ -74,7 +76,7 @@ extension BranchModelTests {
 
         try await askToDeleteMergedOnRemotes(model)
         var dialog = try choiceDialog(model)
-        #expect(dialog.message?.plain == "Their commits are all in main. The branches will be deleted from origin for everyone. Branches that may not be yours start switched off.")
+        #expect(dialog.message?.plain == "Their commits are all in main. The branches will be deleted from origin for everyone. Branches that may still be in use start switched off.")
         #expect(dialog.switches.map(\.title.plain) == ["origin/tm/one", "origin/dana/fix"])
         #expect(dialog.switches.map(\.isOn) == [true, false])
         #expect(dialog.switches[1].detail.plain.hasSuffix(" by Dana Smith"))
@@ -85,7 +87,7 @@ extension BranchModelTests {
         dialog = try choiceDialog(model)
         #expect(dialog.buttons.last?.title == "Delete 2 Branches")
         // What the message says stays true once someone has changed the switches.
-        #expect(dialog.message?.plain.hasSuffix("Branches that may not be yours start switched off.") == true)
+        #expect(dialog.message?.plain.hasSuffix("Branches that may still be in use start switched off.") == true)
         try flip(0, model)
         try flip(1, model)
         dialog = try choiceDialog(model)
@@ -120,8 +122,34 @@ extension BranchModelTests {
         }
     }
 
-    /// Pushing `main` is what puts the commits on the remote for good.
-    @Test func aBranchMergedOnlyHereIsntOffered() async throws {
+    /// Someone commits to `main` before pulling, and the pull's merge leaves the
+    /// commits that were there first off `main`'s own line. They're yours, and the
+    /// branches on them still aren't work that you've finished.
+    @Test func aBranchOnMainsOwnCommitStaysOffAfterAPullThatMerged() async throws {
+        let clones = try await clones()
+        for name in ["production", "release/2.2"] {
+            try await commit("Mine on main", in: clones.work)
+            try await git("push", "--quiet", "origin", "main", "main:refs/heads/" + name, in: clones.work)
+        }
+        try await commit("Before pulling", in: clones.other)
+        try await git("pull", "--quiet", "--no-rebase", "--no-edit", in: clones.other)
+        try await git("push", "--quiet", in: clones.other)
+        try await git("pull", "--quiet", "--ff-only", in: clones.work)
+        try await mergeOnRemote([("tm/one", yours.author, yours.email)], clones)
+        let model = model(clones, fetches: false)
+        await model.appear()
+
+        try await askToDeleteMergedOnRemotes(model)
+        let dialog = try choiceDialog(model)
+        #expect(dialog.switches.map(\.title.plain) == ["origin/tm/one", "origin/production", "origin/release/2.2"])
+        #expect(dialog.switches.map(\.isOn) == [true, false, false])
+        #expect(dialog.switches.allSatisfy { $0.detail.plain.hasPrefix("Last commit ") && $0.detail.plain.hasSuffix(" by you") })
+        #expect(dialog.message?.plain.hasSuffix("Branches that may still be in use start switched off.") == true)
+    }
+
+    /// Pushing `main` to the remote that has the branch is what puts the commits there
+    /// for good, whichever other one it has been pushed to.
+    @Test(arguments: [false, true]) func aBranchMergedOnlyHereIsntOffered(isDeployed: Bool) async throws {
         let clones = try await clones()
         try await mergeOnRemote([("tm/one", yours.author, yours.email)], clones)
         try await git("switch", "--quiet", "--create", "tm/two", "main", in: clones.work)
@@ -130,6 +158,11 @@ extension BranchModelTests {
         try await git("switch", "--quiet", "main", in: clones.work)
         try await git("merge", "--quiet", "--no-ff", "--no-edit", "tm/two", in: clones.work)
         try await git("branch", "-D", "tm/two", in: clones.work)
+        if isDeployed {
+            try await git("init", "--quiet", "--bare", "-b", "main", clones.folder + "/server.git", in: clones.folder)
+            try await git("remote", "add", "server", clones.folder + "/server.git", in: clones.work)
+            try await git("push", "--quiet", "server", "main", in: clones.work)
+        }
         let model = model(clones, fetches: false)
         await model.appear()
 
@@ -217,6 +250,96 @@ extension BranchModelTests {
         #expect(try await !exists("refs/heads/tm/two", in: clones.remote))
     }
 
+    /// The commits are here already, so there's nothing to fetch.
+    @Test func saysWhichBranchesMovedSinceTheDialogOpened() async throws {
+        let clones = try await clones()
+        try await mergeOnRemote([("tm/one", yours.author, yours.email), ("tm/two", yours.author, yours.email)], clones)
+        let model = model(clones, fetches: false)
+        await model.appear()
+        try await askToDeleteMergedOnRemotes(model)
+        for name in ["tm/one", "tm/two"] { try await moveOnRemote(name, clones) }
+        try await git("fetch", "--quiet", in: clones.work)
+
+        model.branch.confirmBranchChoice()
+        await model.branch.running?.value
+        #expect(model.branch.failure?.title == "Can't delete 2 branches")
+        #expect(model.branch.failure?.message == "2 branches have changed since they were listed. Try again.")
+        #expect(model.branch.failure?.summary == nil)
+    }
+
+    /// One push can come out four ways.
+    @Test func saysWhatBecameOfEachBranch() async throws {
+        let clones = try await clones()
+        try await mergeOnRemote(["tm/goes", "tm/locked", "tm/moved", "tm/refused"].map { ($0, yours.author, yours.email) }, clones)
+        let model = model(clones, fetches: false)
+        await model.appear()
+        try await askToDeleteMergedOnRemotes(model)
+        try await moveOnRemote("tm/moved", clones)
+        try "".write(toFile: clones.work + "/.git/refs/remotes/origin/tm/locked.lock", atomically: true, encoding: .utf8)
+        try writeScript("case $1 in */tm/refused) echo 'tm/refused is protected' >&2; exit 1;; esac", to: clones.remote + "/hooks/update")
+
+        model.branch.confirmBranchChoice()
+        await model.branch.running?.value
+        let failure = try #require(model.branch.failure)
+        #expect(failure.title == "Can't delete 3 branches")
+        #expect(failure.summary?.plain == """
+            Deleted origin/tm/goes. Could not delete origin/tm/refused. \
+            origin/tm/locked is gone from the remote, but its local remote-tracking branch could not be deleted. \
+            origin/tm/moved has changed on the remote. Fetch, then try again. See the Git output below.
+            """)
+        #expect(failure.message.contains("tm/refused is protected"))
+        #expect(!failure.changedNothing)
+        #expect(try await git("for-each-ref", "--format=%(refname:short)", "refs/heads/tm/", in: clones.remote) == "tm/moved\ntm/refused")
+    }
+
+    /// Nothing went in either of these, and git's words alone wouldn't say why.
+    @Test func saysWhyBranchesAreLeftWhenNoneWentNow() async throws {
+        let clones = try await clones()
+        try await mergeOnRemote(["tm/locked", "tm/moved", "tm/refused"].map { ($0, yours.author, yours.email) }, clones)
+        let model = model(clones, fetches: false)
+        await model.appear()
+        try await askToDeleteMergedOnRemotes(model)
+        for name in ["tm/moved", "tm/refused"] { model.branch.branchChoice?.picked.remove("refs/remotes/origin/" + name) }
+        try await git("branch", "-D", "tm/locked", in: clones.remote)
+        try "".write(toFile: clones.work + "/.git/refs/remotes/origin/tm/locked.lock", atomically: true, encoding: .utf8)
+        model.branch.confirmBranchChoice()
+        await model.branch.running?.value
+        #expect(model.branch.failure?.title == "Can't delete origin/tm/locked")
+        #expect(model.branch.failure?.summary?.plain == """
+            origin/tm/locked is gone from the remote, but its local remote-tracking branch could not be deleted. \
+            See the Git output below.
+            """)
+        model.branch.failure = nil
+
+        try await askToDeleteMergedOnRemotes(model)
+        model.branch.branchChoice?.picked.remove("refs/remotes/origin/tm/locked")
+        try await moveOnRemote("tm/moved", clones)
+        try writeScript("echo 'Protected' >&2; exit 1", to: clones.remote + "/hooks/update")
+        model.branch.confirmBranchChoice()
+        await model.branch.running?.value
+        #expect(model.branch.failure?.title == "Can't delete 2 branches")
+        #expect(model.branch.failure?.summary?.plain == """
+            Could not delete origin/tm/refused. origin/tm/moved has changed on the remote. Fetch, then try again. \
+            See the Git output below.
+            """)
+    }
+
+    /// A remote that can't be reached may have done as the push said before it went.
+    @Test func doesntSayThatNothingChangedWhenItCantTell() async throws {
+        let clones = try await clones()
+        try await mergeOnRemote([("tm/one", yours.author, yours.email)], clones)
+        let model = model(clones, fetches: false)
+        await model.appear()
+        try await askToDeleteMergedOnRemotes(model)
+        try await git("remote", "set-url", "origin", clones.folder + "/gone.git", in: clones.work)
+
+        model.branch.confirmBranchChoice()
+        await model.branch.running?.value
+        #expect(model.branch.failure?.title == "Can't delete origin/tm/one")
+        #expect(model.branch.failure?.summary == nil)
+        #expect(model.branch.failure?.changedNothing == false)
+    }
+
     /// The dialog isn't about whichever branch comes first when none could go.
     @Test func aTitleCountsTheBranchesThatAreLeft() async throws {
         let clones = try await clones()
@@ -275,9 +398,20 @@ extension BranchModelTests {
         #expect(await fetch.value.failure == nil)
     }
 
-    /// Someone who cancels git's question for a password knows why nothing has
-    /// changed, but not that another remote's branch has gone already.
-    @Test(arguments: [false, true]) func cancellingGitsQuestionOnlySaysWhatChanged(anotherWentFirst: Bool) async throws {
+    enum CameOfTheFirst: CaseIterable {
+        /// It asked, and its push stopped when someone cancelled.
+        case stopped
+        /// It asked, and its push went ahead anyway, as with another SSH key.
+        case wentAhead
+        /// It deleted its branch, and then the second one asked.
+        case deleted
+        /// It refused to, and then the second one asked.
+        case refused
+    }
+
+    /// Someone who cancels git's question knows why the branches it was about are
+    /// left, but not what came of the ones before them. Nothing goes after that.
+    @Test(arguments: CameOfTheFirst.allCases) func cancellingGitsQuestionStopsTheRestAndSaysWhatCameBefore(first: CameOfTheFirst) async throws {
         let clones = try await clones()
         try await mergeOnRemote([("tm/one", yours.author, yours.email)], clones)
         let second = clones.folder + "/second.git"
@@ -290,22 +424,40 @@ extension BranchModelTests {
         #expect(try choiceDialog(model).title == "Delete merged branches from remotes?")
         #expect(try choiceDialog(model).message?.plain == "Their commits are all in main. The branches will be deleted from their remotes for everyone.")
         #expect(try choiceDialog(model).switches.map(\.title.plain) == ["origin/tm/one", "second/tm/one"])
-        if !anotherWentFirst { try flip(0, model) }
         // It stands for the question, which stays until someone cancels.
+        let asking = first == .stopped || first == .wentAhead ? "origin" : "second"
         try writeScript(
-            "[ \"$1\" = second ] || exit 0\ntouch '\(clones.folder)/asking'\nwhile [ ! -e '\(clones.folder)/cancelled' ]; do sleep 0.05; done\nexit 1",
+            """
+            [ "$1" = \(asking) ] || exit 0
+            touch '\(clones.folder)/asking'
+            while [ ! -e '\(clones.folder)/cancelled' ]; do sleep 0.05; done
+            exit \(first == .wentAhead ? 0 : 1)
+            """,
             to: clones.work + "/.git/hooks/pre-push"
         )
+        if first == .refused { try writeScript("echo 'Protected' >&2; exit 1", to: clones.remote + "/hooks/pre-receive") }
 
         model.branch.confirmBranchChoice()
         try await waitForFile(clones.folder + "/asking")
         model.branch.promptWasCancelled = true
         try "".write(toFile: clones.folder + "/cancelled", atomically: true, encoding: .utf8)
         await model.branch.running?.value
-        #expect(model.branch.failure?.summary?.plain == (anotherWentFirst ? "Deleted origin/tm/one. Could not delete second/tm/one. See the Git output below." : nil))
-        #expect((model.branch.failure == nil) == !anotherWentFirst)
-        #expect(model.branch.finished == nil)
+        #expect(try await exists("refs/heads/tm/one", in: clones.remote) == (first == .stopped || first == .refused))
         #expect(try await exists("refs/heads/tm/one", in: second))
+        #expect(model.branch.finished == (first == .wentAhead ? "Deleted 1 branch" : nil))
+        let failure = model.branch.failure
+        switch first {
+        case .stopped, .wentAhead:
+            #expect(failure == nil)
+        case .deleted:
+            #expect(failure?.title == "Can't delete second/tm/one")
+            #expect(failure?.summary?.plain == "Deleted origin/tm/one. Could not delete second/tm/one. See the Git output below.")
+        case .refused:
+            #expect(failure?.title == "Can't delete 2 branches")
+            #expect(failure?.summary == nil)
+            #expect(failure?.changedNothing == true)
+            #expect(failure?.message.contains("Protected") == true)
+        }
     }
 
     private func writeScript(_ lines: String, to path: String) throws {

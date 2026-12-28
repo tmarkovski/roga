@@ -811,7 +811,7 @@ extension BranchModel {
         var message: DialogText?
         var button = "Delete"
         if case .mergedOnRemotes(let main) = choice.kind {
-            message = .ofDeletingMergedBranches(into: main, from: choice.remotes, hasOthers: choice.hasOthers)
+            message = .ofDeletingMergedBranches(into: main, from: choice.remotes, someMayBeInUse: choice.someMayBeInUse)
             // A long list scrolls, so what's on can be out of sight.
             switch choice.deletions.count {
             case 0: break
@@ -1048,14 +1048,15 @@ extension DialogText {
     /// What the dialog for the merged branches that only remotes have says above its
     /// switches, which is true whatever they say.
     ///
-    /// - Parameter hasOthers: Whether some of the branches may be someone else's.
-    static func ofDeletingMergedBranches(into main: String, from remotes: [String], hasOthers: Bool) -> DialogText? {
+    /// - Parameter someMayBeInUse: Whether someone may still be using some of the
+    ///   branches, whose switches start off.
+    static func ofDeletingMergedBranches(into main: String, from remotes: [String], someMayBeInUse: Bool) -> DialogText? {
         .sentences([
             "Their commits are all in \(code: main).",
             remotes.count == 1
                 ? "The branches will be deleted from \(code: remotes[0]) for everyone."
                 : "The branches will be deleted from their remotes for everyone.",
-            hasOthers ? "Branches that may not be yours start switched off." : nil,
+            someMayBeInUse ? "Branches that may still be in use start switched off." : nil,
         ].compactMap(\.self))
     }
 

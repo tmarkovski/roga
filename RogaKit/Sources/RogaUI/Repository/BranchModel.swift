@@ -340,9 +340,9 @@ final class BranchModel {
         /// local branch going and every remote branch staying, unless those local
         /// branches are all there is and would take commits with them. There's no
         /// telling then which name to keep, so nothing starts on. Of the branches
-        /// merged on remotes, only the ones with work of yours start on, since
-        /// someone else may be keeping the rest, and those come first, so that a
-        /// long list opens on what's going (decision 207).
+        /// merged on remotes, only the ones that look like finished work of yours
+        /// start on, since someone may still be using the rest, and those come
+        /// first, so that a long list opens on what's going (decision 207).
         init(deletion: CommitBranchesDeletion, commits: [ListedCommit], kind: Kind = .onCommit) {
             self.deletion = deletion
             self.commits = commits
@@ -355,19 +355,21 @@ final class BranchModel {
                 let losesCommits = deletion.lostCount > 0 && local.count == deletion.branches.count
                 picked = losesCommits ? [] : Set(local.map(\.ref))
             case .mergedOnRemotes:
-                let yours = deletion.branches.filter(Self.isYours)
-                picked = Set(yours.map(\.ref))
-                self.deletion.branches = yours + deletion.branches.filter { !Self.isYours($0) }
+                let finished = deletion.branches.filter(Self.isFinished)
+                picked = Set(finished.map(\.ref))
+                self.deletion.branches = finished + deletion.branches.filter { !Self.isFinished($0) }
             }
         }
 
-        /// Whether a branch has work of yours, as far as its latest commit says.
-        private static func isYours(_ branch: BranchDeletion) -> Bool {
-            branch.lastCommit.map { $0.isYours && !$0.isOnMain } ?? false
+        /// Whether a branch looks like finished work of yours: its last commit is
+        /// yours, and a merge brought that very commit into the main branch.
+        private static func isFinished(_ branch: BranchDeletion) -> Bool {
+            branch.lastCommit.map { $0.isYours && $0.wasMerged } ?? false
         }
 
-        /// Whether any of the branches may be someone else's, by the same measure.
-        var hasOthers: Bool { !deletion.branches.allSatisfy(Self.isYours) }
+        /// Whether someone may still be using any of the branches, by the same
+        /// measure.
+        var someMayBeInUse: Bool { !deletion.branches.allSatisfy(Self.isFinished) }
 
         /// What the dialog asks.
         var title: String {
@@ -1630,21 +1632,49 @@ final class BranchModel {
     private func delete(_ deletions: [BranchDeletion]) {
         let action: Action? = deletions.contains(where: \.reachesRemote) ? .deletingFromRemote : nil
         run(action, failure: Self.cantDelete(deletions)) { [session, worktree, weak self] in
-            let result = await session.delete(deletions, in: worktree)
+            let result = await session.delete(deletions, in: worktree) { [weak self] in await self?.promptWasCancelled == true }
             guard let error = result.error else {
-                return deletions.count == 1 ? "Deleted" : "Deleted \(deletions.count.formatted()) branches"
+                let count = result.deleted.count
+                return deletions.count == 1 ? "Deleted" : "Deleted \(count.formatted()) \(count == 1 ? "branch" : "branches")"
             }
-            // Someone who cancelled git's question knows why nothing has changed.
-            guard let self, result.changedSomething || !promptWasCancelled else { return nil }
-            var failure = Failure(title: Self.cantDelete(result.left), error: error, changedNothing: !result.changedSomething)
-            if result.changedSomething {
-                let deleted = result.deleted.isEmpty ? "" : "Deleted \(Self.listOrCount(result.deleted.map(\.shortName))). "
-                let left = "Could not delete \(Self.listOrCount(result.left.map(\.shortName)))."
-                failure.summary = "\(deleted)\(left)\(failure.command == nil ? "" : " See the Git output below.")"
-            }
+            // Someone who cancelled git's question knows why those are left.
+            guard let self, result.changedSomething == true || result.left.count > result.cancelled.count else { return nil }
+            var failure = Failure(title: Self.cantDelete(result.left), error: error, changedNothing: result.changedSomething == false)
+            failure.summary = Self.summary(of: result, hasOutput: failure.command != nil)
             self.failure = failure
             return nil
         }
+    }
+
+    /// What became of each branch, when it isn't the same for all of them.
+    ///
+    /// - Parameter hasOutput: Whether the dialog shows what git said. Without that,
+    ///   it says that the ones that are left have moved.
+    private static func summary(of result: DeletedBranches, hasOutput: Bool) -> DialogText? {
+        let isMixed = result.changedSomething == true || !result.copiesLeft.isEmpty || (hasOutput && !result.moved.isEmpty)
+        guard isMixed else { return nil }
+        func names(_ branches: [BranchDeletion]) -> String { listOrCount(branches.map(\.shortName)) }
+        var sentences: [String] = []
+        if !result.deleted.isEmpty { sentences.append("Deleted \(names(result.deleted)).") }
+        if hasOutput {
+            if !result.refused.isEmpty { sentences.append("Could not delete \(names(result.refused)).") }
+            if !result.copiesLeft.isEmpty { sentences.append(onlyGoneFromRemote(result.copiesLeft.map(\.shortName))) }
+            if !result.moved.isEmpty {
+                sentences.append(RepositoryError.moved(result.moved.map(\.ref), needsFetch: result.needsFetch).description)
+            }
+            sentences.append("See the Git output below.")
+        } else {
+            sentences.append("Could not delete \(names(result.left)).")
+        }
+        return "\(sentences.joined(separator: " "))"
+    }
+
+    /// Says that branches are gone from their remote, but that git couldn't delete
+    /// this repository's copies of them.
+    static func onlyGoneFromRemote(_ names: [String]) -> String {
+        names.count == 1
+            ? "\(names[0]) is gone from the remote, but its local remote-tracking branch could not be deleted."
+            : "\(listOrCount(names)) are gone from the remote, but their local remote-tracking branches could not be deleted."
     }
 
     /// What a dialog is called when some branches are still there. git refusing one

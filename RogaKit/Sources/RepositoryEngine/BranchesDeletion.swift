@@ -6,15 +6,34 @@ import GitRunner
 public struct DeletedBranches: Sendable {
     /// The branches that are gone, in the order they were asked about.
     public var deleted: [BranchDeletion]
-    /// The ones still there: what git or a remote refused, the ones that moved, and
-    /// everything after a branch here that git refused, which nothing tried.
+    /// The ones that are left, in the same order: what git or a remote refused, the
+    /// ones in `copiesLeft` and `moved`, and everything after a branch here that git
+    /// refused, which nothing tried.
     public var left: [BranchDeletion]
+    /// The ones that are gone from their remote, but whose copies here git couldn't
+    /// delete.
+    public var copiesLeft: [BranchDeletion]
+    /// The ones on another commit than the one someone was asked about.
+    public var moved: [BranchDeletion]
+    /// Whether a fetch has yet to bring in what any of those moved to.
+    public var needsFetch: Bool
+    /// The ones that are only left because someone cancelled what git asked: the ones
+    /// that it asked about, and everything on the remotes after that one.
+    public var cancelled: [BranchDeletion]
     /// What git said about the first one it or a remote refused, or else that some
-    /// have moved. It's nil when none are left.
+    /// have moved. It's nil when none are left, other than ones nobody tried to delete
+    /// after someone cancelled.
     public var error: (any Error)?
-    /// Whether anything is different now. That can be so with none deleted, when a
-    /// remote pushes to two URLs and only one of them let a branch go.
-    public var changedSomething: Bool
+    /// Whether anything is different now, or nil when a remote hasn't said. It can be
+    /// true with none deleted, when a remote pushes to two URLs and only one of them
+    /// let a branch go.
+    public var changedSomething: Bool?
+
+    /// What's left because git or a remote refused it, or nothing tried it.
+    public var refused: [BranchDeletion] {
+        let others = Set((copiesLeft + moved).map(\.ref))
+        return left.filter { !others.contains($0.ref) }
+    }
 }
 
 /// Deleting several branches together (decision 207). The ones here go one at a
@@ -30,7 +49,7 @@ extension BranchDeletion {
 
     /// The branches that are deleted here, then the ones on each remote, by the
     /// order in which each remote first comes up.
-    private static func grouped(_ deletions: [BranchDeletion]) -> (here: [BranchDeletion], remotes: [(name: String, branches: [BranchDeletion])]) {
+    static func grouped(_ deletions: [BranchDeletion]) -> (here: [BranchDeletion], remotes: [(name: String, branches: [BranchDeletion])]) {
         var here: [BranchDeletion] = []
         var remotes: [(name: String, branches: [BranchDeletion])] = []
         for deletion in deletions {
@@ -65,155 +84,261 @@ extension BranchDeletion {
 
     /// Deletes branches. The ones here go first, and git refusing one stops everything
     /// after it, before anyone else sees a change. Every remote then gets its push,
-    /// whatever another one said.
-    static func run(_ deletions: [BranchDeletion], in worktree: String, git: Git) async -> DeletedBranches {
+    /// whatever another one said, until someone cancels what git asks.
+    ///
+    /// - Parameters:
+    ///   - timeToAnswer: How long a remote has to say which branches it has, when that
+    ///     doesn't wait for someone to answer git.
+    ///   - wasCancelled: Whether someone has cancelled a question that git asked.
+    static func run(
+        _ deletions: [BranchDeletion],
+        in worktree: String,
+        git: Git,
+        timeToAnswer: Duration = .seconds(10),
+        wasCancelled: @escaping @Sendable () async -> Bool = { false }
+    ) async -> DeletedBranches {
         let (here, remotes) = grouped(deletions)
-        var progress = Progress()
-        for deletion in here where progress.refusal == nil {
-            do {
-                _ = try await git.run(RemoteCommands.asked(deletion.arguments, in: worktree))
-                progress.gone.insert(deletion.ref)
-            } catch {
-                progress.refuse(error)
-            }
+        var run = Run(worktree: worktree, git: git, timeToAnswer: timeToAnswer, wasCancelled: wasCancelled)
+        for deletion in here where run.refusal == nil {
+            await run.delete(deletion)
         }
-        if progress.refusal == nil {
+        if run.refusal == nil {
             for remote in remotes {
-                await delete(remote.branches, from: remote.name, in: worktree, git: git, progress: &progress)
+                await run.delete(remote.branches, from: remote.name)
             }
         }
-        let left = deletions.filter { !progress.gone.contains($0.ref) }
-        return DeletedBranches(
-            deleted: deletions.filter { progress.gone.contains($0.ref) },
-            left: left,
-            error: progress.refusal ?? (left.isEmpty ? nil : RepositoryError.movedOnRemote(progress.moved)),
-            changedSomething: progress.changedSomething || left.count < deletions.count
-        )
+        return run.result(of: deletions)
     }
 
-    /// What has come of some deletions so far.
-    private struct Progress {
-        /// The full names of the branches that are gone.
-        var gone: Set<String> = []
-        /// The ones that are on another commit than the one someone was asked about.
-        var moved: [String] = []
+    /// Some deletions that are running, and what has come of them so far, with the
+    /// branches by their full names.
+    private struct Run {
+        let worktree: String
+        let git: Git
+        let timeToAnswer: Duration
+        let wasCancelled: @Sendable () async -> Bool
+
+        private var gone: Set<String> = []
+        /// The ones that are gone from their remote, but whose copies are still here.
+        private var copiesLeft: Set<String> = []
+        /// The ones on another commit than the one someone was asked about.
+        private var moved: Set<String> = []
+        /// Whether a fetch has yet to bring in what any of those moved to.
+        private var needsFetch = false
+        /// The ones that are only left because someone cancelled what git asked.
+        private var cancelled: Set<String> = []
         /// What git said about the first one it or a remote refused.
         private(set) var refusal: (any Error)?
-        var changedSomething = false
+        /// Whether something is different, whatever has come of the branches.
+        private var changedSomething = false
+        /// Whether a remote may have deleted a branch without anything saying so.
+        private var isUnsure = false
 
-        mutating func refuse(_ error: any Error) {
+        init(worktree: String, git: Git, timeToAnswer: Duration, wasCancelled: @escaping @Sendable () async -> Bool) {
+            self.worktree = worktree
+            self.git = git
+            self.timeToAnswer = timeToAnswer
+            self.wasCancelled = wasCancelled
+        }
+
+        func result(of deletions: [BranchDeletion]) -> DeletedBranches {
+            func among(_ names: Set<String>) -> [BranchDeletion] { deletions.filter { names.contains($0.ref) } }
+            let left = deletions.filter { !gone.contains($0.ref) }
+            let moved = among(moved)
+            return DeletedBranches(
+                deleted: among(gone),
+                left: left,
+                copiesLeft: among(copiesLeft),
+                moved: moved,
+                needsFetch: needsFetch,
+                cancelled: among(cancelled),
+                error: refusal ?? (moved.isEmpty ? nil : RepositoryError.moved(moved.map(\.ref), needsFetch: needsFetch)),
+                changedSomething: changedSomething || !gone.isEmpty ? true : isUnsure ? nil : false
+            )
+        }
+
+        private mutating func refuse(_ error: any Error) {
             if refusal == nil { refusal = error }
         }
-    }
 
-    /// Deletes branches from one remote, and this repository's copies of them.
-    ///
-    /// When the push fails, what counts is where the remote has each one now. Some
-    /// can be gone from it already, since Roga's fetches don't prune, and only their
-    /// copies are left to delete then.
-    private static func delete(_ deletions: [BranchDeletion], from remote: String, in worktree: String, git: Git, progress: inout Progress) async {
-        let before: [String: ObjectID]
-        do {
-            before = try await copies(of: deletions, in: worktree, git: git)
-        } catch {
-            return progress.refuse(error)
-        }
-        // A fetch can bring commits in while a dialog is open. Nobody was told about
-        // those, and git would delete the copy that has them along with the branch.
-        var places: [String: PlaceOnRemote] = [:]
-        for deletion in deletions where before[deletion.ref, default: deletion.tip] != deletion.tip {
-            places[deletion.ref] = .elsewhere
-        }
-        let asked = deletions.filter { places[$0.ref] == nil }
-        if !asked.isEmpty {
+        /// Deletes a branch here.
+        mutating func delete(_ deletion: BranchDeletion) async {
             do {
-                var command = RemoteCommands.asked(push(deleting: asked, from: remote), in: worktree)
-                // With this on, git would push tags that nobody has pushed yet.
-                command.configuration["push.followTags"] = "false"
+                _ = try await git.run(RemoteCommands.asked(deletion.arguments, in: worktree))
+                gone.insert(deletion.ref)
+            } catch {
+                refuse(error)
+            }
+        }
+
+        /// Deletes branches from one remote, and this repository's copies of them.
+        mutating func delete(_ deletions: [BranchDeletion], from remote: String) async {
+            // Cancelling a question is the only way to stop, so it's meant for this too.
+            guard await !wasCancelled() else { return cancelled.formUnion(deletions.map(\.ref)) }
+            let before: [String: ObjectID]
+            do {
+                before = try await copies(of: deletions)
+            } catch {
+                return refuse(error)
+            }
+            // A fetch can bring commits in while a dialog is open. Nobody was told about
+            // those, and git would delete the copy that has them along with the branch.
+            moved.formUnion(deletions.filter { before[$0.ref, default: $0.tip] != $0.tip }.map(\.ref))
+            let asked = deletions.filter { !moved.contains($0.ref) }
+            guard !asked.isEmpty else { return }
+
+            var command = RemoteCommands.asked(push(deleting: asked, from: remote), in: worktree)
+            // With these in someone's settings, git would push tags that nobody has
+            // pushed yet, or only submodules.
+            command.configuration["push.followTags"] = "false"
+            command.configuration["push.recurseSubmodules"] = "no"
+            // What git prints says which branches were refused.
+            command.configuration["color.transport"] = "false"
+            var failure: (any Error)?
+            do {
                 _ = try await git.run(command)
-                for deletion in asked { places[deletion.ref] = .nowhere }
-                progress.changedSomething = true
+                changedSomething = true
             } catch {
-                // git exits with status 1 once the remote has answered. After any
-                // other, it would only fail again, or ask for a password again.
-                if case GitError.failed(_, .exited(1), _) = error {
-                    places.merge(await self.places(of: asked, on: remote, in: worktree, git: git)) { $1 }
+                failure = error
+            }
+
+            // git deletes its copy of a branch once the remote says that the branch is
+            // deleted, unless something has the copy locked.
+            let after = (try? await copies(of: asked)) ?? before
+            var goneThere = asked
+            if let failure {
+                let dropped = asked.map(\.ref).filter { before[$0] != nil && after[$0] == nil }
+                goneThere = await sortOut(asked, on: remote, dropped: Set(dropped), after: failure)
+            }
+            let left = await deleteCopies(of: goneThere.filter { after[$0.ref] != nil })
+            copiesLeft.formUnion(left)
+            gone.formUnion(goneThere.map(\.ref).filter { !left.contains($0) })
+        }
+
+        /// Finds out what came of each branch in a push that failed. Some can be gone:
+        /// a remote answers for each one, and it can delete them all without its answer
+        /// getting here. Some can have been gone already, since Roga's fetches don't
+        /// prune.
+        ///
+        /// - Parameter dropped: The full names of the copies that git deleted.
+        /// - Returns: The ones that are gone from the remote.
+        private mutating func sortOut(_ asked: [BranchDeletion], on remote: String, dropped: Set<String>, after failure: any Error) async -> [BranchDeletion] {
+            var goneThere: [BranchDeletion] = []
+            let urls = await pushURLCount(of: remote)
+            for deletion in asked where dropped.contains(deletion.ref) {
+                changedSomething = true
+                // git drops its copy of a branch as soon as one URL has deleted it, and
+                // another can refuse to.
+                if urls == 1 { goneThere.append(deletion) } else { refuse(failure) }
+            }
+            let kept = asked.filter { !dropped.contains($0.ref) }
+            guard !kept.isEmpty else { return goneThere }
+
+            // The remote may have deleted any branch that every URL didn't refuse to,
+            // or still be about to.
+            let output = if case GitError.failed(_, _, let output) = failure { output } else { "" }
+            let said = PushRefusalParser.parse(output)
+            func refusals(of deletion: BranchDeletion) -> [PushRefusalParser.Refusal] {
+                said[String(deletion.nameOnRemote.dropFirst(Ref.branchPrefix.count)), default: []]
+            }
+            let refused = Set(kept.filter { refusals(of: $0).count == urls }.map(\.ref))
+
+            guard await !wasCancelled() else {
+                refuse(failure)
+                cancelled.formUnion(kept.map(\.ref).filter { !refused.contains($0) })
+                return goneThere
+            }
+
+            // A copy is of what the remote has where it's fetched from, so that's what
+            // says whether it should go, even when the remote pushes somewhere else.
+            // Only a branch that git itself refused is likely to be gone, which is
+            // worth asking for a password again.
+            let mayAsk = refused.count == kept.count && kept.contains { refusals(of: $0).contains(.git) }
+            let theirs = await branches(on: remote, mayAsk: mayAsk)
+            for deletion in kept {
+                let tip = theirs?[deletion.nameOnRemote]
+                if theirs != nil, tip == nil {
+                    goneThere.append(deletion)
+                } else if let tip, tip != deletion.tip {
+                    moved.insert(deletion.ref)
+                    needsFetch = true
+                } else {
+                    refuse(failure)
+                    if !refused.contains(deletion.ref) { isUnsure = true }
                 }
-                if asked.contains(where: { places[$0.ref, default: .unmoved] == .unmoved }) { progress.refuse(error) }
             }
+            return goneThere
         }
 
-        let after = (try? await copies(of: asked, in: worktree, git: git)) ?? before
-        if asked.contains(where: { before[$0.ref] != nil && after[$0.ref] == nil }) { progress.changedSomething = true }
-        let gone = asked.filter { places[$0.ref] == .nowhere }
-        let copies = await deleteCopies(of: gone.filter { after[$0.ref] != nil }, in: worktree, git: git)
-        if let refusal = copies.refusal { progress.refuse(refusal) }
-        progress.gone.formUnion(gone.map(\.ref).filter { !copies.left.contains($0) })
-        progress.moved += deletions.map(\.ref).filter { places[$0] == .elsewhere }
-    }
-
-    /// Where a remote has a branch, against the commit someone was asked about.
-    private enum PlaceOnRemote {
-        case nowhere
-        case unmoved
-        case elsewhere
-    }
-
-    /// Says where a remote has some branches, by what git says that pushing each one's
-    /// commit to it would do, without pushing anything. `git ls-remote` only asks the
-    /// URL that's fetched from, and a remote can push to another, or to several.
-    ///
-    /// - Returns: The place of each branch by its full name, or none when git can't say.
-    private static func places(of deletions: [BranchDeletion], on remote: String, in worktree: String, git: Git) async -> [String: PlaceOnRemote] {
-        let options = ["--dry-run", "--porcelain", "--no-verify", "--no-follow-tags", "--no-recurse-submodules"]
-        let commits = deletions.map { $0.tip.hex + ":" + $0.nameOnRemote }
-        var command = RemoteCommands.asked(["push"] + options + [remote] + commits, in: worktree)
-        // git wouldn't overwrite a branch that has moved on, which is an answer too.
-        command.successStatuses = [0, 1]
-        guard let output = try? await git.run(command).output else { return [:] }
-        let flags = PushReportParser.parse(output)
-        var places: [String: PlaceOnRemote] = [:]
-        for deletion in deletions {
-            guard let flags = flags[deletion.nameOnRemote] else { continue }
-            places[deletion.ref] = if flags == [.isNew] { .nowhere } else if flags.contains(.upToDate) { .unmoved } else { .elsewhere }
+        /// How many URLs a remote pushes to, or nil when git doesn't say.
+        private func pushURLCount(of remote: String) async -> Int? {
+            let urls = try? await git.text(GitCommand("remote", "get-url", "--push", "--all", remote, in: worktree))
+            return urls?.split(separator: "\n").count
         }
-        return places
-    }
 
-    /// The commits this repository's copies of some branches are on, by their full
-    /// names, without the ones that have no copy here.
-    private static func copies(of deletions: [BranchDeletion], in worktree: String, git: Git) async throws -> [String: ObjectID] {
-        let command = GitCommand(["for-each-ref", "--format=%(objectname) %(refname)"] + deletions.map(\.ref), in: worktree)
-        var copies: [String: ObjectID] = [:]
-        for line in try await git.text(command).split(separator: "\n") {
-            guard let space = line.firstIndex(of: " ") else { continue }
-            copies[String(line[line.index(after: space)...])] = ObjectID(hex: String(line[..<space]))
-        }
-        return copies
-    }
-
-    /// Deletes this repository's copies of branches, each only while it's on the
-    /// commit someone was asked about. git deletes all of them or none, so when one
-    /// can't go, they go one at a time.
-    ///
-    /// - Returns: The full names of the ones still here, and what git said about the
-    ///   first.
-    private static func deleteCopies(of deletions: [BranchDeletion], in worktree: String, git: Git) async -> (left: Set<String>, refusal: (any Error)?) {
-        guard !deletions.isEmpty else { return ([], nil) }
-        let all = RemoteCommands.asked(["update-ref", "--no-deref", "-z", "--stdin"], in: worktree)
-        let input = deletions.map { "delete \($0.ref)\0\($0.tip.hex)\0" }.joined()
-        if (try? await git.run(all, input: Array(input.utf8))) != nil { return ([], nil) }
-        var left: Set<String> = []
-        var refusal: (any Error)?
-        for deletion in deletions {
-            do {
-                _ = try await git.run(RemoteCommands.asked(["update-ref", "--no-deref", "-d", deletion.ref, deletion.tip.hex], in: worktree))
-            } catch {
-                left.insert(deletion.ref)
-                if refusal == nil { refusal = error }
+        /// Asks a remote which commit each of its branches is on, by their full names
+        /// there. It lists them all, because git on a Mac can spell an accented name
+        /// that it's given in another way than the remote does.
+        ///
+        /// - Parameter mayAsk: Whether git can ask someone for a password, who then
+        ///   takes as long as they need. Otherwise the remote has `timeToAnswer`.
+        /// - Returns: Nil when the remote doesn't say.
+        private func branches(on remote: String, mayAsk: Bool) async -> [String: ObjectID]? {
+            var command = RemoteCommands.asked(["ls-remote", "--heads", remote], in: worktree)
+            if !mayAsk { command.environment.merge(RemoteCommands.quietEnvironment) { $1 } }
+            let listed: String? = await withTaskGroup { group in
+                group.addTask { [git, command] in try? await git.text(command) }
+                if !mayAsk {
+                    group.addTask { [timeToAnswer] in
+                        try? await Task.sleep(for: timeToAnswer)
+                        return nil
+                    }
+                }
+                defer { group.cancelAll() }
+                return await group.next() ?? nil
             }
+            guard let listed else { return nil }
+            var branches: [String: ObjectID] = [:]
+            for line in listed.split(separator: "\n") {
+                guard let tab = line.firstIndex(of: "\t") else { continue }
+                branches[String(line[line.index(after: tab)...])] = ObjectID(hex: String(line[..<tab]))
+            }
+            return branches
         }
-        return (left, refusal)
+
+        /// The commits this repository's copies of some branches are on, by their full
+        /// names, without the ones that have no copy here.
+        private func copies(of deletions: [BranchDeletion]) async throws -> [String: ObjectID] {
+            let command = GitCommand(["for-each-ref", "--format=%(objectname) %(refname)"] + deletions.map(\.ref), in: worktree)
+            var copies: [String: ObjectID] = [:]
+            for line in try await git.text(command).split(separator: "\n") {
+                guard let space = line.firstIndex(of: " ") else { continue }
+                copies[String(line[line.index(after: space)...])] = ObjectID(hex: String(line[..<space]))
+            }
+            return copies
+        }
+
+        /// Deletes this repository's copies of branches, each only while it's on the
+        /// commit someone was asked about. git deletes all of them or none, so when one
+        /// can't go, they go one at a time.
+        ///
+        /// - Returns: The full names of the ones still here.
+        private mutating func deleteCopies(of deletions: [BranchDeletion]) async -> Set<String> {
+            guard !deletions.isEmpty else { return [] }
+            let all = RemoteCommands.asked(["update-ref", "--no-deref", "-z", "--stdin"], in: worktree)
+            let input = deletions.map { "delete \($0.ref)\0\($0.tip.hex)\0" }.joined()
+            if (try? await git.run(all, input: Array(input.utf8))) != nil { return [] }
+            var left: Set<String> = []
+            for deletion in deletions {
+                do {
+                    _ = try await git.run(RemoteCommands.asked(["update-ref", "--no-deref", "-d", deletion.ref, deletion.tip.hex], in: worktree))
+                } catch {
+                    left.insert(deletion.ref)
+                    refuse(error)
+                }
+            }
+            return left
+        }
     }
 }
 
@@ -229,38 +354,59 @@ public struct LastCommit: Sendable, Hashable {
     /// hasn't, so whose this one is says nothing about the branch. One that the main
     /// branch was fast-forwarded to looks the same.
     public var isOnMain: Bool
+    /// Whether a merge brought exactly this commit into the main branch, which is what
+    /// happens to a branch that someone has finished. It's false for one of the main
+    /// branch's own, which a pull that merges brings in too, and for one that came
+    /// in with others after it.
+    public var wasMerged: Bool
 
-    public init(author: String, isYours: Bool, date: Int64? = nil, isOnMain: Bool = false) {
+    public init(author: String, isYours: Bool, date: Int64? = nil, isOnMain: Bool = false, wasMerged: Bool = false) {
         self.author = author
         self.isYours = isYours
         self.date = date
         self.isOnMain = isOnMain
+        self.wasMerged = wasMerged
     }
 
     /// Reads the latest commit on each of some branches, by their full names.
     ///
-    /// - Parameter mains: The commits that the main branch is on, here and on the
-    ///   remotes.
-    static func load(of names: [String], yourEmail: String?, mains: [ObjectID], in worktree: String, git: Git) async throws -> [String: LastCommit] {
-        guard !names.isEmpty else { return [:] }
+    /// - Parameters:
+    ///   - mains: The commits that the main branch is on, on the remote that has the
+    ///     branches.
+    ///   - mainNames: What the main branch may be called.
+    static func load(
+        of names: [String],
+        yourEmail: String?,
+        mains: [ObjectID],
+        mainNames: MainNames,
+        in worktree: String,
+        git: Git
+    ) async throws -> [String: LastCommit] {
+        guard !names.isEmpty, !mains.isEmpty else { return [:] }
         var command = GitCommand(
             ["for-each-ref", "--format=%(refname)%00%(authorname)%00%(authoremail:trim)%00%(committerdate:unix)%00%(objectname)"] + names,
             in: worktree
         )
         command.environment["GIT_NO_LAZY_FETCH"] = "1"
-        async let line = firstParentLine(of: mains, in: worktree, git: git)
-        let output = try await git.run(command).output
-        let onMain = try await line
+        async let mainsOwnLine = firstParentLine(of: mains, in: worktree, git: git)
+        var tips: [String: ObjectID] = [:]
         var commits: [String: LastCommit] = [:]
-        for line in output.split(separator: UInt8(ascii: "\n")) {
+        for line in try await git.run(command).output.split(separator: UInt8(ascii: "\n")) {
             let fields = line.split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
             guard fields.count == 5 else { continue }
+            tips[fields[0]] = ObjectID(hex: fields[4])
             commits[fields[0]] = LastCommit(
                 author: fields[1].isEmpty ? fields[2] : fields[1],
                 isYours: yourEmail.map { $0.caseInsensitiveCompare(fields[2]) == .orderedSame } ?? false,
-                date: Int64(fields[3]),
-                isOnMain: ObjectID(hex: fields[4]).map(onMain.contains) ?? false
+                date: Int64(fields[3])
             )
+        }
+        let oldest = commits.values.compactMap(\.date).min() ?? 0
+        let merged = try await merged(among: Set(tips.values), since: oldest, into: mains, mainNames: mainNames, in: worktree, git: git)
+        let onMain = try await mainsOwnLine
+        for (name, tip) in tips {
+            commits[name]?.isOnMain = onMain.contains(tip)
+            commits[name]?.wasMerged = merged.contains(tip) && !onMain.contains(tip)
         }
         return commits
     }
@@ -268,8 +414,40 @@ public struct LastCommit: Sendable, Hashable {
     /// The commits that branches have been on themselves, rather than the ones that
     /// merges brought in.
     private static func firstParentLine(of tips: [ObjectID], in worktree: String, git: Git) async throws -> Set<ObjectID> {
-        guard !tips.isEmpty else { return [] }
         let command = GitCommand(["rev-list", "--first-parent"] + tips.map(\.hex), in: worktree)
         return Set(try await git.run(command).output.split(separator: UInt8(ascii: "\n")).compactMap { ObjectID(hexDigits: $0) })
+    }
+
+    /// Which of some commits a merge brought in as the last of what it merged, leaving
+    /// out any that the main branch was on when it was merged into something else.
+    ///
+    /// - Parameter date: When the oldest of them was committed.
+    private static func merged(
+        among tips: Set<ObjectID>,
+        since date: Int64,
+        into mains: [ObjectID],
+        mainNames: MainNames,
+        in worktree: String,
+        git: Git
+    ) async throws -> Set<ObjectID> {
+        // A merge is newer than what it merges, give or take a clock that's wrong.
+        let since = max(0, date - 24 * 60 * 60)
+        let command = GitCommand(
+            ["rev-list", "--merges", "--max-age=\(since)", "--no-commit-header", "--format=%P%x00%s", "--encoding=UTF-8"] + mains.map(\.hex),
+            in: worktree
+        )
+        var merged: Set<ObjectID> = []
+        var mainsOwn: Set<ObjectID> = []
+        for line in try await git.run(command).output.split(separator: UInt8(ascii: "\n")) {
+            let fields = line.split(separator: 0, maxSplits: 1, omittingEmptySubsequences: false)
+            let brought = fields[0].split(separator: UInt8(ascii: " ")).dropFirst().compactMap { ObjectID(hexDigits: $0) }.filter(tips.contains)
+            guard fields.count == 2, !brought.isEmpty else { continue }
+            if mainNames.wereMerged(by: String(decoding: fields[1], as: UTF8.self)) {
+                mainsOwn.formUnion(brought)
+            } else {
+                merged.formUnion(brought)
+            }
+        }
+        return merged.subtracting(mainsOwn)
     }
 }

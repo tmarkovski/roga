@@ -249,8 +249,9 @@ struct RefDetailsTests {
         #expect(merged.onRemotes == ["origin/done"])
     }
 
-    /// The branches are on a fork whose own `main` nobody updates.
-    @Test func aBranchMergedOnAnotherRemoteIsMerged() async throws {
+    /// A fork, whose own `main` is behind, has the branches too. Deleting them there
+    /// would take commits that only the other remote has.
+    @Test func aBranchMergedOnAnotherRemoteIsntMergedOnItsOwn() async throws {
         let (server, clone) = try await mergedOnServer()
         let fork = (server as NSString).deletingLastPathComponent + "/fork.git"
         try await runGit("clone", "--quiet", "--bare", server, fork, in: server)
@@ -259,7 +260,47 @@ struct RefDetailsTests {
         try await runGit("remote", "add", "origin", fork, in: clone)
         try await runGit("fetch", "--quiet", "origin", in: clone)
         try await runGit("remote", "set-head", "origin", "main", in: clone)
-        #expect(try await merged(clone).onRemotes == ["origin/done", "upstream/done"])
+        var merged = try await merged(clone)
+        #expect(merged.here == ["origin/done", "upstream/done"])
+        #expect(merged.onRemotes == ["upstream/done"])
+
+        try await runGit("push", "--quiet", "origin", "main", in: clone)
+        merged = try await self.merged(clone)
+        #expect(merged.onRemotes == ["origin/done", "upstream/done"])
+    }
+
+    /// Nothing there says that the remote would keep the commits.
+    @Test func nothingIsMergedOnARemoteWithoutAMainBranch() async throws {
+        let (server, clone) = try await mergedOnServer()
+        let fork = (server as NSString).deletingLastPathComponent + "/fork.git"
+        try await runGit("init", "--quiet", "--bare", fork, in: server)
+        try await runGit("push", "--quiet", fork, "done", in: server)
+        try await runGit("remote", "add", "fork", fork, in: clone)
+        try await runGit("fetch", "--quiet", "fork", in: clone)
+        let merged = try await merged(clone)
+        #expect(merged.here == ["fork/done", "origin/done"])
+        #expect(merged.onRemotes == ["origin/done"])
+    }
+
+    /// The fork is `origin` here, whose `main` can have what nobody has merged in the
+    /// repository that everyone shares. The same goes for a server that `main` is
+    /// deployed to.
+    @Test func aBranchMergedInAForksMainIsntMergedInTheOneItCameFrom() async throws {
+        let (server, clone) = try await mergedOnServer()
+        try await runGit("switch", "--quiet", "--create", "open", in: server)
+        try await commit("Open", in: server)
+        try await runGit("switch", "--quiet", "main", in: server)
+        let fork = (server as NSString).deletingLastPathComponent + "/fork.git"
+        try await runGit("clone", "--quiet", "--bare", server, fork, in: server)
+        try await runGit("branch", "-D", "open", "done", in: fork)
+        try await runGit("remote", "rename", "origin", "upstream", in: clone)
+        try await runGit("fetch", "--quiet", "upstream", in: clone)
+        try await runGit("remote", "add", "origin", fork, in: clone)
+        try await runGit("merge", "--quiet", "--no-ff", "--no-edit", "upstream/open", in: clone)
+        try await runGit("push", "--quiet", "--set-upstream", "origin", "main", in: clone)
+        let merged = try await merged(clone)
+        #expect(merged.here == ["upstream/done", "upstream/open"])
+        #expect(merged.onRemotes == ["upstream/done"])
     }
 
     /// A push that deletes `pr/7` wouldn't delete the pull request, and one that

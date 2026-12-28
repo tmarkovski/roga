@@ -146,11 +146,13 @@ final class WorktreeDeletionModel {
                 said: stopped.message,
                 note: "To try again, delete it from the sidebar."
             )
-        case .remoteBranch:
+        case .remoteBranch, .remoteTrackingBranch:
             let name = deletion.remoteBranch?.shortName ?? ""
+            let gone = deletion.branch == nil ? "The worktree was deleted." : "The worktree and local branch were deleted."
+            let left = stopped.step == .remoteBranch ? "The remote branch \(name) could not be deleted." : BranchModel.onlyGoneFromRemote([name])
             return Failure(
                 title: "Can't delete \(name)",
-                summary: deletion.branch == nil ? "The worktree was deleted. The remote branch \(name) could not be deleted." : "The worktree and local branch were deleted. The remote branch \(name) could not be deleted.",
+                summary: gone + " " + left,
                 command: stopped.command,
                 said: stopped.message,
                 note: "To try again, choose Delete… from its commit's menu in history."

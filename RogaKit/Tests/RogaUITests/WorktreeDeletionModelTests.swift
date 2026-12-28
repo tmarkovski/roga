@@ -265,6 +265,32 @@ struct WorktreeDeletionModelTests {
         #expect(try await exists("refs/remotes/origin/topic", in: setup.work))
     }
 
+    /// git only hears that the connection dropped.
+    @Test func deletesTheRemoteBranchWhenTheRemotesAnswerGetsLost() async throws {
+        let setup = try await setup(pushed: true)
+        try await setup.ask(.everything)
+        let script = setup.folder + "/receive-pack"
+        try "#!/bin/sh\ngit receive-pack --advertise-refs \"$1\"\ngit receive-pack --stateless-rpc \"$1\" > /dev/null\n".write(toFile: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)
+        try await runGit("config", "remote.origin.receivepack", script, in: setup.work)
+        await setup.confirm()
+        #expect(setup.model.failure == nil)
+        #expect(try await !exists("refs/heads/topic", in: setup.remote))
+        #expect(try await !exists("refs/remotes/origin/topic", in: setup.work))
+    }
+
+    @Test func saysWhenOnlyTheCopyOfTheRemoteBranchIsLeft() async throws {
+        let setup = try await setup(pushed: true)
+        try await setup.ask(.everything)
+        try "".write(toFile: setup.work + "/.git/refs/remotes/origin/topic.lock", atomically: true, encoding: .utf8)
+        await setup.confirm()
+        let failure = try #require(setup.model.failure)
+        #expect(failure.title == "Can't delete origin/topic")
+        #expect(failure.summary == "The worktree and local branch were deleted. origin/topic is gone from the remote, but its local remote-tracking branch could not be deleted.")
+        #expect(failure.said.contains("topic.lock"))
+        #expect(try await !exists("refs/heads/topic", in: setup.remote))
+    }
+
     /// The words are Roga's own, so they don't show as something git said.
     @Test func saysWhenTheRemoteBranchHasMoved() async throws {
         let setup = try await setup(pushed: true)

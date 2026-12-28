@@ -1032,8 +1032,8 @@ public actor RepositorySession {
     /// running, because that fetch could bring the branch's copy back.
     ///
     /// - Throws: `GitError` when git refuses, which says why, or
-    ///   `RepositoryError.movedOnRemote` when the remote has it on another commit
-    ///   than this repository does.
+    ///   `RepositoryError.moved` when it's on another commit than the one someone was
+    ///   asked about.
     public func delete(_ deletion: BranchDeletion, in worktree: String) async throws {
         if let error = await delete([deletion], in: worktree).error { throw error }
     }
@@ -1042,12 +1042,19 @@ public actor RepositorySession {
     /// push (decision 207). git refusing one here stops everything after it, but a
     /// remote refusing some of its own doesn't stop the others. As for one branch, a
     /// remote's are deleted without a fetch running.
-    public func delete(_ deletions: [BranchDeletion], in worktree: String) async -> DeletedBranches {
+    ///
+    /// - Parameter wasCancelled: Whether someone has cancelled a question that git
+    ///   asked, which stops everything after that.
+    public func delete(
+        _ deletions: [BranchDeletion],
+        in worktree: String,
+        wasCancelled: @escaping @Sendable () async -> Bool = { false }
+    ) async -> DeletedBranches {
         guard deletions.contains(where: \.reachesRemote) else {
             return await BranchDeletion.run(deletions, in: worktree, git: git)
         }
         return await withoutAFetch {
-            await BranchDeletion.run(deletions, in: worktree, git: git)
+            await BranchDeletion.run(deletions, in: worktree, git: git, wasCancelled: wasCancelled)
         }
     }
 
@@ -1109,10 +1116,9 @@ public actor RepositorySession {
                 throw WorktreeDeletion.Stopped(at: .branch, error: error)
             }
             guard let remoteBranch = deletion.remoteBranch else { return }
-            do {
-                try await delete(remoteBranch, in: directory)
-            } catch {
-                throw WorktreeDeletion.Stopped(at: .remoteBranch, error: error)
+            let result = await delete([remoteBranch], in: directory)
+            if let error = result.error {
+                throw WorktreeDeletion.Stopped(at: result.copiesLeft.isEmpty ? .remoteBranch : .remoteTrackingBranch, error: error)
             }
         }
     }

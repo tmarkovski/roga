@@ -262,14 +262,7 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
         let refs = try await refList
         let remotes = Set(try await remoteAddresses.keys)
         let merged = try await MergedRemoteBranches.find(among: refs, remotes: remotes, git: git, in: worktree)
-        let commits = try await LastCommit.load(
-            of: names.filter { merged[$0] != nil },
-            yourEmail: try await identity.email?.value,
-            mains: refs.mainBranchCommits + refs.mainBranches(onRemotes: remotes).map(\.peeled),
-            in: worktree,
-            git: git
-        )
-        let branches = names.compactMap { name in
+        var branches = names.compactMap { name in
             merged[name].map { tip in
                 BranchDeletion(
                     ref: name,
@@ -277,11 +270,24 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
                     tip: tip,
                     isCheckedOut: false,
                     lostCount: 0,
-                    lost: [],
-                    lastCommit: commits[name]
+                    lost: []
                 )
             }
         }
+        let yourEmail = try await identity.email?.value
+        let mainNames = refs.mainNames
+        let commits = try await withThrowingTaskGroup { group in
+            for (remote, theirs) in BranchDeletion.grouped(branches).remotes {
+                // Another remote's main can have been on a commit that a merge brought
+                // into this one's.
+                let mains = refs.mainBranches(on: remote).map(\.peeled)
+                group.addTask {
+                    try await LastCommit.load(of: theirs.map(\.ref), yourEmail: yourEmail, mains: mains, mainNames: mainNames, in: worktree, git: git)
+                }
+            }
+            return try await group.reduce(into: [:]) { commits, theirs in commits.merge(theirs) { $1 } }
+        }
+        for index in branches.indices { branches[index].lastCommit = commits[branches[index].ref] }
         return CommitBranchesDeletion(branches: branches, checkedOut: [], main: nil, lostCount: 0, lost: [], lostBy: [:])
     }
 }
