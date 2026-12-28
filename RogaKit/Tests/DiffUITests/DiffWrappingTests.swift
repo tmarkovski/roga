@@ -193,12 +193,18 @@ struct DiffWrappingTests {
     /// The text's container is only as wide as a whole number of columns, and a
     /// text view draws no further than that by itself.
     @Test func aLinesBackgroundGoesToTheEdgeOfTheView() throws {
-        let controller = controller(400)
+        let document = try stackPatch("@@ -0,0 +1,2 @@\n+\(Self.words)\n+short\n").text().documents[0]
+        // Room for 40 columns and 4 points more.
+        let gutter = LineNumberGutter.thickness(digits: document.numberDigits, side: document.side, metrics: document.metrics)
+        let controller = controller(gutter + DiffWrapping.containerWidth(columns: 40, metrics: document.metrics) + 4)
+        // AppKit doesn't always start a test with the same one, and a legacy
+        // scroller takes room.
+        controller.scrollView.scrollerStyle = .overlay
         controller.wrapsLines = true
-        controller.show(try stackPatch("@@ -0,0 +1,2 @@\n+\(Self.words)\n+short\n").text().documents[0])
+        controller.show(document)
         let text = controller.textView
         let container = try #require(text.textContainer)
-        #expect(container.size.width < text.bounds.width - 1)
+        #expect(container.size.width == text.bounds.width - 4)
         let picture = try #require(text.bitmapImageRepForCachingDisplay(in: text.bounds))
         text.cacheDisplay(in: text.bounds, to: picture)
         let scale = CGFloat(picture.pixelsWide) / text.bounds.width
