@@ -1559,11 +1559,18 @@ final class BranchModel {
     /// Asks which of some branches on different commits should go. The main
     /// branch stays, since deleting it along with others is never what someone
     /// means (decision 121).
+    ///
     private func askToDelete(apart names: [String], kind: BranchChoice.Kind) {
         guard !isBusy, !names.isEmpty else { return }
         preparingDeletion = Task {
             do {
-                let deletion = try await session.prepareToDelete(branches: names, on: nil, keepingMain: true, limit: Self.overwrittenLimit, in: worktree)
+                let deletion = try await session.prepareToDelete(
+                    branches: names,
+                    on: nil,
+                    keepingMain: true,
+                    limit: Self.overwrittenLimit,
+                    in: worktree
+                )
                 if deletion.branches.isEmpty {
                     let checkedOut = deletion.checkedOut.map(\.shortName)
                     var sentences: [String] = []
