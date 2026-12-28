@@ -37,6 +37,8 @@ struct DiffStackControllerTests {
             guard let patch = try? patch(id) else { return nil }
             return DiffStackPatch(patch, layout: .hunks, isSideBySide: isSideBySide, keepsFirstGap: false).text()
         }
+
+        func estimatedLines(for id: AnyHashable) -> Int? { nil }
     }
 
     private static var filesKey = 0

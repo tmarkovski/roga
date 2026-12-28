@@ -1,6 +1,6 @@
 # 9. Show diffs in a TextKit 1 text view
 
-Accepted on 2026-11-01.
+Accepted on 2026-11-01. [Decision 208](0208-wrap-long-lines-in-diffs-when-asked.md) lets lines wrap when asked.
 
 ## Context
 

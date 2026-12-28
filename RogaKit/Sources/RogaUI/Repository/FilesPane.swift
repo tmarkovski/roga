@@ -20,6 +20,7 @@ struct FilesPane: View {
     /// Whether diffs show only their hunks or the whole file (decision 74).
     @AppStorage(DiffSettings.layout) private var layout = DiffLayout.hunks
     @AppStorage(DiffSettings.isSideBySide) private var isSideBySide = false
+    @AppStorage(DiffSettings.wrapsLines) private var wrapsLines = false
     @Environment(AgentProvider.self) private var agents: AgentProvider?
 
     private var files: StackedFiles { model.stackedFiles }
@@ -39,8 +40,8 @@ struct FilesPane: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.surface)
-        .onChange(of: Look(layout: layout, isSideBySide: isSideBySide, font: CodeFont.observed), initial: true) { _, look in
-            files.follow(layout: look.layout, isSideBySide: look.isSideBySide, font: look.font)
+        .onChange(of: Look(layout: layout, isSideBySide: isSideBySide, wrapsLines: wrapsLines, font: CodeFont.observed), initial: true) { _, look in
+            files.follow(layout: look.layout, isSideBySide: look.isSideBySide, wrapsLines: look.wrapsLines, font: look.font)
         }
         .onChange(of: Listed(isChanges: changes.isSelected, revision: changes.revision, files: commit.files, subject: commit.listed), initial: true) {
             files.follow()
@@ -60,6 +61,7 @@ struct FilesPane: View {
     private struct Look: Equatable {
         var layout: DiffLayout
         var isSideBySide: Bool
+        var wrapsLines: Bool
         var font: CodeFont
     }
 
@@ -277,6 +279,7 @@ private struct FilesBar: View {
     @State private var width: CGFloat = 0
     @AppStorage(DiffSettings.layout) private var layout = DiffLayout.hunks
     @AppStorage(DiffSettings.isSideBySide) private var isSideBySide = false
+    @AppStorage(DiffSettings.wrapsLines) private var wrapsLines = false
 
     static let height: CGFloat = 40
     static let buttonSize: CGFloat = 28
@@ -426,7 +429,10 @@ private struct FilesBar: View {
 
     /// What can be done with every file at once.
     private var entries: [RefMenu.Entry] {
-        var views: [RefMenu.Entry] = [.option("Show whole files", isChecked: layout == .inline) { layout = layout == .inline ? .hunks : .inline }]
+        var views: [RefMenu.Entry] = [
+            .option("Show whole files", isChecked: layout == .inline) { layout = layout == .inline ? .hunks : .inline },
+            .option("Wrap lines", isChecked: wrapsLines) { wrapsLines.toggle() },
+        ]
         if isTight {
             views.append(.option("Show old and new side by side", isChecked: isSideBySide) { isSideBySide.toggle() })
         }

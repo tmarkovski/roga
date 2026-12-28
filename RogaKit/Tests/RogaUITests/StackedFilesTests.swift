@@ -218,6 +218,30 @@ extension DiscardTests {
         #expect(try document(key).hunkBands.count == 2)
     }
 
+    @Test func longLinesWrapToTheListOnceAsked() async throws {
+        let work = try await worktree()
+        let files = work.model.stackedFiles
+        let long = Array(repeating: "word", count: 60).joined(separator: " ")
+        try work.write(numbers(replacing: [3: long]), to: "a.txt")
+        await work.open()
+        await showStack(of: work)
+        let key = StackedFiles.Key(path: "a.txt")
+        func document() throws -> DiffDocument { try #require(files.shortText(for: key)?.documents.first) }
+        let rows = try document().lines.count
+        #expect(try document().visualLineCount == rows)
+
+        func follow(wrapsLines: Bool) {
+            files.follow(layout: .hunks, isSideBySide: false, wrapsLines: wrapsLines, font: files.stack.font)
+        }
+        follow(wrapsLines: true)
+        #expect(try document().lines.count == rows)
+        #expect(try document().visualLineCount > rows)
+        #expect(try #require(files.estimatedLines(for: key)) > rows)
+
+        follow(wrapsLines: false)
+        #expect(try document().visualLineCount == rows)
+    }
+
     @Test func findingTextGoesThroughEveryFile() async throws {
         let work = try await worktree()
         let files = work.model.stackedFiles

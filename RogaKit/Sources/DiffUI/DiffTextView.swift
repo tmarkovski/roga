@@ -18,6 +18,14 @@ final class DiffTextView: NSTextView {
     /// Says that the text has been given the keyboard.
     var focused: (() -> Void)?
 
+    override func draw(_ dirtyRect: NSRect) {
+        // It leaves drawing clipped to the text's container.
+        NSGraphicsContext.saveGraphicsState()
+        super.draw(dirtyRect)
+        NSGraphicsContext.restoreGraphicsState()
+        (layoutManager as? DiffLayoutManager)?.drawBackgroundsBesideText(in: dirtyRect, at: textContainerOrigin)
+    }
+
     override func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else { return false }
         focused?()

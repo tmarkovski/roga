@@ -3,9 +3,9 @@ import Synchronization
 import ThemeUI
 
 /// What a code font comes to in a diff (decision 73): the fonts themselves, how
-/// tall a row is and how wide a column. Every line has the same height, whatever
-/// fonts its characters fall back on, and lines don't wrap, so each line of a
-/// patch is one row.
+/// tall a line is and how wide a column. Every line has the same height, whatever
+/// fonts its characters fall back on. Each line of a patch is one row, and a row
+/// is one line of text unless it's wrapped (decision 208).
 ///
 /// A document keeps the ones it was built with, and what shows it reads them
 /// from the document. So a document shows as it was built while another font is

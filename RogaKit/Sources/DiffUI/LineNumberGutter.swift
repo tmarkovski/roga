@@ -15,9 +15,9 @@ import GitCore
 /// `DiffMetrics`, and it draws them all at once.
 final class LineNumberGutter: NSView {
     /// So that going from one file to another doesn't usually move the text.
-    private static let fewestDigits = 3
-    private static let edge: CGFloat = 10
-    private static let gap: CGFloat = 8
+    nonisolated private static let fewestDigits = 3
+    nonisolated private static let edge: CGFloat = 10
+    nonisolated private static let gap: CGFloat = 8
     private static let barWidth: CGFloat = 4
     /// How far apart a striped bar's stripes are, measured along the bar.
     private static let stripeSpacing: CGFloat = 4
@@ -40,9 +40,13 @@ final class LineNumberGutter: NSView {
     private var numberWidth: CGFloat { CGFloat(digits) * metrics.digitWidth }
 
     /// How wide the gutter needs to be for the current document.
-    var thickness: CGFloat {
-        let numbers: CGFloat = document?.side == nil ? 2 : 1
-        return (Self.edge + (numberWidth + Self.gap) * numbers).rounded(.up)
+    var thickness: CGFloat { Self.thickness(digits: digits, side: document?.side, metrics: metrics) }
+
+    /// How wide it is for numbers of some digits, which says how much room is left
+    /// for the text before there's a view.
+    nonisolated static func thickness(digits: Int, side: DiffSide?, metrics: DiffMetrics) -> CGFloat {
+        let numbers: CGFloat = side == nil ? 2 : 1
+        return (edge + (CGFloat(max(digits, fewestDigits)) * metrics.digitWidth + gap) * numbers).rounded(.up)
     }
 
     init(textView: NSTextView) {
@@ -113,7 +117,8 @@ final class LineNumberGutter: NSView {
         let rect = NSRect(x: 0, y: bounds.minY - top, width: 1, height: bounds.height)
         let shown = layoutManager.glyphRange(forBoundingRect: rect, in: container)
         layoutManager.enumerateLineFragments(forGlyphRange: shown) { fragment, _, _, glyphs, _ in
-            let index = document.lineIndex(atCharacter: layoutManager.characterIndexForGlyph(at: glyphs.location))
+            let character = layoutManager.characterIndexForGlyph(at: glyphs.location)
+            let index = document.lineIndex(atCharacter: character)
             let line = document.lines[index]
             let row = NSRect(x: 0, y: fragment.minY + top, width: self.bounds.width, height: fragment.height)
             if let color = document.background(ofRow: index) {
@@ -124,8 +129,10 @@ final class LineNumberGutter: NSView {
                 bandLines.append(CGRect(x: 0, y: row.maxY - 1, width: row.width, height: 1))
             }
             let baseline = -(row.minY + metrics.baseline)
-            // One side of a change has only its own numbers, in one column.
+            // One side of a change has only its own numbers, in one column. A line
+            // that's wrapped has them where it starts.
             switch document.side {
+            case _ where character != document.lineStarts[index]: break
             case nil:
                 add(line.oldNumber, right: oldRight, baseline: baseline)
                 add(line.newNumber, right: newRight, baseline: baseline)
