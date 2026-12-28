@@ -114,6 +114,16 @@ struct RefDetailsParserTests {
         #expect(throws: ParseError.self) { try RemoteListParser.parse(Array("nonsense\0".utf8)) }
     }
 
+    @Test func readsTheRulesForWhatEveryRemoteFetches() throws {
+        let output = "remote.origin.fetch\n+refs/heads/*:refs/remotes/origin/*\0remote.origin.fetch\n^refs/heads/wip/*\0remote.my.fork.fetch\n+refs/heads/*:refs/remotes/my.fork/*\0"
+        #expect(try FetchRefspecListParser.parse(Array(output.utf8)) == [
+            FetchRefspec("+refs/heads/*:refs/remotes/origin/*"),
+            FetchRefspec("+refs/heads/*:refs/remotes/my.fork/*"),
+        ].compactMap(\.self))
+        #expect(try FetchRefspecListParser.parse([]).isEmpty)
+        #expect(throws: ParseError.self) { try FetchRefspecListParser.parse(Array("remote.origin.url\nhttps://github.com/a/b.git\0".utf8)) }
+    }
+
     @Test(arguments: [
         ("https://github.com/torvalds/linux.git", "github.com/torvalds/linux.git"),
         ("https://ana:secret-token@github.com/a/b.git", "github.com/a/b.git"),
@@ -286,6 +296,31 @@ struct RefDetailsParserTests {
         #expect(RefList(refs: [ref("refs/heads/master"), ref("refs/heads/main")]).mainBranch?.name == "refs/heads/main")
         #expect(RefList(refs: [ref("refs/heads/master")]).mainBranch?.name == "refs/heads/master")
         #expect(RefList(refs: [ref("refs/heads/develop")]).mainBranch == nil)
+    }
+
+    @Test func findsTheMainBranchOnEveryRemote() throws {
+        let id = try #require(ObjectID(hex: commit))
+        func names(_ remotes: Set<String>, _ refs: Ref...) -> [String] { RefList(refs: refs).mainBranches(onRemotes: remotes).map(\.name) }
+        func ref(_ name: String, target: String? = nil, upstream: String? = nil) -> Ref { Ref(name: name, target: id, symbolicTarget: target, upstream: upstream) }
+        let originHead = ref("refs/remotes/origin/HEAD", target: "refs/remotes/origin/main")
+        let originMain = ref("refs/remotes/origin/main")
+        let upstreamMain = ref("refs/remotes/upstream/main")
+
+        // A fork, and what it was forked from.
+        #expect(names(["origin", "upstream"], ref("refs/heads/main"), originHead, originMain, upstreamMain, ref("refs/remotes/origin/fix")) == [
+            "refs/remotes/origin/main", "refs/remotes/upstream/main",
+        ])
+        // Without one here, and on a remote with a slash in its name.
+        let forkHead = ref("refs/remotes/team/fork/HEAD", target: "refs/remotes/team/fork/trunk")
+        #expect(names(["team/fork", "origin"], forkHead, ref("refs/remotes/team/fork/trunk"), ref("refs/remotes/origin/trunk"), originMain) == [
+            "refs/remotes/team/fork/trunk", "refs/remotes/origin/trunk",
+        ])
+        // Its upstream has another name, and no remote says which is its main one.
+        #expect(names(["origin"], ref("refs/heads/main", upstream: "refs/remotes/origin/trunk"), ref("refs/remotes/origin/trunk")) == ["refs/remotes/origin/trunk"])
+        // What's left of a remote that's gone says nothing about any that's here.
+        #expect(names(["origin"], ref("refs/heads/main", upstream: "refs/remotes/upstream/main"), upstreamMain).isEmpty)
+        #expect(names(["origin"], ref("refs/heads/main", upstream: "refs/heads/trunk"), ref("refs/heads/trunk")).isEmpty)
+        #expect(names(["origin"], ref("refs/heads/develop"), ref("refs/remotes/origin/develop")).isEmpty)
     }
 
     @Test(arguments: [

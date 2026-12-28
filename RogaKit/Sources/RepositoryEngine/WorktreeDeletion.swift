@@ -75,12 +75,16 @@ public struct WorktreeDeletion: Sendable, Hashable {
         }
 
         public var step: Step
-        /// What git said.
+        /// What git said, or else what went wrong in Roga's words.
         public var message: String
+        /// What git ran, by its arguments, or nil when the message isn't git's.
+        public var command: [String]?
 
-        public init(at step: Step, message: String) {
+        public init(at step: Step, error: any Error) {
             self.step = step
-            self.message = message
+            let refusal = error as? GitError
+            message = refusal?.message ?? String(describing: error)
+            command = refusal?.command?.arguments
         }
     }
 

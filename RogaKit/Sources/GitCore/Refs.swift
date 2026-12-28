@@ -161,6 +161,22 @@ public struct RefList: Sendable, Hashable {
         return commits
     }
 
+    /// The main branch as the remotes have it: its upstream, `remoteMainBranch`,
+    /// and the branch of its name on every remote. One remote's isn't enough,
+    /// because a fork's own is often behind the one it was forked from.
+    ///
+    /// - Parameter remotes: The configured remotes, since the copy of a branch
+    ///   whose remote is gone doesn't say what any remote has.
+    public func mainBranches(onRemotes remotes: Set<String>) -> [Ref] {
+        guard let main = mainBranch else { return [] }
+        // Without a local one, main is the branch that `remoteHead` names.
+        let folder = remoteHead?.name.dropLast("HEAD".count) ?? ""
+        let name = main.kind == .branch ? main.shortName : String(main.name.dropFirst(folder.count))
+        let folders = remotes.map { Ref.remoteBranchPrefix + $0 + "/" }
+        let names = Set([main.name, main.upstream, remoteMainBranch?.name].compactMap(\.self) + folders.map { $0 + name })
+        return refs.filter { ref in names.contains(ref.name) && folders.contains { ref.name.hasPrefix($0) } }
+    }
+
     /// A remote's `HEAD`, which names that remote's main branch, preferring
     /// origin's.
     private var remoteHead: Ref? {

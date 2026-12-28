@@ -177,14 +177,11 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
     ///     they are now, leaving out any that are gone.
     ///   - keepingMain: Whether the main branch stays when it's among them, in
     ///     `main` rather than `branches`.
-    ///   - namingAuthors: Whether to read each branch's latest commit, for a dialog
-    ///     that says whose it is.
     ///   - limit: The most commits to list.
     static func prepare(
         branches names: [String],
         on commit: ObjectID?,
         keepingMain: Bool = false,
-        namingAuthors: Bool = false,
         limit: Int,
         in worktree: String,
         worktrees: [Worktree],
@@ -228,11 +225,6 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
             branches[0].lostCount = lost.count
             branches[0].lost = lost.newest
         }
-        if namingAuthors {
-            let email = try await CommitIdentityCommands.read(git: git, in: worktree).email?.value
-            let commits = try await LastCommit.load(of: branches.map(\.ref), yourEmail: email, in: worktree, git: git)
-            for index in branches.indices { branches[index].lastCommit = commits[branches[index].ref] }
-        }
         let going = Set(branches.map(\.ref))
         var lostBy: [Set<String>: Int] = lost.count > 0 ? [going: lost.count] : [:]
         // Branches on different commits can each lead to commits of their own,
@@ -255,6 +247,42 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
             lost: lost.newest,
             lostBy: lostBy
         )
+    }
+
+    /// Finds out what deleting merged branches from their remotes would come to, with
+    /// the latest commit on each, which the dialog names. None of them loses anything,
+    /// since it leaves out any that isn't merged on a remote any more, as one that
+    /// has moved since it was listed may not be (decision 207).
+    ///
+    /// - Parameter names: The full names of the copies here.
+    static func prepare(mergedOnRemotes names: [String], in worktree: String, git: Git) async throws -> CommitBranchesDeletion {
+        async let refList = RefsLoader.load(git: git, in: worktree)
+        async let remoteAddresses = RefDetailsLoader.remoteAddresses(git: git, in: worktree)
+        async let identity = CommitIdentityCommands.read(git: git, in: worktree)
+        let refs = try await refList
+        let remotes = Set(try await remoteAddresses.keys)
+        let merged = try await MergedRemoteBranches.find(among: refs, remotes: remotes, git: git, in: worktree)
+        let commits = try await LastCommit.load(
+            of: names.filter { merged[$0] != nil },
+            yourEmail: try await identity.email?.value,
+            mains: refs.mainBranchCommits + refs.mainBranches(onRemotes: remotes).map(\.peeled),
+            in: worktree,
+            git: git
+        )
+        let branches = names.compactMap { name in
+            merged[name].map { tip in
+                BranchDeletion(
+                    ref: name,
+                    place: BranchDeletion.place(of: name, amongRemotes: remotes),
+                    tip: tip,
+                    isCheckedOut: false,
+                    lostCount: 0,
+                    lost: [],
+                    lastCommit: commits[name]
+                )
+            }
+        }
+        return CommitBranchesDeletion(branches: branches, checkedOut: [], main: nil, lostCount: 0, lost: [], lostBy: [:])
     }
 }
 

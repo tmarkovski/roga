@@ -994,8 +994,6 @@ public actor RepositorySession {
     ///     on different commits, which are taken wherever they are now.
     ///   - keepingMain: Whether the main branch stays when it's among them, as it
     ///     does when several branches are deleted together (decision 121).
-    ///   - namingAuthors: Whether to read each branch's latest commit too, for a
-    ///     dialog that says whose it is (decision 207).
     ///   - limit: The most commits to list of those deleting all of them would lose.
     ///   - worktree: The worktree's folder.
     @concurrent
@@ -1003,7 +1001,6 @@ public actor RepositorySession {
         branches names: [String],
         on commit: ObjectID?,
         keepingMain: Bool = false,
-        namingAuthors: Bool = false,
         limit: Int,
         in worktree: String
     ) async throws -> CommitBranchesDeletion {
@@ -1011,12 +1008,24 @@ public actor RepositorySession {
             branches: names,
             on: commit,
             keepingMain: keepingMain,
-            namingAuthors: namingAuthors,
             limit: limit,
             in: worktree,
             worktrees: try await worktrees(),
             git: git
         )
+    }
+
+    /// Finds out what deleting merged branches from their remotes would come to,
+    /// without changing anything. It leaves out any that has moved since it was
+    /// listed and isn't merged there any more (decision 207).
+    ///
+    /// - Parameters:
+    ///   - names: The full names of the copies here, as in
+    ///     `refs/remotes/origin/fix-login`.
+    ///   - worktree: The worktree's folder.
+    @concurrent
+    public nonisolated func prepareToDelete(mergedOnRemotes names: [String], in worktree: String) async throws -> CommitBranchesDeletion {
+        try await CommitBranchesDeletion.prepare(mergedOnRemotes: names, in: worktree, git: git)
     }
 
     /// Deletes a branch. Deleting one from a remote first stops any fetch that's
@@ -1030,7 +1039,8 @@ public actor RepositorySession {
     }
 
     /// Deletes several branches, the ones here first and then each remote's in one
-    /// push, stopping at the first refusal (decision 207). As for one branch, a
+    /// push (decision 207). git refusing one here stops everything after it, but a
+    /// remote refusing some of its own doesn't stop the others. As for one branch, a
     /// remote's are deleted without a fetch running.
     public func delete(_ deletions: [BranchDeletion], in worktree: String) async -> DeletedBranches {
         guard deletions.contains(where: \.reachesRemote) else {
@@ -1096,13 +1106,13 @@ public actor RepositorySession {
             do {
                 try await deletion.branch?.run(in: directory, git: git)
             } catch {
-                throw WorktreeDeletion.Stopped(at: .branch, message: (error as? GitError)?.message ?? String(describing: error))
+                throw WorktreeDeletion.Stopped(at: .branch, error: error)
             }
             guard let remoteBranch = deletion.remoteBranch else { return }
             do {
                 try await delete(remoteBranch, in: directory)
             } catch {
-                throw WorktreeDeletion.Stopped(at: .remoteBranch, message: (error as? GitError)?.message ?? String(describing: error))
+                throw WorktreeDeletion.Stopped(at: .remoteBranch, error: error)
             }
         }
     }
@@ -1122,7 +1132,7 @@ public actor RepositorySession {
                 _ = try await Self.run(deletion.lockedWorktreeArguments, in: location.commonDirectory, git: git)
             }
         } catch {
-            throw WorktreeDeletion.Stopped(at: .lockedWorktree, message: (error as? GitError)?.message ?? String(describing: error))
+            throw WorktreeDeletion.Stopped(at: .lockedWorktree, error: error)
         }
     }
 

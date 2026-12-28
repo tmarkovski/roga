@@ -46,16 +46,24 @@ enum RefDetailsLoader {
             remotes[index].host = RemoteHost(url: url)
         }
         // A remote's own main branch isn't merged into the main branch, however
-        // far behind it is, and neither is another remote's of the same name, or
-        // whichever one a remote's `HEAD` names.
-        let main = refs.mainBranch
-        let mainName = main.flatMap { $0.kind == .branch ? $0.shortName : nil }
-        let mainRefs = Set([main?.name, main?.upstream, refs.remoteMainBranch?.name].compactMap(\.self) + refs.refs.compactMap(\.symbolicTarget))
+        // far behind it is, and neither is any other branch with one of main's
+        // names, as `main` is beside a `develop` that the remote's `HEAD` names.
+        let mainNames = refs.mainNames
+        let upstream = refs.mainBranch?.upstream
         for remote in remotes.indices {
             for index in remotes[remote].branches.indices {
                 let branch = remotes[remote].branches[index]
-                if branch.isMerged, mainRefs.contains(branch.name) || branch.shortName == mainName {
+                if branch.isMerged, branch.name == upstream || mainNames.mayInclude(branch.shortName) {
                     remotes[remote].branches[index].isMerged = false
+                }
+            }
+        }
+        if remotes.contains(where: { $0.branches.contains(where: \.isMerged) }) {
+            let merged = try await MergedRemoteBranches.find(among: refs, remotes: Set(remoteURLs.keys), git: git, in: directory)
+            for remote in remotes.indices {
+                for index in remotes[remote].branches.indices {
+                    let branch = remotes[remote].branches[index]
+                    remotes[remote].branches[index].isMergedOnRemote = branch.isMerged && merged[branch.name] == branch.tip
                 }
             }
         }
@@ -177,6 +185,13 @@ enum RefDetailsLoader {
         var command = GitCommand(RemoteListParser.arguments, in: directory)
         command.successStatuses = [0, 1]
         return try await parse(command, git: git, with: RemoteListParser.parse)
+    }
+
+    /// The rules for what a fetch copies here, whichever remote they're for.
+    static func fetchRefspecs(git: Git, in directory: String) async throws -> [FetchRefspec] {
+        var command = GitCommand(FetchRefspecListParser.arguments, in: directory)
+        command.successStatuses = [0, 1]
+        return try await parse(command, git: git, with: FetchRefspecListParser.parse)
     }
 
     private static func stashes(git: Git, in directory: String) async throws -> [StashDetails] {

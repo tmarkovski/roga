@@ -133,7 +133,7 @@ final class WorktreeDeletionModel {
             return Failure(
                 title: "Can't delete \(name)",
                 summary: "The worktree was deleted. The local branch \(name) could not be deleted.",
-                command: deletion.branch?.arguments,
+                command: stopped.command,
                 said: stopped.message,
                 note: deletion.remoteBranch.map { "The remote branch \($0.shortName) was left in place." }
             )
@@ -142,7 +142,7 @@ final class WorktreeDeletionModel {
             return Failure(
                 title: "Can't remove the Git worktree for \(name)",
                 summary: "The workspace \(name) and its folder were deleted. Git still lists its locked worktree.",
-                command: deletion.lockedWorktreeArguments,
+                command: stopped.command,
                 said: stopped.message,
                 note: "To try again, delete it from the sidebar."
             )
@@ -151,7 +151,7 @@ final class WorktreeDeletionModel {
             return Failure(
                 title: "Can't delete \(name)",
                 summary: deletion.branch == nil ? "The worktree was deleted. The remote branch \(name) could not be deleted." : "The worktree and local branch were deleted. The remote branch \(name) could not be deleted.",
-                command: deletion.remoteBranch?.arguments,
+                command: stopped.command,
                 said: stopped.message,
                 note: "To try again, choose Delete… from its commit's menu in history."
             )

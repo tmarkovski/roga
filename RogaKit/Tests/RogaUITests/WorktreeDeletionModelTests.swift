@@ -265,6 +265,24 @@ struct WorktreeDeletionModelTests {
         #expect(try await exists("refs/remotes/origin/topic", in: setup.work))
     }
 
+    /// The words are Roga's own, so they don't show as something git said.
+    @Test func saysWhenTheRemoteBranchHasMoved() async throws {
+        let setup = try await setup(pushed: true)
+        try await setup.ask(.everything)
+        let other = setup.folder + "/other"
+        try await runGit("clone", "--quiet", "--branch", "topic", setup.remote, other, in: setup.folder)
+        try await commit("From someone else", in: other)
+        try await runGit("push", "--quiet", in: other)
+        await setup.confirm()
+        let failure = try #require(setup.model.failure)
+        #expect(failure.title == "Can't delete origin/topic")
+        #expect(failure.summary == "The worktree and local branch were deleted. The remote branch origin/topic could not be deleted.")
+        #expect(failure.command == nil)
+        #expect(failure.said == "origin/topic has changed on the remote. Fetch, then try again.")
+        #expect(try await exists("refs/heads/topic", in: setup.remote))
+        #expect(try await exists("refs/remotes/origin/topic", in: setup.work))
+    }
+
     // MARK: What the dialog says
 
     @Test func saysWhatGoesWhateverAnyoneChooses() async throws {

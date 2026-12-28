@@ -237,14 +237,13 @@ final class RefsModel {
     }
 
     /// A branch counts when its row says `merged`, which is when it's merged on
-    /// every remote that has it. A remote that isn't configured any more has
-    /// nothing to delete from.
+    /// every remote that has it. The main branch here can have its commits before
+    /// any remote's has, and then it isn't one to delete yet.
     static func deletableMergedOnRemotes(in details: RefDetails) -> [RemoteCopy] {
-        let configured = Set(details.remotes.filter { $0.address != nil }.map(\.name))
-        return BranchLine.lines(of: details).onlyOnRemotes
+        BranchLine.lines(of: details).onlyOnRemotes
             .filter(\.isMerged)
             .flatMap(\.copies)
-            .filter { configured.contains($0.remote) }
+            .filter { $0.branch?.isMergedOnRemote == true }
             .sorted { $0.name < $1.name }
     }
 

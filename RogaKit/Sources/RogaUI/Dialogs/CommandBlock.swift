@@ -81,19 +81,15 @@ struct CommandBlock: View {
 
     var body: some View {
         ClampedHeight(maximum: fixedHeight ?? maximumHeight) {
-            ScrollView(.vertical) {
-                ZStack(alignment: .topLeading) {
-                    ForEach(Array(reserving.enumerated()), id: \.offset) { _, lines in
-                        rows(lines)
-                            .hidden()
-                            .accessibilityHidden(true)
-                    }
-                    rows(lines)
-                }
-                .padding(padding)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView(.vertical) { padded(lines) }
+                .scrollBounceBehavior(.basedOnSize)
+            // Beside what scrolls rather than in it, so that nobody can scroll
+            // down into the room that these keep.
+            ForEach(Array(reserving.enumerated()), id: \.offset) { _, lines in
+                padded(lines)
+                    .hidden()
+                    .accessibilityHidden(true)
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
         .frame(height: fixedHeight, alignment: .top)
         .font(.system(size: fontSize ?? (isCompact ? Self.compactFontSize : 12), design: .monospaced))
@@ -110,6 +106,12 @@ struct CommandBlock: View {
         }
         .background(DialogColors.terminal)
         .environment(\.colorScheme, .dark)
+    }
+
+    private func padded(_ lines: [TerminalLine]) -> some View {
+        rows(lines)
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func rows(_ lines: [TerminalLine]) -> some View {
@@ -370,17 +372,19 @@ extension TerminalLine {
 }
 
 /// Takes up the height of what's in it, up to a limit. A `ScrollView` says how tall
-/// its content is when it's asked with no height in mind.
+/// its content is when it's asked with no height in mind. Only the first view fills
+/// it, and any others are there to make it as tall as the tallest.
 struct ClampedHeight: Layout {
     var maximum: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let view = subviews.first else { return .zero }
-        let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        return CGSize(width: proposal.width ?? size.width, height: min(size.height, maximum))
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
+        guard let first = sizes.first else { return .zero }
+        let height = sizes.map(\.height).max() ?? 0
+        return CGSize(width: proposal.width ?? first.width, height: min(height, maximum))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        for view in subviews { view.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
     }
 }
