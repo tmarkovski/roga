@@ -168,3 +168,45 @@ public struct RefList: Sendable, Hashable {
         return remoteHeads.first { $0.name == Ref.remoteBranchPrefix + "origin/HEAD" } ?? remoteHeads.first
     }
 }
+
+/// What the main branch may be called on any of the repository's remotes, which
+/// says whether a branch that was renamed still has a remote branch of its own.
+/// Someone who has committed to main by mistake renames it to go on from there,
+/// and main isn't that branch's own (decision 205).
+public struct MainNames: Sendable, Hashable {
+    /// The names, or nil when no remote says and there's no `main` or `master`
+    /// here, so that any branch could be main.
+    private var known: Set<String>?
+
+    /// The refs that say: every remote's `HEAD`, and `main` and `master` here.
+    ///
+    /// - Parameter refs: Refs by their full names, with the ref that each one
+    ///   points to when it's symbolic. Any others are left out.
+    public init(_ refs: some Sequence<(name: String, symbolicTarget: String?)>) {
+        var names: Set<String> = []
+        for ref in refs {
+            if ref.name == Ref.branchPrefix + "main" || ref.name == Ref.branchPrefix + "master" {
+                names.insert(Ref.shortName(ref.name))
+            } else if let target = ref.symbolicTarget, ref.name.hasPrefix(Ref.remoteBranchPrefix), ref.name.hasSuffix("/HEAD") {
+                // Up to `HEAD` it's the remote's folder, whose name can have a slash.
+                let folder = ref.name.dropLast("HEAD".count)
+                if target.hasPrefix(folder) { names.insert(String(target.dropFirst(folder.count))) }
+            }
+        }
+        // A remote's `HEAD` stays as it was cloned when the remote changes its
+        // main branch, so both of the usual names count either way.
+        known = names.isEmpty ? nil : names.union(["main", "master"])
+    }
+
+    /// Whether a remote's branch could be the main branch, by its name there,
+    /// without `refs/heads/`.
+    public func mayInclude(_ name: String) -> Bool {
+        known?.contains(name) ?? true
+    }
+}
+
+extension RefList {
+    public var mainNames: MainNames {
+        MainNames(refs.lazy.map { (name: $0.name, symbolicTarget: $0.symbolicTarget) })
+    }
+}

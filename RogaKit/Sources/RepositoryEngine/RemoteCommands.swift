@@ -40,6 +40,30 @@ enum RemoteCommands {
         return command
     }
 
+    /// Works out the force push that overwrites the remote branch a branch pushes
+    /// to. For a branch that was renamed, it makes sure first that the branch has
+    /// had every commit there, which git only does when the names match (decision
+    /// 206).
+    static func forcePush(of status: BranchStatus, in worktree: String, git: Git) async throws -> Push {
+        guard let destination = status.pushDestination, let copy = destination.copy else {
+            throw RepositoryError.noSuchRef(status.upstream ?? status.branch)
+        }
+        var resolve = GitCommand("rev-parse", "--verify", "--quiet", copy + "^{commit}", in: worktree)
+        resolve.successStatuses = [0, 1]
+        guard let tip = ObjectID(hex: try await git.text(resolve)), let push = status.forcePush(replacing: tip) else {
+            throw RepositoryError.noSuchRef(copy)
+        }
+        guard destination.isFormerName else { return push }
+
+        // Every commit the branch has been on, and the one it's on now. A rename
+        // takes the reflog along.
+        let had = try await git.text(GitCommand("rev-list", "--walk-reflogs", status.branch, "--", in: worktree)).split(separator: "\n")
+        let input = ([tip.hex, "^" + status.branch] + had.map { "^" + $0 }).joined(separator: "\n") + "\n"
+        let unseen = try await git.run(GitCommand("rev-list", "--max-count=1", "--stdin", in: worktree), input: Array(input.utf8)).output
+        guard unseen.isEmpty else { throw RepositoryError.notInReflog(branch: status.branch, upstream: copy) }
+        return push
+    }
+
     /// Says whether a worktree is partway through a merge, a rebase or a revert,
     /// whoever started it. A pull that hit a conflict leaves it that way, and so
     /// does a revert that hit one or was left uncommitted.

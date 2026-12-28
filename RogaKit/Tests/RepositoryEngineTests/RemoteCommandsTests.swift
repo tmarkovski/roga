@@ -549,6 +549,12 @@ struct RemoteCommandsTests {
         #expect(try await runGit("rev-parse", "main", in: clones.remote) == theirs)
     }
 
+    /// What Force Push runs for the branch `work` is on.
+    func forcePush(_ clones: Clones) async throws -> Push {
+        let status = try #require(try await clones.session.branchStatus(in: clones.work))
+        return try await clones.session.forcePush(of: status, in: clones.work)
+    }
+
     @Test func forcePushOverwritesCommitsTheBranchHasSeen() async throws {
         let clones = try await clones()
         // The branch has this commit, and then it's rewritten.
@@ -556,7 +562,7 @@ struct RemoteCommandsTests {
         try await runGit("push", "--quiet", in: clones.work)
         try await runGit("reset", "--quiet", "--hard", "HEAD~1", in: clones.work)
         let mine = try await commit("Second try", in: clones.work)
-        try await clones.session.push(.forceWithLease, in: clones.work)
+        try await clones.session.push(try await forcePush(clones), in: clones.work)
         #expect(try await runGit("rev-parse", "main", in: clones.remote) == mine)
     }
 
@@ -568,10 +574,178 @@ struct RemoteCommandsTests {
         let theirs = try await pushFromOther(clones)
         try await commit("Mine", in: clones.work)
         _ = await clones.session.fetchQuietly(from: "origin")
+        let push = try await forcePush(clones)
         await #expect(throws: GitError.self) {
-            try await clones.session.push(.forceWithLease, in: clones.work)
+            try await clones.session.push(push, in: clones.work)
         }
         #expect(try await runGit("rev-parse", "main", in: clones.remote) == theirs)
+    }
+
+    /// `work` on a branch it pushed as `agent/fix`, then renamed and amended.
+    /// Gives the commit that's on the remote, and the one that replaces it.
+    func renamedAndAmended(_ clones: Clones) async throws -> (pushed: String, mine: String) {
+        try await runGit("switch", "--quiet", "-c", "agent/fix", in: clones.work)
+        let pushed = try await commit("First try", in: clones.work)
+        try await runGit("push", "--quiet", "--set-upstream", "origin", "HEAD", in: clones.work)
+        try await runGit("branch", "-m", "agent/fix", "fix-login", in: clones.work)
+        try await runGit("reset", "--quiet", "--hard", "HEAD~1", in: clones.work)
+        return (pushed, try await commit("Second try", in: clones.work))
+    }
+
+    /// Puts a commit on the remote's `agent/fix`, from someone else.
+    func pushToFixFromOther(_ clones: Clones) async throws -> String {
+        try await runGit("fetch", "--quiet", in: clones.other)
+        try await runGit("switch", "--quiet", "agent/fix", in: clones.other)
+        let theirs = try await commit("From someone else", in: clones.other)
+        try await runGit("push", "--quiet", "origin", "HEAD", in: clones.other)
+        return theirs
+    }
+
+    /// `--force-if-includes` rejects this one, since git looks for the commits
+    /// in the reflog of a local `agent/fix` (decision 206).
+    @Test func forcePushOfARenamedBranchReplacesItsUpstream() async throws {
+        let clones = try await clones()
+        let (pushed, mine) = try await renamedAndAmended(clones)
+        let replaced = try #require(ObjectID(hex: pushed))
+        let push = try await forcePush(clones)
+        #expect(push == .forceFormerName("fix-login", remote: "origin", onRemote: "agent/fix", replacing: replaced))
+        try await clones.session.push(push, in: clones.work)
+        #expect(try await runGit("rev-parse", "agent/fix", in: clones.remote) == mine)
+    }
+
+    @Test func forcePushOfARenamedBranchRefusesCommitsThatOnlyAFetchHasSeen() async throws {
+        let clones = try await clones()
+        _ = try await renamedAndAmended(clones)
+        let theirs = try await pushToFixFromOther(clones)
+        _ = await clones.session.fetchQuietly(from: "origin")
+        await #expect(throws: RepositoryError.notInReflog(branch: "refs/heads/fix-login", upstream: "refs/remotes/origin/agent/fix")) {
+            _ = try await forcePush(clones)
+        }
+        #expect(try await runGit("rev-parse", "agent/fix", in: clones.remote) == theirs)
+    }
+
+    /// Whatever happens after the question was asked, git only replaces the
+    /// commit it was asked about, even once a fetch has brought in another.
+    @Test func forcePushOfARenamedBranchRefusesWhenTheRemoteHasMovedSince() async throws {
+        let clones = try await clones()
+        _ = try await renamedAndAmended(clones)
+        let push = try await forcePush(clones)
+        let theirs = try await pushToFixFromOther(clones)
+        _ = await clones.session.fetchQuietly(from: "origin")
+        await #expect(throws: GitError.self) {
+            try await clones.session.push(push, in: clones.work)
+        }
+        #expect(try await runGit("rev-parse", "agent/fix", in: clones.remote) == theirs)
+    }
+
+    /// `work` on `fix`, started from the remote's `develop`, with the last
+    /// commit there dropped, which is as much a force push over it as any.
+    func startedFromDevelop(_ clones: Clones) async throws -> (develop: String, mine: String) {
+        try await runGit("switch", "--quiet", "-c", "develop", in: clones.work)
+        let develop = try await commit("On develop", in: clones.work)
+        try await runGit("push", "--quiet", "origin", "develop", in: clones.work)
+        try await runGit("switch", "--quiet", "-c", "fix", "--track", "origin/develop", in: clones.work)
+        try await runGit("reset", "--quiet", "--hard", "HEAD~1", in: clones.work)
+        return (develop, try await commit("Mine", in: clones.work))
+    }
+
+    /// Whatever git's settings would make of it (decisions 205 and 206).
+    @Test(arguments: ["simple", "upstream", "current", "matching"])
+    func aBranchStartedFromAnotherOnlyEverPushesToItsOwn(pushDefault: String) async throws {
+        let clones = try await clones()
+        try await runGit("config", "push.default", pushDefault, in: clones.work)
+        let (develop, mine) = try await startedFromDevelop(clones)
+        let status = try #require(try await clones.session.branchStatus(in: clones.work))
+        #expect(status.upstream == "refs/remotes/origin/develop")
+        // There's nothing of its own on the remote to overwrite yet.
+        await #expect(throws: RepositoryError.self) { _ = try await forcePush(clones) }
+
+        try await clones.session.push(try #require(status.push), in: clones.work)
+        #expect(try await runGit("rev-parse", "fix", in: clones.remote) == mine)
+        #expect(try await runGit("rev-parse", "develop", in: clones.remote) == develop)
+        #expect(try await clones.session.branchStatus(in: clones.work)?.upstream == "refs/remotes/origin/fix")
+    }
+
+    /// Pushed without becoming the upstream, and then amended, so that only a
+    /// force push gets anywhere. Another branch that has moved stays where it is
+    /// on the remote, which `push.default=matching` would send along.
+    @Test func forcePushOfABranchStartedFromAnotherReplacesItsOwn() async throws {
+        let clones = try await clones()
+        try await runGit("config", "push.default", "matching", in: clones.work)
+        let (develop, _) = try await startedFromDevelop(clones)
+        try await runGit("push", "--quiet", "origin", "fix:fix", in: clones.work)
+        let main = try await runGit("rev-parse", "main", in: clones.remote)
+        try await runGit("branch", "--force", "main", "HEAD", in: clones.work)
+        try await runGit("reset", "--quiet", "--hard", "HEAD~1", in: clones.work)
+        let mine = try await commit("Again", in: clones.work)
+
+        let status = try #require(try await clones.session.branchStatus(in: clones.work))
+        #expect(status.push == nil)
+        #expect(status.branchAheadOfPush == "refs/remotes/origin/fix")
+        let push = try await forcePush(clones)
+        #expect(push == .forceOwnName("fix", remote: "origin", setsUpstream: true))
+        try await clones.session.push(push, in: clones.work)
+        #expect(try await runGit("rev-parse", "fix", in: clones.remote) == mine)
+        #expect(try await runGit("rev-parse", "develop", in: clones.remote) == develop)
+        #expect(try await runGit("rev-parse", "main", in: clones.remote) == main)
+        #expect(try await clones.session.branchStatus(in: clones.work)?.upstream == "refs/remotes/origin/fix")
+    }
+
+    /// The branch it was about, whatever has been checked out since.
+    @Test func forcePushGoesOnBeingAboutTheSameBranch() async throws {
+        let clones = try await clones()
+        _ = try await renamedAndAmended(clones)
+        try await runGit("branch", "-m", "fix-login", "agent/fix", in: clones.work)
+        let mine = try await runGit("rev-parse", "agent/fix", in: clones.work)
+        let push = try await forcePush(clones)
+        let main = try await runGit("rev-parse", "main", in: clones.remote)
+        try await runGit("switch", "--quiet", "main", in: clones.work)
+        try await clones.session.push(push, in: clones.work)
+        #expect(try await runGit("rev-parse", "agent/fix", in: clones.remote) == mine)
+        #expect(try await runGit("rev-parse", "main", in: clones.remote) == main)
+    }
+
+    /// The remote's branch is gone, and a tag of its name is on the same commit.
+    @Test func forcePushNeverMovesATag() async throws {
+        let clones = try await clones()
+        let (pushed, _) = try await renamedAndAmended(clones)
+        let push = try await forcePush(clones)
+        try await runGit("update-ref", "refs/tags/agent/fix", pushed, in: clones.remote)
+        try await runGit("branch", "--quiet", "-D", "agent/fix", in: clones.remote)
+        await #expect(throws: GitError.self) {
+            try await clones.session.push(push, in: clones.work)
+        }
+        #expect(try await runGit("rev-parse", "refs/tags/agent/fix", in: clones.remote) == pushed)
+    }
+
+    /// A fork that pulls from the original and pushes to its own remote.
+    @Test func forcePushGoesWherePushesGo() async throws {
+        let clones = try await clones()
+        try await runGit("clone", "--quiet", "--bare", "--no-local", clones.remote, clones.folder + "/original.git", in: clones.folder)
+        try await runGit("remote", "add", "upstream", clones.folder + "/original.git", in: clones.work)
+        try await runGit("fetch", "--quiet", "upstream", in: clones.work)
+        try await runGit("config", "remote.pushDefault", "origin", in: clones.work)
+        try await runGit("switch", "--quiet", "-c", "fix", "--track", "upstream/main", in: clones.work)
+        let original = try await runGit("rev-parse", "main", in: clones.folder + "/original.git")
+        try await commit("First try", in: clones.work)
+        try await runGit("push", "--quiet", "origin", "HEAD", in: clones.work)
+        try await runGit("reset", "--quiet", "--hard", "HEAD~1", in: clones.work)
+        let mine = try await commit("Second try", in: clones.work)
+        try await clones.session.push(try await forcePush(clones), in: clones.work)
+        #expect(try await runGit("rev-parse", "fix", in: clones.remote) == mine)
+        #expect(try await runGit("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/main", "refs/heads/fix", in: clones.folder + "/original.git") == "refs/heads/main " + original)
+    }
+
+    /// With one remote that isn't called `origin`, a branch that tracks one here.
+    @Test func aBranchStartedFromOneHereGoesToTheOnlyRemote() async throws {
+        let clones = try await clones()
+        try await runGit("remote", "rename", "origin", "github", in: clones.work)
+        try await runGit("switch", "--quiet", "-c", "fix", "--track", "main", in: clones.work)
+        let mine = try await commit("Mine", in: clones.work)
+        let status = try #require(try await clones.session.branchStatus(in: clones.work))
+        #expect(status.push == .firstTime(remote: "github"))
+        try await clones.session.push(try #require(status.push), in: clones.work)
+        #expect(try await runGit("rev-parse", "fix", in: clones.remote) == mine)
     }
 
     // MARK: Pushing a tag

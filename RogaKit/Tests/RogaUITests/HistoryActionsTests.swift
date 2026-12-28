@@ -600,10 +600,45 @@ struct HistoryActionsTests {
         try await git("remote", "set-url", "origin", remote, in: work.path)
         try await git("branch", "--quiet", "other", addTheApp.hex, in: work.path)
         await changedBehindItsBack(work)
-        work.branch.push(branch: "refs/heads/other", upstream: nil)
+        let relation = try #require(work.model.relation(of: "refs/heads/other"))
+        let push = try #require(work.branch.pushToRun(for: "refs/heads/other", relation))
+        #expect(push == .otherBranchFirstTime("other", remote: "origin"))
+        work.branch.push(branch: "refs/heads/other", by: push)
         await settled(work)
         #expect(try await head(work, "refs/remotes/origin/other") == addTheApp)
         #expect(try await git("config", "branch.other.remote", in: work.path) == "origin")
+    }
+
+    /// The menu's push of a branch in another worktree that tracks main, from
+    /// the worktree on main, which has no distance from main to go by
+    /// (decision 205).
+    @Test func aBranchTrackingMainIsPushedUnderItsOwnNameFromItsMenu() async throws {
+        let work = try await worktree()
+        let remote = try makeTemporaryFolder() + "/remote.git"
+        try await git("clone", "--quiet", "--bare", "--no-local", try await Fixture.repository("basic"), remote, in: work.path)
+        try await git("remote", "set-url", "origin", remote, in: work.path)
+        // The setting under which git sends a branch given by its name alone
+        // to its upstream.
+        try await git("config", "push.default", "upstream", in: work.path)
+        let linked = try makeTemporaryFolder() + "/linked"
+        try await git("worktree", "add", "--quiet", "--track", "-b", "other", linked, "origin/main", in: work.path)
+        try await git("commit", "--quiet", "--allow-empty", "--message=Mine", in: linked)
+        await changedBehindItsBack(work)
+        let tip = try await head(work, "other")
+
+        let entries = work.model.menuEntries(forBranch: "refs/heads/other", tip: tip, delete: nil, showWorktree: { _, _ in })
+        let rows = try #require(entries.lazy.compactMap { entry -> [RefMenu.Entry]? in
+            if case let .submenu(title, _, _, inner) = entry, title.plain == "Remote" { inner } else { nil }
+        }.first)
+        let push = try #require(rows.lazy.compactMap { entry -> (() -> Void)? in
+            if case let .command(title, _, true, _, action) = entry, title.plain == "Push other" { action } else { nil }
+        }.first)
+        push()
+        await settled(work)
+        #expect(work.branch.failure == nil)
+        #expect(try await git("rev-parse", "other", in: remote) == tip.hex)
+        #expect(try await git("rev-parse", "main", in: remote) == changeTheApp.hex)
+        #expect(work.model.relation(of: "refs/heads/other")?.upstream?.name == "refs/remotes/origin/other")
     }
 
     // MARK: Choosing a remote

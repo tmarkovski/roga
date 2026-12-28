@@ -56,6 +56,9 @@ enum HistoryMenu {
         var reviewBase: String?
         /// Where the current branch stands against its upstream, for its own row.
         var status: BranchStatus?
+        /// What Push runs for the target's local branch, or nil when there's
+        /// nothing to push or git would reject it.
+        var push: Push?
         /// The repository's remotes, which Set upstream chooses from.
         var remotes: [String] = []
         /// Where the target's tag would be pushed, when it's a tag and there's a
@@ -289,7 +292,7 @@ enum HistoryMenu {
         let asks = status.pull == nil && status.hasDiverged
         return [
             .command(asks ? "Pull…" : "Pull", isEnabled: !situation.isBusy && (status.pull != nil || asks), action: actions.pull),
-            .command("Push", isEnabled: !situation.isBusy && status.push != nil, action: actions.push),
+            .command("Push", isEnabled: !situation.isBusy && situation.push != nil, action: actions.push),
             .command("Fetch", isEnabled: !situation.isBusy && status.remote != nil, action: actions.fetch),
         ] + [upstreamRow(target, situation, actions)].compactMap(\.self)
     }
@@ -373,9 +376,7 @@ enum HistoryMenu {
         var rows: [RefMenu.Entry] = []
         let upstream = situation.relation?.upstream
         if let push = actions.pushBranch {
-            // git rejects a push from a branch that's behind.
-            let isEnabled = upstream.map { $0.ahead > 0 && $0.behind == 0 } ?? true
-            rows.append(.command("Push \(branch: name)", isEnabled: isEnabled, action: push))
+            rows.append(.command("Push \(branch: name)", isEnabled: situation.push != nil, action: push))
         }
         if let upstream {
             rows.append(.command(
@@ -552,11 +553,21 @@ extension RepositoryModel {
             isRemoteCopyOfCurrentBranch: target.ref.map(isRemoteCopyOfCurrentBranch) ?? false,
             reviewBase: target.refIsBranch ? target.ref.flatMap(reviewBase(for:))?.title : nil,
             status: branch.status,
+            push: target.ref.flatMap(pushToRun(for:)),
             remotes: remoteNames,
             tagRemote: target.refIsTag ? branch.tagRemote : nil,
             isJJ: isJJWorkspace,
             makesJJWorkspaces: session.location.isJJ
         )
+    }
+
+    /// What Push runs for a local branch, whether or not it's the one checked
+    /// out, or nil when there's nothing to push, git would reject it, or what
+    /// the branch tracks hasn't been read yet.
+    private func pushToRun(for ref: String) -> Push? {
+        if ref == history?.refs.currentBranch { return branch.pushToRun }
+        guard ref.hasPrefix(Ref.branchPrefix), let relation = relation(of: ref) else { return nil }
+        return branch.pushToRun(for: ref, relation)
     }
 
     /// The remotes' copies of a bookmark that jj doesn't track, each of which
@@ -641,16 +652,26 @@ extension RepositoryModel {
             let upstream = relation(of: ref)?.upstream
             let pushRemote = relation(of: ref)?.pushRemote
             if upstream?.remote != nil || (upstream == nil && (pushRemote ?? branch.status?.pushRemote) != nil) {
-                actions.pushBranch = { [weak self] in self?.branch.push(branch: ref, upstream: upstream, pushRemote: pushRemote) }
+                let push = pushToRun(for: ref)
+                actions.pushBranch = { [weak self] in
+                    if let push { self?.branch.push(branch: ref, by: push) }
+                }
             }
             if let upstream {
                 actions.fastForwardBranch = { [weak self] in self?.branch.fastForward(branch: ref, toUpstream: upstream.name) }
             }
         }
         if let ref = target.ref, target.refIsLocalBranch {
+            let upstream = relation(of: ref)?.upstream
             // The status knows the current branch's upstream before the refs do.
-            let upstream = ref == history?.refs.currentBranch ? branch.status?.upstream : relation(of: ref)?.upstream?.name
-            actions.rename = { [weak self] in self?.branch.startRename(of: ref, upstream: upstream, from: MenuAnchor.current) }
+            let isCurrent = ref == history?.refs.currentBranch && branch.status?.branch == ref
+            actions.rename = { [weak self] in
+                if isCurrent {
+                    self?.branch.startRename(from: MenuAnchor.current)
+                } else {
+                    self?.branch.startRename(of: ref, upstream: upstream, from: MenuAnchor.current)
+                }
+            }
         }
         if let ref = target.ref, target.refIsTag, let remote = branch.tagRemote {
             actions.pushTag = { [weak self] in self?.branch.push(tag: Ref.shortName(ref), to: remote) }

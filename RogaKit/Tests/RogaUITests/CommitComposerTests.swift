@@ -278,6 +278,29 @@ struct CommitComposerTests {
         #expect(work.composer.note != nil)
     }
 
+    @Test func amendingAPushedCommitSaysItNeedsAForcePush() async throws {
+        let work = try await worktree()
+        try write("changed\n", to: "README.md", in: work.path)
+        try await open(work)
+        work.composer.setAmending(true)
+        await settled(work)
+        let hash = try await head(work.path).prefix(8)
+        #expect(work.composer.note == "\(hash) is on origin/main, so pushing this afterward will need a force push.")
+    }
+
+    /// Its next push goes under its own name, where there's nothing to replace
+    /// (decision 205).
+    @Test func amendingOnABranchTrackingMainNeedsNone() async throws {
+        let work = try await worktree()
+        try await git("switch", "--quiet", "--create", "agent/new", "--track", "origin/main", in: work.path)
+        try write("changed\n", to: "README.md", in: work.path)
+        try await open(work)
+        work.composer.setAmending(true)
+        await settled(work)
+        #expect(work.model.branch.status?.upstream == "refs/remotes/origin/main")
+        #expect(work.composer.note == nil)
+    }
+
     @Test func aNewRepositorysFirstCommitHasNothingToAmend() async throws {
         let path = try makeTemporaryFolder() + "/empty"
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)

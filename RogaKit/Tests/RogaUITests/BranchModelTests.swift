@@ -288,7 +288,7 @@ struct BranchModelTests {
         return model
     }
 
-    private func dialogContent(_ model: RepositoryModel) throws -> DialogContent {
+    func dialogContent(_ model: RepositoryModel) throws -> DialogContent {
         guard case .message(let content) = try #require(model.dialog) else {
             Issue.record("Expected a dialog with a message")
             throw CancellationError()
@@ -490,20 +490,20 @@ struct BranchModelTests {
         let clones = try await clones()
         let model = model(clones, fetches: false)
         let commits = [ListedCommit(hash: "8f3c1d20", subject: "First try")]
-        model.branch.forcePush = BranchModel.ForcePush(branch: "main", upstream: "origin/main", count: 3, commits: commits)
+        model.branch.forcePush = BranchModel.ForcePush(branch: "main", remoteBranch: "origin/main", count: 3, commits: commits, push: .forceOwnName("main", remote: "origin", setsUpstream: false))
         let dialog = try dialogContent(model)
         #expect(dialog.title == "Force push main?")
         #expect(dialog.message?.plain == "This replaces origin/main with main, removing 3 commits from the remote branch.")
         #expect(dialog.cards == [[.commit(hash: "8f3c1d20", subject: "First try"), .more("and 2 more")]])
         #expect(dialog.note?.plain == "Git rejects the force push if origin/main has commits that main has never contained.")
-        #expect(dialog.terminal == [.command(["push", "--force-with-lease", "--force-if-includes"])])
+        #expect(dialog.terminal == [.command(["push", "--force-with-lease", "--force-if-includes", "origin", "refs/heads/main:refs/heads/main"])])
         #expect(dialog.buttons.last?.kind == .destructive)
     }
 
     @Test func aForcePushThatLosesNothingSaysSo() async throws {
         let clones = try await clones()
         let model = model(clones, fetches: false)
-        model.branch.forcePush = BranchModel.ForcePush(branch: "main", upstream: "origin/main", count: 0, commits: [])
+        model.branch.forcePush = BranchModel.ForcePush(branch: "main", remoteBranch: "origin/main", count: 0, commits: [], push: .forceOwnName("main", remote: "origin", setsUpstream: false))
         let dialog = try dialogContent(model)
         #expect(dialog.message?.plain.hasSuffix("All remote commits are already in main.") == true)
         #expect(dialog.cards.isEmpty)
@@ -1343,7 +1343,7 @@ struct BranchModelTests {
         #expect(model.branch.forcePush?.count == 1)
         #expect(model.branch.forcePush?.commits.map(\.subject) == ["First try"])
         #expect(model.branch.forcePush?.branch == "main")
-        #expect(model.branch.forcePush?.upstream == "origin/main")
+        #expect(model.branch.forcePush?.remoteBranch == "origin/main")
         #expect(try await git("rev-parse", "main", in: clones.remote) != mine)
 
         model.branch.confirmForcePush()

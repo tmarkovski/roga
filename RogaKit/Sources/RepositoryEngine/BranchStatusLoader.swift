@@ -37,6 +37,12 @@ enum BranchStatusLoader {
         let names = try await remotes.keys
         let tracked = entry.trackedRemote.flatMap { names.contains($0) ? $0 : nil }
         let remote = tracked ?? (names.contains("origin") ? "origin" : nil)
+        // Only for a remote that's configured, which is the one `remote` is then.
+        let upstreamOnRemote = tracked == nil ? nil : entry.upstreamOnRemote
+        var tracksFormerName = false
+        if let upstreamOnRemote, upstreamOnRemote.hasPrefix(Ref.branchPrefix) {
+            tracksFormerName = try await !FormerNames.tracked(by: [branch: Ref.shortName(upstreamOnRemote)], git: git, in: directory).isEmpty
+        }
         let branchSetting = try await branchRebase
         let pullSetting = try await pullRebase
         let copies: [BranchStatus.Copy]
@@ -52,10 +58,13 @@ enum BranchStatusLoader {
             ahead: entry.counts.ahead,
             behind: entry.counts.behind,
             remote: remote,
-            pushRemote: entry.pushRemote.flatMap { names.contains($0) ? $0 : nil } ?? remote,
+            // A branch that tracks one here pushes to this repository, as git
+            // has it, so it takes the remote there is, as git does for a branch
+            // that tracks nothing.
+            pushRemote: entry.pushRemote.flatMap { names.contains($0) ? $0 : nil } ?? remote ?? (names.count == 1 ? names.first : nil),
             pullRebase: branchSetting ?? pullSetting,
-            // Only for a remote that's configured, which is the one `remote` is then.
-            upstreamOnRemote: tracked == nil ? nil : entry.upstreamOnRemote,
+            upstreamOnRemote: upstreamOnRemote,
+            tracksFormerName: tracksFormerName,
             copies: copies
         )
     }

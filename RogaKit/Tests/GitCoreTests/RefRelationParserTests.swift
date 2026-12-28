@@ -100,6 +100,38 @@ struct RefRelationParserTests {
     @Test func aBranchThatIsntCheckedOutIsPushedByItsName() {
         #expect(Push.otherBranch("fix", remote: "origin", onRemote: nil).arguments == ["push", "origin", "fix"])
         #expect(Push.otherBranch("fix", remote: "origin", onRemote: "tm/fix").arguments == ["push", "origin", "fix:tm/fix"])
-        #expect(Push.otherBranchFirstTime("fix", remote: "origin").arguments == ["push", "--set-upstream", "origin", "fix"])
+        #expect(Push.otherBranchFirstTime("fix", remote: "origin").arguments == ["push", "--set-upstream", "origin", "fix:fix"])
+    }
+
+    // MARK: Pushing a branch that isn't checked out
+
+    /// What pushing `fix` runs, by what it tracks.
+    func push(tracking name: String?, on remote: String = "origin", as onRemote: String = "main", isFormerName: Bool = false, ahead: Int = 1, behind: Int = 0, pushRemote: String? = "origin") -> Push? {
+        let upstream = name.map { RefRelation.Upstream(name: $0, ahead: ahead, behind: behind, remote: remote, branchOnRemote: onRemote, isFormerName: isFormerName) }
+        return RefRelation(ahead: 0, behind: 0, upstream: upstream, pushRemote: pushRemote).push("fix", fallback: "fork")
+    }
+
+    @Test func aBranchThatIsntCheckedOutGoesToItsUpstream() {
+        #expect(push(tracking: "refs/remotes/origin/fix", as: "fix") == .otherBranch("fix", remote: "origin", onRemote: nil))
+        #expect(push(tracking: "refs/remotes/origin/tm/fix", as: "tm/fix", isFormerName: true) == .otherBranch("fix", remote: "origin", onRemote: "tm/fix"))
+        #expect(push(tracking: "refs/remotes/origin/fix", as: "fix", ahead: 0) == nil)
+        #expect(push(tracking: "refs/remotes/origin/fix", as: "fix", behind: 1) == nil)
+        #expect(push(tracking: "refs/remotes/origin/tm/fix", as: "tm/fix", isFormerName: true, behind: 1) == nil)
+    }
+
+    @Test func aBranchThatIsntCheckedOutAndHasNoUpstreamIsPushedForTheFirstTime() {
+        #expect(push(tracking: nil) == .otherBranchFirstTime("fix", remote: "origin"))
+        #expect(push(tracking: nil, pushRemote: nil) == .otherBranchFirstTime("fix", remote: "fork"))
+    }
+
+    @Test func aBranchThatIsntCheckedOutNeverGoesToTheBranchItWasStartedFrom() {
+        #expect(push(tracking: "refs/remotes/origin/main") == .otherBranchFirstTime("fix", remote: "origin"))
+        #expect(push(tracking: "refs/remotes/origin/main", behind: 3) == .otherBranchFirstTime("fix", remote: "origin"))
+        #expect(push(tracking: "refs/remotes/origin/main", ahead: 0) == nil)
+        #expect(push(tracking: "refs/remotes/origin/develop", as: "develop") == .otherBranchFirstTime("fix", remote: "origin"))
+        // Another remote's main, in a fork.
+        #expect(push(tracking: "refs/remotes/upstream/main", on: "upstream") == .otherBranchFirstTime("fix", remote: "origin"))
+        // The main branch here, which git calls the remote `.` for.
+        #expect(push(tracking: "refs/heads/main", on: ".", pushRemote: ".") == .otherBranchFirstTime("fix", remote: "fork"))
     }
 }

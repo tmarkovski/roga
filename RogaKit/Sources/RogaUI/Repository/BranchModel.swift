@@ -273,10 +273,13 @@ final class BranchModel {
     /// A force push that's waiting for someone to agree to what it overwrites.
     struct ForcePush: Equatable {
         var branch: String
-        var upstream: String
+        /// The remote branch it overwrites, by its short name.
+        var remoteBranch: String
         /// How many commits it overwrites, and the first few.
         var count: Int
         var commits: [ListedCommit]
+        /// What agreeing to it runs, which the dialog shows.
+        var push: Push
     }
 
     /// A merge or a rebase that's waiting for someone to agree to it.
@@ -500,6 +503,9 @@ final class BranchModel {
     @ObservationIgnored var remotesChanged: () -> Void = {}
     /// The names of the repository's remotes, as the menus last read them.
     @ObservationIgnored var remoteNames: () -> [String] = { [] }
+    /// What the main branch may be called on the remotes, as history's refs have
+    /// it. Until those have been read, it could be any branch.
+    var mainNames = MainNames([])
     /// The order the remotes come in, as history has it, which the branch row
     /// names them in.
     var remoteOrder = RemoteOrder([String]())
@@ -1133,14 +1139,17 @@ final class BranchModel {
 
     // MARK: Pushing
 
-    /// What clicking `↑` runs: what the status says, except that a branch
-    /// whose upstream is called something else on the remote, as after
-    /// Rename Branch…, pushes to it by that name (decision 120), unless its
-    /// upstream is the main branch. Which branch is main comes from the last
-    /// time that was worked out, for whichever branch, since it's the same
-    /// one.
-    var pushToRun: Push? {
-        status?.push(main: measuredDistance?.base)
+    /// What clicking `↑` runs.
+    var pushToRun: Push? { status?.push }
+
+    /// What Push in the menu of a branch other than the one checked out runs,
+    /// or nil when there's nothing to push or git would reject it.
+    ///
+    /// - Parameters:
+    ///   - name: The branch's full name.
+    ///   - relation: What it tracks, and where git's settings send it.
+    func pushToRun(for name: String, _ relation: RefRelation) -> Push? {
+        relation.push(Ref.shortName(name), fallback: status?.pushRemote)
     }
 
     /// Pushes the way clicking `↑` does.
@@ -1207,17 +1216,30 @@ final class BranchModel {
         }
     }
 
-    /// Finds out what a force push would overwrite, and asks about that.
+    /// Whether the remote has a branch for Force Push to overwrite, as far as the
+    /// last fetch knows (decision 206).
+    var canForcePush: Bool { status?.pushDestination?.copy != nil }
+
+    /// Finds out what a force push would overwrite, and asks about that, or says
+    /// why it can't.
     func askToForcePush() {
-        guard !isBusy, let status, let upstream = status.upstream else { return }
+        guard !isBusy, let status, let destination = status.pushDestination, let remoteBranch = destination.copy else { return }
         preview(nil)
         Task {
-            let overwritten = (try? await session.commits(from: "HEAD", to: upstream, limit: Self.overwrittenLimit, in: worktree)) ?? []
+            let push: Push
+            do {
+                push = try await session.forcePush(of: status, in: worktree)
+            } catch {
+                failure = Failure(title: "Can't force push \(Ref.shortName(status.branch))", error: error, changedNothing: true)
+                return
+            }
+            let overwritten = (try? await session.commits(from: status.branch, to: remoteBranch, limit: Self.overwrittenLimit, in: worktree)) ?? []
             forcePush = ForcePush(
                 branch: Ref.shortName(status.branch),
-                upstream: Ref.shortName(upstream),
-                count: status.behind,
-                commits: await listed(overwritten)
+                remoteBranch: Ref.shortName(remoteBranch),
+                count: destination.behind,
+                commits: await listed(overwritten),
+                push: push
             )
         }
     }
@@ -1230,9 +1252,11 @@ final class BranchModel {
 
     /// Runs the force push that was asked about.
     func confirmForcePush() {
+        guard let asked = forcePush else { return }
+        let push = asked.push
         forcePush = nil
-        run(.forcePushing, failure: "Can't force push \(branchName)", changesNothing: true, fetchesAfterFailing: true) { [session, worktree] in
-            try await session.push(.forceWithLease, in: worktree)
+        run(.forcePushing, failure: "Can't force push \(asked.branch)", changesNothing: true, fetchesAfterFailing: true) { [session, worktree] in
+            try await session.push(push, in: worktree)
             return "Pushed"
         }
     }
@@ -1280,19 +1304,9 @@ final class BranchModel {
     ///
     /// - Parameters:
     ///   - name: The branch's full name.
-    ///   - upstream: What it tracks, or nil to push it for the first time.
-    ///   - pushRemote: Where git's settings send this branch, if they say,
-    ///     which a first push goes to rather than where the current branch goes.
-    func push(branch name: String, upstream: RefRelation.Upstream?, pushRemote: String? = nil) {
+    ///   - push: What `pushToRun(for:_:)` said to run.
+    func push(branch name: String, by push: Push) {
         let short = Ref.shortName(name)
-        let push: Push
-        if let upstream, let remote = upstream.remote {
-            push = .otherBranch(short, remote: remote, onRemote: upstream.branchOnRemote == short ? nil : upstream.branchOnRemote)
-        } else if upstream == nil, let remote = pushRemote ?? status?.pushRemote {
-            push = .otherBranchFirstTime(short, remote: remote)
-        } else {
-            return
-        }
         run(.pushing, failure: "Can't push \(short)", changesNothing: true, fetchesAfterFailing: true) { [session, worktree] in
             try await session.push(push, in: worktree)
             return "Pushed \(Self.shortened(short))"
@@ -1635,6 +1649,9 @@ final class BranchModel {
         var branch: String
         /// The full name of its upstream, or nil when it has none or that's gone.
         var upstream: String?
+        /// Whether its pushes go on to that remote branch once it's renamed,
+        /// which they don't when it's main or a branch this one was started from.
+        var pushesToUpstream = false
 
         /// The branch's short name, which the popover's field starts with.
         var name: String { Ref.shortName(branch) }
@@ -1643,10 +1660,17 @@ final class BranchModel {
     /// Shows the popover for renaming the worktree's branch, under its name in
     /// the branch row, from the popover about the checkout or the menu bar's
     /// Branch menu.
-    func startRename() {
+    ///
+    /// - Parameter place: Where the branch's own menu opened, when it's from
+    ///   there, which the popover hangs from instead (decision 83).
+    func startRename(from place: MenuAnchor.Place? = nil) {
         guard !isBusy, let status else { return }
-        renamePlace = nil
-        renameStart = RenameStart(branch: status.branch, upstream: status.upstream)
+        renamePlace = place
+        renameStart = RenameStart(
+            branch: status.branch,
+            upstream: status.upstream,
+            pushesToUpstream: pushesFollowRename(of: status.branch, to: status.upstreamOnRemote.map(Ref.shortName), isFormerName: status.tracksFormerName)
+        )
     }
 
     /// Shows the popover for renaming a local branch, from its menu in history
@@ -1654,13 +1678,27 @@ final class BranchModel {
     ///
     /// - Parameters:
     ///   - branch: The branch's full name.
-    ///   - upstream: The full name of what it tracks, or nil when it has none.
+    ///   - upstream: What it tracks, or nil when that's nothing.
     ///   - place: Where the menu that asked for it opened, which the popover
     ///     hangs from (decision 83).
-    func startRename(of branch: String, upstream: String?, from place: MenuAnchor.Place?) {
+    func startRename(of branch: String, upstream: RefRelation.Upstream?, from place: MenuAnchor.Place?) {
         guard !isBusy, branch.hasPrefix(Ref.branchPrefix) else { return }
         renamePlace = place
-        renameStart = RenameStart(branch: branch, upstream: upstream)
+        renameStart = RenameStart(
+            branch: branch,
+            upstream: upstream?.name,
+            pushesToUpstream: pushesFollowRename(of: branch, to: upstream?.branchOnRemote, isFormerName: upstream?.isFormerName ?? false)
+        )
+    }
+
+    /// Whether a branch goes on pushing to its upstream after it's renamed: when
+    /// that's the branch's own remote branch, and not main (decision 205).
+    ///
+    /// - Parameter upstream: What it's called on its remote, without
+    ///   `refs/heads/`, or nil when there's none.
+    private func pushesFollowRename(of branch: String, to upstream: String?, isFormerName: Bool) -> Bool {
+        guard let upstream else { return false }
+        return (isFormerName || upstream == Ref.shortName(branch)) && !mainNames.mayInclude(upstream)
     }
 
     /// Closes the popover for renaming, wherever it hangs.
@@ -1679,12 +1717,12 @@ final class BranchModel {
     }
 
     /// What the popover for renaming says about the branch's upstream, or nil
-    /// when it has none: that it keeps tracking it, and unless that's the main
-    /// branch, that pushing it goes there by that name.
+    /// when it has none: that it keeps tracking it, and when that's the branch's
+    /// own, that pushing it goes there by that name.
     func renameNote(for start: RenameStart) -> String? {
         guard let upstream = start.upstream else { return nil }
         let name = Ref.shortName(upstream)
-        if upstream == measuredDistance?.base { return "This branch still tracks \(name)." }
+        guard start.pushesToUpstream else { return "This branch still tracks \(name)." }
         return "This branch still tracks \(name). Pushes go to that same remote branch."
     }
 
@@ -1863,10 +1901,14 @@ final class BranchModel {
     var pushHelp: String {
         guard let status else { return "" }
         guard let push = pushToRun else {
-            return "\(branchName) is behind \(upstreamName ?? "its upstream"). Click for pull and push options."
+            guard let ahead = status.branchAheadOfPush else { return status.pushDestination == nil ? "No remote to push to" : "" }
+            return "\(branchName) is behind \(Ref.shortName(ahead)). Click for pull and push options."
         }
         if case .firstTime(let remote) = push {
-            return "Push \(branchName) to \(remote) for the first time\n\(Self.command(push.arguments))"
+            // The remote can have it already, when it was pushed from elsewhere
+            // without becoming the upstream.
+            let what = status.pushDestination?.copy.map { "to \(Ref.shortName($0))" } ?? "to \(remote) for the first time"
+            return "Push \(branchName) \(what)\n\(Self.command(push.arguments))"
         }
         return "\(Self.commits(status.ahead, "Push")) from \(branchName) to \(upstreamName ?? "")\n\(Self.command(push.arguments))"
     }

@@ -48,6 +48,40 @@ struct RefListParserTests {
         #expect(Ref.nameOnItsRemote("refs/heads/tm/fix") == nil)
     }
 
+    func mainNames(_ refs: (String, String?)...) -> MainNames {
+        MainNames(refs.map { (name: $0.0, symbolicTarget: $0.1) })
+    }
+
+    @Test func mainIsWhateverAnyRemoteCallsIt() {
+        // A fork whose own main has another name than the original's, on a
+        // remote whose name has a slash.
+        let names = mainNames(
+            ("refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"),
+            ("refs/remotes/ana/fork/HEAD", "refs/remotes/ana/fork/dev/next"),
+            ("refs/remotes/origin/fix", nil)
+        )
+        #expect(names.mayInclude("trunk"))
+        #expect(names.mayInclude("dev/next"))
+        #expect(!names.mayInclude("fix"))
+        #expect(!names.mayInclude("fork/dev/next"))
+        // A clone's `HEAD` is as old as the clone, so these always count.
+        #expect(names.mayInclude("main") && names.mayInclude("master"))
+    }
+
+    @Test func withNothingToSayWhichBranchIsMainItCouldBeAny() {
+        #expect(mainNames(("refs/remotes/origin/fix", nil), ("refs/heads/fix", nil)).mayInclude("fix"))
+        #expect(!mainNames(("refs/heads/master", nil)).mayInclude("fix"))
+        #expect(RefList(refs: [], currentBranch: nil).mainNames.mayInclude("fix"))
+    }
+
+    @Test func readsTheRefsThatSayWhatMainIsCalled() throws {
+        let output = "refs/heads/main\0\nrefs/remotes/origin/HEAD\0refs/remotes/origin/trunk\n"
+        let refs = try MainNamesParser.parse(Array(output.utf8))
+        #expect(refs.map(\.name) == ["refs/heads/main", "refs/remotes/origin/HEAD"])
+        #expect(refs.map(\.symbolicTarget) == [nil, "refs/remotes/origin/trunk"])
+        #expect(MainNames(refs).mayInclude("trunk"))
+    }
+
     @Test func knowsAnUpstreamOfAnotherName() throws {
         #expect(try ref("refs/heads/main", upstream: nil).upstreamOfSameName == nil)
         #expect(try ref("refs/heads/fix", upstream: "refs/remotes/origin/tm/fix").upstreamOfSameName == nil)

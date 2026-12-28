@@ -36,7 +36,7 @@ struct BranchCopiesParserTests {
     }
 
     @Test func thePatternLooksUnderEveryRemote() {
-        #expect(BranchCopiesParser.pattern(for: "refs/heads/tm/fix") == "refs/remotes/*/tm/fix")
+        #expect(BranchCopiesParser.pattern(for: "refs/heads/tm/fix") == "refs/remotes/**/tm/fix")
     }
 
     @Test func refusesAnythingElse() {

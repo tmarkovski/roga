@@ -349,8 +349,8 @@ final class CommitComposer {
     /// A sentence about something worth knowing before committing.
     var note: String? {
         if isJJWorkspace { return nil }
-        if isAmending, let status = branch.status, let upstream = status.upstream, status.ahead == 0, let head = changes.loaded?.head {
-            return "\(head.hex.prefix(8)) is on \(Ref.shortName(upstream)), so pushing this afterward will need a force push."
+        if isAmending, let destination = branch.status?.pushDestination, let copy = destination.copy, destination.ahead == 0, let head = changes.loaded?.head {
+            return "\(head.hex.prefix(8)) is on \(Ref.shortName(copy)), so pushing this afterward will need a force push."
         }
         if stoppedWork == nil, currentBranch() == nil, changes.loaded != nil {
             return "No branch will point to this commit until you start one from it."
