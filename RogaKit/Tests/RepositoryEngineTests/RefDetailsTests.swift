@@ -165,6 +165,9 @@ struct RefDetailsTests {
         try await TestGit.make().run(GitCommand("clone", "--quiet", server, clone))
         // Another remote's main branch isn't merged, however far behind it is.
         try await runGit("update-ref", "refs/remotes/fork/main", "origin/main~1", in: clone)
+        // Neither is one with another name that the remote's HEAD names.
+        try await runGit("update-ref", "refs/remotes/fork/develop", "origin/done", in: clone)
+        try await runGit("symbolic-ref", "refs/remotes/fork/HEAD", "refs/remotes/fork/develop", in: clone)
         // later is merged on the server after the clone, and the clone fetches
         // without pulling, so its main is behind origin/main.
         try await runGit("switch", "--quiet", "--create", "later", in: server)
@@ -182,6 +185,140 @@ struct RefDetailsTests {
         #expect(try !branch("origin/open").isMerged)
         #expect(try !branch("origin/main").isMerged)
         #expect(try !branch("fork/main").isMerged)
+        #expect(try !branch("fork/develop").isMerged)
+    }
+
+    /// A server whose `main` has merged `done` and moved on, and a clone of it.
+    func mergedOnServer() async throws -> (server: String, clone: String) {
+        let (_, server) = try await makeRepository()
+        try await runGit("switch", "--quiet", "--create", "done", in: server)
+        try await commit("Done", in: server)
+        try await runGit("switch", "--quiet", "main", in: server)
+        try await runGit("merge", "--quiet", "--no-ff", "--no-edit", "done", in: server)
+        let clone = (server as NSString).deletingLastPathComponent + "/clone"
+        try await TestGit.make().run(GitCommand("clone", "--quiet", server, clone))
+        try await runGit("config", "user.name", "Ana", in: clone)
+        try await runGit("config", "user.email", "ana@example.com", in: clone)
+        return (server, clone)
+    }
+
+    /// The full names of the remote branches that are merged, and of the ones that
+    /// can go without anyone losing a commit (decision 209).
+    func merged(_ clone: String) async throws -> (here: [String], onRemotes: [String]) {
+        let branches = try await openSession(clone).refDetails(in: clone).remotes.flatMap(\.branches)
+        func names(_ picked: [RemoteBranchDetails]) -> [String] { picked.map { String($0.name.dropFirst(Ref.remoteBranchPrefix.count)) } }
+        return (names(branches.filter(\.isMerged)), names(branches.filter(\.isMergedOnRemote)))
+    }
+
+    /// The commits would be gone from the remote with the branch, since nobody has
+    /// pushed the main branch that has them.
+    @Test func aBranchMergedOnlyHereIsntMergedOnItsRemote() async throws {
+        let (server, clone) = try await mergedOnServer()
+        try await runGit("branch", "open", "main", in: server)
+        try await runGit("switch", "--quiet", "open", in: server)
+        try await commit("Open", in: server)
+        try await runGit("switch", "--quiet", "main", in: server)
+        try await runGit("fetch", "--quiet", in: clone)
+        try await runGit("merge", "--quiet", "--no-ff", "--no-edit", "origin/open", in: clone)
+        var merged = try await merged(clone)
+        #expect(merged.here == ["origin/done", "origin/open"])
+        #expect(merged.onRemotes == ["origin/done"])
+
+        try await runGit("push", "--quiet", "origin", "main:pushed", in: clone)
+        try await runGit("update-ref", "refs/heads/main", "refs/heads/pushed", in: server)
+        try await runGit("fetch", "--quiet", in: clone)
+        merged = try await self.merged(clone)
+        #expect(merged.onRemotes == ["origin/done", "origin/open"])
+    }
+
+    /// Any of them can be the one that's kept on purpose, however far another is ahead.
+    @Test func noMainBranchIsMergedIntoAnother() async throws {
+        let (server, clone) = try await mergedOnServer()
+        try await runGit("branch", "develop", in: server)
+        try await runGit("branch", "master", "main~1", in: server)
+        try await runGit("switch", "--quiet", "develop", in: server)
+        try await commit("Next", in: server)
+        try await runGit("fetch", "--quiet", in: clone)
+        try await runGit("remote", "set-head", "origin", "develop", in: clone)
+        try await runGit("switch", "--quiet", "develop", in: clone)
+        try await runGit("branch", "--quiet", "-D", "main", in: clone)
+
+        // origin/main is behind origin/develop, which is the main branch now.
+        let merged = try await merged(clone)
+        #expect(merged.here == ["origin/done"])
+        #expect(merged.onRemotes == ["origin/done"])
+    }
+
+    /// A fork, whose own `main` is behind, has the branches too. Deleting them there
+    /// would take commits that only the other remote has.
+    @Test func aBranchMergedOnAnotherRemoteIsntMergedOnItsOwn() async throws {
+        let (server, clone) = try await mergedOnServer()
+        let fork = (server as NSString).deletingLastPathComponent + "/fork.git"
+        try await runGit("clone", "--quiet", "--bare", server, fork, in: server)
+        try await runGit("update-ref", "refs/heads/main", "main~1", in: fork)
+        try await runGit("remote", "rename", "origin", "upstream", in: clone)
+        try await runGit("remote", "add", "origin", fork, in: clone)
+        try await runGit("fetch", "--quiet", "origin", in: clone)
+        try await runGit("remote", "set-head", "origin", "main", in: clone)
+        var merged = try await merged(clone)
+        #expect(merged.here == ["origin/done", "upstream/done"])
+        #expect(merged.onRemotes == ["upstream/done"])
+
+        try await runGit("push", "--quiet", "origin", "main", in: clone)
+        merged = try await self.merged(clone)
+        #expect(merged.onRemotes == ["origin/done", "upstream/done"])
+    }
+
+    /// Nothing there says that the remote would keep the commits.
+    @Test func nothingIsMergedOnARemoteWithoutAMainBranch() async throws {
+        let (server, clone) = try await mergedOnServer()
+        let fork = (server as NSString).deletingLastPathComponent + "/fork.git"
+        try await runGit("init", "--quiet", "--bare", fork, in: server)
+        try await runGit("push", "--quiet", fork, "done", in: server)
+        try await runGit("remote", "add", "fork", fork, in: clone)
+        try await runGit("fetch", "--quiet", "fork", in: clone)
+        let merged = try await merged(clone)
+        #expect(merged.here == ["fork/done", "origin/done"])
+        #expect(merged.onRemotes == ["origin/done"])
+    }
+
+    /// The fork is `origin` here, whose `main` can have what nobody has merged in the
+    /// repository that everyone shares. The same goes for a server that `main` is
+    /// deployed to.
+    @Test func aBranchMergedInAForksMainIsntMergedInTheOneItCameFrom() async throws {
+        let (server, clone) = try await mergedOnServer()
+        try await runGit("switch", "--quiet", "--create", "open", in: server)
+        try await commit("Open", in: server)
+        try await runGit("switch", "--quiet", "main", in: server)
+        let fork = (server as NSString).deletingLastPathComponent + "/fork.git"
+        try await runGit("clone", "--quiet", "--bare", server, fork, in: server)
+        try await runGit("branch", "-D", "open", "done", in: fork)
+        try await runGit("remote", "rename", "origin", "upstream", in: clone)
+        try await runGit("fetch", "--quiet", "upstream", in: clone)
+        try await runGit("remote", "add", "origin", fork, in: clone)
+        try await runGit("merge", "--quiet", "--no-ff", "--no-edit", "upstream/open", in: clone)
+        try await runGit("push", "--quiet", "--set-upstream", "origin", "main", in: clone)
+        let merged = try await merged(clone)
+        #expect(merged.here == ["upstream/done", "upstream/open"])
+        #expect(merged.onRemotes == ["upstream/done"])
+    }
+
+    /// A push that deletes `pr/7` wouldn't delete the pull request, and one that
+    /// deletes `fix` could delete another branch than the one on the row.
+    @Test func aCopyOfSomethingElseIsntMergedOnItsRemote() async throws {
+        let (server, clone) = try await mergedOnServer()
+        try await runGit("update-ref", "refs/pull/7/head", "done", in: server)
+        try await runGit("branch", "team/fix", "done", in: server)
+        try await runGit("config", "--add", "remote.origin.fetch", "+refs/pull/*/head:refs/remotes/origin/pr/*", in: clone)
+        try await runGit("config", "--add", "remote.origin.fetch", "+refs/heads/team/*:refs/remotes/origin/*", in: clone)
+        try await runGit("fetch", "--quiet", in: clone)
+        let merged = try await merged(clone)
+        #expect(merged.here == ["origin/done", "origin/fix", "origin/pr/7", "origin/team/fix"])
+        #expect(merged.onRemotes.isEmpty)
+
+        try await runGit("config", "--unset", "remote.origin.fetch", "team", in: clone)
+        try await runGit("fetch", "--quiet", "--prune", in: clone)
+        #expect(try await self.merged(clone).onRemotes == ["origin/done", "origin/team/fix"])
     }
 
     @Test func saysWhenTheWorktreeThatHasABranchIsLocked() async throws {

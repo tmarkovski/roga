@@ -32,13 +32,31 @@ extension BranchModelTests {
         try flip(0, model)
         dialog = try choiceDialog(model)
         #expect(dialog.cardsAfterSwitches.first?.first == .heading("1 commit stays on tm/one", isLost: false))
-        #expect(dialog.terminal == [.command(["branch", "-D", "tm/two"]), .room(["branch", "-D", "tm/one"])])
+        #expect(dialog.terminal == [.command(["branch", "-D", "tm/two"])])
+        #expect(dialog.terminalRoom == [.command(["branch", "-D", "tm/one"]), .command(["branch", "-D", "tm/two"])])
 
         try flip(0, model)
         model.branch.confirmBranchChoice()
         await model.branch.running?.value
         #expect(model.branch.finished == "Deleted 2 branches")
         #expect(try await git("branch", "--list", "tm/*", in: clones.work).isEmpty)
+    }
+
+    /// Nothing tries the ones after it, so the title is about the one that git refused.
+    @Test func stopsAtABranchGitWontDelete() async throws {
+        let clones = try await clones()
+        for name in ["one", "two", "three"] { try await git("branch", "tm/" + name, "main", in: clones.work) }
+        let model = model(clones, fetches: false)
+        await model.appear()
+
+        await askToDelete(.folder("tm/"), "tm/one", "tm/two", "tm/three", model: model)
+        try await git("worktree", "add", "--quiet", clones.folder + "/linked", "tm/two", in: clones.work)
+        model.branch.confirmBranchChoice()
+        await model.branch.running?.value
+        let failure = try #require(model.branch.failure)
+        #expect(failure.title == "Can't delete tm/two")
+        #expect(failure.summary?.plain == "Deleted tm/one. Could not delete tm/two and tm/three. See the Git output below.")
+        #expect(try await exists("refs/heads/tm/three", in: clones.work))
     }
 
     /// A branch made from another one leads to that one's commits too, so the

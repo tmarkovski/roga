@@ -1,8 +1,10 @@
 import AgentEngine
+import AppKit
 import CoreGraphics
 import Foundation
 import GitCore
 import GitRunner
+import SwiftUI
 import Testing
 @testable import RogaUI
 
@@ -53,6 +55,32 @@ import Testing
     @Test func copyingEveryCommandInOrder() {
         let lines: [TerminalLine] = [.command(["branch", "-D", "a"]), .command(["push", "--delete", "origin", "refs/heads/a"])]
         #expect(CommandBlock.copied(lines) == "git branch -D a\ngit push --delete origin refs/heads/a")
+    }
+
+    /// The block is as tall as its longest commands from the start, but what it shows
+    /// is all there is to scroll through.
+    @MainActor
+    @Test func theRoomForLongerCommandsDoesntScroll() throws {
+        let short: [TerminalLine] = [.command(["branch", "-D", "one"])]
+        let long: [TerminalLine] = (1...60).map { .command(["branch", "-D", "tm/\($0)"]) }
+        func scrollView(in view: NSView) -> NSScrollView? {
+            view as? NSScrollView ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+        }
+        func block(_ lines: [TerminalLine], reserving: [[TerminalLine]] = []) throws -> (height: CGFloat, shown: CGFloat, scrolled: CGFloat) {
+            let view = NSHostingView(rootView: CommandBlock(lines: lines, reserving: reserving).frame(width: 480))
+            view.frame = CGRect(origin: .zero, size: view.fittingSize)
+            // What scrolls gets its size once it's in a window, which nobody sees.
+            let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.contentView = view
+            view.layoutSubtreeIfNeeded()
+            let scroll = try #require(scrollView(in: view))
+            return (view.fittingSize.height, scroll.contentView.bounds.height, try #require(scroll.documentView).frame.height)
+        }
+        let full = try block(long)
+        #expect(full.scrolled > full.shown)
+        let roomy = try block(short, reserving: [long])
+        #expect(roomy.height == full.height)
+        #expect(roomy.scrolled == (try block(short)).height)
     }
 
     @Test func copyingWhatHappenedKeepsItAsItReads() {
