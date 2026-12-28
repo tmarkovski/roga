@@ -234,6 +234,53 @@ struct BranchStatusTests {
         #expect(status.forcePush(replacing: commit) == .forceOwnName("new", remote: "origin", setsUpstream: true))
     }
 
+    // MARK: Choosing to force push
+
+    /// `new`, diverged from its own `origin/new`.
+    func diverged(rewritten: Bool) -> BranchStatus {
+        var status = started(from: "refs/remotes/origin/new", onRemote: "refs/heads/new")
+        status.ahead = 2
+        status.behind = 1
+        status.hasHadRemoteCommits = rewritten
+        return status
+    }
+
+    @Test func aDivergedBranchCanChooseToForcePush() {
+        let status = diverged(rewritten: false)
+        #expect(status.canChooseForcePush)
+        #expect(!status.needsForcePush)
+        #expect(!status.pullBringsBackOldCommits)
+    }
+
+    @Test func aRewrittenBranchNeedsAForcePush() {
+        let status = diverged(rewritten: true)
+        #expect(status.canChooseForcePush)
+        #expect(status.needsForcePush)
+        #expect(status.pullBringsBackOldCommits)
+    }
+
+    @Test func aBranchThatsOnlyAheadOrOnlyBehindHasNothingToForce() {
+        var status = diverged(rewritten: true)
+        status.behind = 0
+        #expect(!status.canChooseForcePush)
+        #expect(!status.needsForcePush)
+        status.behind = 1
+        status.ahead = 0
+        #expect(!status.canChooseForcePush)
+        #expect(!status.needsForcePush)
+    }
+
+    /// What it pulls is main's, and what it replaces is its own.
+    @Test func aRewrittenBranchThatTracksMainStillPullsFromIt() {
+        var status = started(from: "refs/remotes/origin/main", onRemote: "refs/heads/main")
+        status.behind = 3
+        status.hasHadRemoteCommits = true
+        #expect(!status.canChooseForcePush)
+        status.copies = [copy(ahead: 2, behind: 1)]
+        #expect(status.needsForcePush)
+        #expect(!status.pullBringsBackOldCommits)
+    }
+
     // MARK: Former names
 
     func former(_ entries: [(String, String)]) throws -> [String: Set<String>] {

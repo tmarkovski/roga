@@ -91,6 +91,8 @@ enum HistoryMenu {
         var newTag: () -> Void = {}
         var pull: () -> Void = {}
         var push: () -> Void = {}
+        /// Asks before it overwrites the current branch's remote branch.
+        var forcePush: () -> Void = {}
         var fetch: () -> Void = {}
         /// Pushes the target's branch, when it can be pushed from here.
         var pushBranch: (() -> Void)?
@@ -290,9 +292,16 @@ enum HistoryMenu {
     private static func currentBranchRows(_ target: Target, _ situation: Situation, _ actions: Actions) -> [RefMenu.Entry] {
         guard let status = situation.status else { return [] }
         let asks = status.pull == nil && status.hasDiverged
+        var pushes: [RefMenu.Entry] = []
+        if !status.needsForcePush {
+            pushes.append(.command("Push", isEnabled: !situation.isBusy && situation.push != nil, action: actions.push))
+        }
+        if status.canChooseForcePush {
+            pushes.append(.command("Force push with lease…", isEnabled: !situation.isBusy, action: actions.forcePush))
+        }
         return [
             .command(asks ? "Pull…" : "Pull", isEnabled: !situation.isBusy && (status.pull != nil || asks), action: actions.pull),
-            .command("Push", isEnabled: !situation.isBusy && situation.push != nil, action: actions.push),
+        ] + pushes + [
             .command("Fetch", isEnabled: !situation.isBusy && status.remote != nil, action: actions.fetch),
         ] + [upstreamRow(target, situation, actions)].compactMap(\.self)
     }
@@ -647,6 +656,7 @@ extension RepositoryModel {
         actions.newTag = { [weak self] in self?.branch.startNewTag(at: commit, named: label, from: MenuAnchor.current) }
         actions.pull = { [weak self] in self?.branch.pull() }
         actions.push = { [weak self] in self?.branch.push() }
+        actions.forcePush = { [weak self] in self?.branch.askToForcePush() }
         actions.fetch = { [weak self] in self?.branch.fetch() }
         if let ref = target.ref, target.refIsLocalBranch, ref != history?.refs.currentBranch {
             let upstream = relation(of: ref)?.upstream

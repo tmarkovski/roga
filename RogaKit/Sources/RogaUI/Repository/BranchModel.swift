@@ -1989,6 +1989,9 @@ final class BranchModel {
         if isJJWorkspace { return jjPull()?.help ?? "" }
         guard let status else { return "" }
         let upstream = upstreamName ?? ""
+        if status.pullBringsBackOldCommits {
+            return "\(upstream) has \(Self.commits(status.behind)) that \(branchName) no longer has. Click for pull and push options."
+        }
         guard let pull = status.pull else {
             return "\(branchName) has diverged from \(upstream). Click to choose whether to rebase or merge."
         }
@@ -1999,6 +2002,9 @@ final class BranchModel {
     var pushHelp: String {
         guard let status else { return "" }
         guard let push = pushToRun else {
+            if status.needsForcePush, let destination = status.pushDestination, let copy = destination.copy {
+                return "Force push \(branchName) to \(Ref.shortName(copy))\nReplaces \(Self.commits(destination.behind)) that \(branchName) no longer has"
+            }
             guard let ahead = status.branchAheadOfPush else { return status.pushDestination == nil ? "No remote to push to" : "" }
             return "\(branchName) is behind \(Ref.shortName(ahead)). Click for pull and push options."
         }
@@ -2030,7 +2036,11 @@ final class BranchModel {
     }
 
     private static func commits(_ count: Int, _ verb: String) -> String {
-        count == 1 ? "\(verb) 1 commit" : "\(verb) \(count.formatted()) commits"
+        "\(verb) \(commits(count))"
+    }
+
+    private static func commits(_ count: Int) -> String {
+        count == 1 ? "1 commit" : "\(count.formatted()) commits"
     }
 
     /// A command as someone would type it.

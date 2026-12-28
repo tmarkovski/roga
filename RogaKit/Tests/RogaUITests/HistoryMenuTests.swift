@@ -238,6 +238,26 @@ struct HistoryMenuTests {
         #expect(isEnabled("Pull…", in: all) == true)
     }
 
+    /// Either way on is there to choose, and a rewritten branch has no plain push
+    /// (decision 207).
+    @Test func aDivergedBranchCanBeForcePushed() {
+        var situation = situation
+        var status = BranchStatus(
+            branch: main, upstream: "refs/remotes/origin/main", ahead: 1, behind: 1, remote: "origin", pushRemote: "origin",
+            upstreamOnRemote: "refs/heads/main"
+        )
+        situation.status = status
+        var all = entries(target(ref: main, commit: head), situation)
+        #expect(titles(all).prefix(5) == ["# main", "Pull…", "Push", "Force push with lease…", "Fetch"])
+        #expect(isEnabled("Push", in: all) == false)
+        #expect(isEnabled("Force push with lease…", in: all) == true)
+
+        status.hasHadRemoteCommits = true
+        situation.status = status
+        all = entries(target(ref: main, commit: head), situation)
+        #expect(titles(all).prefix(4) == ["# main", "Pull…", "Force push with lease…", "Fetch"])
+    }
+
     // MARK: A commit
 
     @Test func aPlainCommitCanBeGoneToAppliedResetToOrReverted() {

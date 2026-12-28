@@ -764,13 +764,19 @@ struct BranchMenuItems: View {
             item(asks ? "Pull…" : "Pull", icon: .pull, action: branch.pull)
                 .keyboardShortcut(RepositoryCommands.pullShortcut)
                 .disabled((status.pull == nil && !asks) || branch.isBusy)
-            item("Push", icon: .push, action: branch.push)
-                .keyboardShortcut(RepositoryCommands.pushShortcut)
-                .disabled(branch.pushToRun == nil || branch.isBusy)
-                .modifierKeyAlternate(.option) {
-                    item(isInMenuBar ? "Force Push with Lease…" : "Force push with lease…", icon: .push, action: branch.askToForcePush)
-                        .disabled(!branch.canForcePush || branch.isBusy)
-                }
+            // Once the branch has diverged, Force Push has a row of its own, since
+            // it's one of the ways on. After a rewrite it's the only push there
+            // is, so it takes Push's place and its shortcut (decision 207).
+            if status.needsForcePush {
+                forcePush
+                    .keyboardShortcut(RepositoryCommands.pushShortcut)
+            } else if status.canChooseForcePush {
+                push
+                forcePush
+            } else {
+                push
+                    .modifierKeyAlternate(.option) { forcePush }
+            }
             item("Fetch", icon: .fetch, action: branch.fetch)
                 .keyboardShortcut(RepositoryCommands.fetchShortcut)
                 .disabled(status.remote == nil || branch.isBusy)
@@ -800,6 +806,18 @@ struct BranchMenuItems: View {
                     .disabled(branch.status == nil || branch.isBusy)
             }
         }
+    }
+
+    private var push: some View {
+        item("Push", icon: .push, action: branch.push)
+            .keyboardShortcut(RepositoryCommands.pushShortcut)
+            .disabled(branch.pushToRun == nil || branch.isBusy)
+    }
+
+    /// It always asks before it runs.
+    private var forcePush: some View {
+        item(isInMenuBar ? "Force Push with Lease…" : "Force push with lease…", icon: .push, action: branch.askToForcePush)
+            .disabled(!branch.canForcePush || branch.isBusy)
     }
 
     /// A menu item with its icon, which menus leave out unless told otherwise.
@@ -1211,10 +1229,17 @@ struct BranchCounts: View {
     }
 
     private func pullCount(_ status: BranchStatus) -> some View {
-        Button(action: branch.pull) {
-            BranchCount(icon: .pull, text: isNext ? "Pull \(status.behind.formatted())" : status.behind.formatted(), isOrange: true, isFilled: isNext)
+        Group {
+            if status.pullBringsBackOldCommits {
+                // Force Push is what comes next, so this only offers the choice.
+                optionsMenu { BranchCount(icon: .pull, text: status.behind.formatted(), isOrange: false) }
+            } else {
+                Button(action: branch.pull) {
+                    BranchCount(icon: .pull, text: isNext ? "Pull \(status.behind.formatted())" : status.behind.formatted(), isOrange: true, isFilled: isNext)
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
         .fixedSize()
         .tooltip(branch.pullHelp)
         .accessibilityLabel("Pull \(status.behind.formatted())")
@@ -1238,30 +1263,42 @@ struct BranchCounts: View {
     }
 
     @ViewBuilder private func pushCount(_ status: BranchStatus) -> some View {
-        // While there's something to pull too, that's what comes first.
-        let canPush = branch.pushToRun != nil
-        let isNext = isNext && canPush && status.behind == 0
-        let label = BranchCount(icon: .push, text: isNext ? "Push \(status.ahead.formatted())" : status.ahead.formatted(), isOrange: canPush, isFilled: isNext)
+        let forces = status.needsForcePush
+        let canPush = branch.pushToRun != nil || forces
+        // While there's something to pull too, that's what comes first, unless
+        // it's only what a rewrite left behind (decision 207).
+        let isNext = isNext && canPush && (status.behind == 0 || status.pullBringsBackOldCommits)
+        let words = "\(forces ? "Force push" : "Push") \(status.ahead.formatted())"
+        let label = BranchCount(icon: .push, text: isNext ? words : status.ahead.formatted(), isOrange: canPush, isFilled: isNext)
         Group {
             if canPush {
-                Button(action: branch.push) { label }
-                    .buttonStyle(.plain)
-            } else {
-                // git would reject the push, so this says what can be done.
-                Menu {
-                    BranchMenuItems(branch: branch, switchBranch: switchBranch)
+                Button {
+                    if forces { branch.askToForcePush() } else { branch.push() }
                 } label: {
                     label
                 }
-                .menuStyle(.button)
                 .buttonStyle(.plain)
-                .menuIndicator(.hidden)
+            } else {
+                // git would reject the push, so this says what can be done.
+                optionsMenu { label }
             }
         }
         .fixedSize()
         .tooltip(branch.pushHelp)
-        .accessibilityLabel("Push \(status.ahead.formatted())")
+        .accessibilityLabel(words)
         .onHover { branch.preview($0 ? .push : nil) }
+    }
+
+    /// What a gray count opens, with everything that can be done instead.
+    private func optionsMenu(@ViewBuilder label: () -> BranchCount) -> some View {
+        Menu {
+            BranchMenuItems(branch: branch, switchBranch: switchBranch)
+        } label: {
+            label()
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
     }
 
     /// `↑` and the bookmark's name in a jj workspace (decision 142). It's

@@ -51,7 +51,7 @@ enum BranchStatusLoader {
         } catch let error as ParseError {
             throw RepositoryError.unexpectedOutput(copiesCommand, error.description)
         }
-        return BranchStatus(
+        var status = BranchStatus(
             branch: branch,
             upstream: entry.upstream,
             upstreamIsGone: entry.upstreamIsGone,
@@ -67,6 +67,33 @@ enum BranchStatusLoader {
             tracksFormerName: tracksFormerName,
             copies: copies
         )
+        if status.canChooseForcePush {
+            status.hasHadRemoteCommits = try await wasRewritten(status, git: git, in: directory)
+        }
+        return status
+    }
+
+    /// Whether a branch that has diverged from the remote branch it pushes to
+    /// was rewritten here, rather than having missed what others pushed.
+    ///
+    /// Never for one that may be the main branch. Its reflog has everyone's
+    /// commits from every pull, so having had them doesn't make them this
+    /// person's to replace (decision 207).
+    private static func wasRewritten(_ status: BranchStatus, git: Git, in directory: String) async throws -> Bool {
+        guard let destination = status.pushDestination, let copy = destination.copy else { return false }
+        let list = GitCommand(["for-each-ref", "--format=" + MainNamesParser.format] + MainNamesParser.patterns, in: directory)
+        do {
+            guard try await !MainNames(MainNamesParser.parse(git.run(list).output)).mayInclude(destination.name) else { return false }
+        } catch let error as ParseError {
+            throw RepositoryError.unexpectedOutput(list, error.description)
+        }
+        do {
+            return try await RemoteCommands.hasHad(everythingOn: copy, branch: status.branch, in: directory, git: git)
+        } catch is GitError {
+            // A reflog can name commits that are gone, and then there's no
+            // telling. The counts matter more than this.
+            return false
+        }
     }
 
     /// Reads how far each of `branches` is from its upstream, with one git for
