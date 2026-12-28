@@ -274,9 +274,10 @@ nonisolated enum ConflictRow: Sendable, Hashable {
 }
 
 /// Where the parts of one conflict's card are, in rows of the text and in points
-/// from the top of its first row. Every row of a diff is the same height, which is
+/// from the top of its first row. Every line of a diff is the same height, which is
 /// how a position in the view becomes a row, so each part that isn't a line of code
-/// takes as many whole rows as it needs.
+/// takes as many whole rows as it needs. Once lines are wrapped, `placedCards` has
+/// these in visual lines instead (decision 208).
 nonisolated struct ConflictCardLayout: Sendable, Hashable {
     struct Version: Sendable, Hashable {
         var id: ConflictVersionID

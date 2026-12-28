@@ -35,17 +35,9 @@ nonisolated final class DiffLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                 if document.lines[row].kind == .hunkHeader, let band = document.hunkBand(atRow: row), bands.last != band {
                     bands.append(band)
                 }
-                // A fragment is as wide as the text container, which is much
-                // wider than the view, and drawing stops at the view's edge.
-                let fill = CGRect(x: 0, y: rect.minY + origin.y, width: rect.maxX + origin.x, height: rect.height)
-                if let color = document.background(ofRow: row) {
-                    context.setFillColor(color.cgColor)
-                    context.fill(fill)
-                }
-                if let color = self.rowFill?(row) {
-                    context.setFillColor(color.cgColor)
-                    context.fill(fill)
-                }
+                // Much wider than the view, whether or not the text is, and
+                // drawing stops at the view's edge.
+                self.fill(row, of: document, in: CGRect(x: 0, y: rect.minY + origin.y, width: 1e7, height: rect.height), context)
             }
             drawChangedWords(of: document, forGlyphRange: glyphs, at: origin, in: context)
             enumerateRects(of: matches, forGlyphRange: glyphs, at: origin) { index, rect in
@@ -60,6 +52,33 @@ nonisolated final class DiffLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
             for band in bands where band.gap == nil {
                 draw(band, of: document, at: origin)
             }
+        }
+    }
+
+    private func fill(_ row: Int, of document: DiffDocument, in rect: CGRect, _ context: CGContext) {
+        for color in [document.background(ofRow: row), rowFill?(row)].compactMap(\.self) {
+            context.setFillColor(color.cgColor)
+            context.fill(rect)
+        }
+    }
+
+    /// Takes the backgrounds of lines that wrap on to the edge of the view. A text
+    /// view draws no further than its container, which for those is only as wide as
+    /// a whole number of columns.
+    func drawBackgroundsBesideText(in dirty: NSRect, at origin: NSPoint) {
+        guard let document, document.wrapColumns != nil, !document.lines.isEmpty,
+              let container = textContainers.first, let context = NSGraphicsContext.current?.cgContext else { return }
+        let edge = origin.x + container.size.width
+        guard dirty.maxX > edge else { return }
+        let bottom = min(dirty.maxY - origin.y, CGFloat(document.visualLineCount) * document.metrics.lineHeight)
+        var row = document.row(atY: max(0, dirty.minY - origin.y))
+        while row < document.lines.count, document.top(ofRow: row) < bottom {
+            let height = CGFloat(document.visualLines(ofRow: row).count) * document.metrics.lineHeight
+            fill(row, of: document, in: CGRect(x: edge, y: origin.y + document.top(ofRow: row), width: dirty.maxX - edge, height: height), context)
+            if document.lines[row].kind == .hunkHeader, let band = document.hunkBand(atRow: row), band.row == row, band.gap == nil {
+                draw(band, of: document, at: origin, from: edge)
+            }
+            row += 1
         }
     }
 
@@ -82,12 +101,12 @@ nonisolated final class DiffLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
     }
 
     /// Draws the line at the bottom of a hunk's band, across the full width of the view.
-    private func draw(_ band: HunkBand, of document: DiffDocument, at origin: NSPoint) {
+    private func draw(_ band: HunkBand, of document: DiffDocument, at origin: NSPoint, from x: CGFloat = 0) {
         let metrics = document.metrics
-        let top = origin.y + CGFloat(band.row) * metrics.lineHeight
+        let top = origin.y + document.top(ofRow: band.row)
         let content = HunkBand.content(lineHeight: metrics.lineHeight)
         NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: top + content.top + content.height - 1, width: 1e7, height: 1).fill(using: .sourceOver)
+        NSRect(x: x, y: top + content.top + content.height - 1, width: 1e7, height: 1).fill(using: .sourceOver)
     }
 
     private func drawChangedWords(of document: DiffDocument, forGlyphRange glyphs: NSRange, at origin: NSPoint, in context: CGContext) {
@@ -107,13 +126,22 @@ nonisolated final class DiffLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         guard !ranges.isEmpty, let container = textContainers.first else { return }
         let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         var index = Self.firstRange(of: ranges, endingAfter: characters.location)
+        let isWrapped = document?.wrapColumns != nil
         while index < ranges.count, ranges[index].location < characters.upperBound {
-            enumerateEnclosingRects(
-                forGlyphRange: glyphRange(forCharacterRange: ranges[index], actualCharacterRange: nil),
-                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                in: container
-            ) { rect, _ in
-                body(index, rect.offsetBy(dx: origin.x, dy: origin.y))
+            let range = glyphRange(forCharacterRange: ranges[index], actualCharacterRange: nil)
+            if isWrapped {
+                // Asked for all of a range that goes on to another line, TextKit
+                // starts that line's part at the edge rather than at its indentation.
+                enumerateLineFragments(forGlyphRange: range) { _, _, _, line, _ in
+                    guard let part = range.intersection(line) else { return }
+                    body(index, self.boundingRect(forGlyphRange: part, in: container).offsetBy(dx: origin.x, dy: origin.y))
+                }
+            } else {
+                enumerateEnclosingRects(
+                    forGlyphRange: range, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container
+                ) { rect, _ in
+                    body(index, rect.offsetBy(dx: origin.x, dy: origin.y))
+                }
             }
             index += 1
         }

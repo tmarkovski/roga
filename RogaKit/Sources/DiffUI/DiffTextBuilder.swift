@@ -100,6 +100,14 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
     /// The measures of the font the text is in, which is how tall its rows are
     /// and how wide its columns.
     let metrics: DiffMetrics
+    /// How many columns the rows are wrapped at, or nil when each is one line,
+    /// however long (decision 208).
+    let wrapColumns: Int?
+    /// The visual line each row starts at, and then how many there are, or nil
+    /// when every row takes one.
+    private var visualLineStarts: [Int]?
+    /// The conflicts' cards in visual lines, which is where they go in the view.
+    private(set) var placedCards: [ConflictCardLayout]
 
     /// The code font the document was built in. When another is chosen, the
     /// document is built again rather than changed (decision 73).
@@ -116,9 +124,12 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
         conflicts: ConflictLayout? = nil,
         side: DiffSide? = nil,
         fillerRows: Set<Int> = [],
-        metrics: DiffMetrics
+        metrics: DiffMetrics,
+        wrapColumns: Int? = nil
     ) {
         self.metrics = metrics
+        self.wrapColumns = wrapColumns
+        placedCards = conflicts?.cards ?? []
         self.layout = layout
         self.side = side
         self.fillerRows = fillerRows
@@ -129,7 +140,8 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
         storage.addLayoutManager(layoutManager)
         // The size TextKit's documentation suggests for text that doesn't wrap.
         // Much more than this and it loses precision.
-        container = NSTextContainer(size: NSSize(width: 1e7, height: 1e7))
+        let width = wrapColumns.map { DiffWrapping.containerWidth(columns: $0, metrics: metrics) } ?? 1e7
+        container = NSTextContainer(size: NSSize(width: width, height: 1e7))
         container.widthTracksTextView = false
         container.lineFragmentPadding = DiffStyle.textPadding
         layoutManager.addTextContainer(container)
@@ -157,6 +169,94 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
 
     /// How many rows the text has.
     public var rowCount: Int { lines.count }
+
+    /// How many lines the text takes in the view, which is more than it has rows
+    /// when some are wrapped.
+    var visualLineCount: Int { visualLineStarts?.last ?? lines.count }
+
+    /// The visual line a row starts at. Before the first row and past the last,
+    /// each is one line.
+    func visualLine(ofRow row: Int) -> Int {
+        guard let visualLineStarts, row > 0 else { return row }
+        guard row < visualLineStarts.count else { return visualLineCount + row - rowCount }
+        return visualLineStarts[row]
+    }
+
+    /// The row that a visual line is part of.
+    func row(atVisualLine line: Int) -> Int {
+        guard let visualLineStarts, line > 0 else { return line }
+        guard line < visualLineCount else { return rowCount + line - visualLineCount }
+        var low = 0
+        var high = rowCount
+        while high - low > 1 {
+            let middle = (low + high) / 2
+            if visualLineStarts[middle] <= line { low = middle } else { high = middle }
+        }
+        return low
+    }
+
+    /// Finds where each row starts once the text is laid out. It asks TextKit
+    /// rather than working out where lines break, which depends on the words and
+    /// on the fonts that characters fall back on.
+    fileprivate func measure() {
+        guard wrapColumns != nil, !lines.isEmpty else { return }
+        var starts: [Int] = []
+        starts.reserveCapacity(lines.count + 1)
+        var end = 0
+        let lineHeight = metrics.lineHeight
+        layoutManager.enumerateLineFragments(forGlyphRange: layoutManager.glyphRange(for: container)) { rect, _, _, glyphs, _ in
+            let character = self.layoutManager.characterIndexForGlyph(at: glyphs.location)
+            while starts.count < self.lineStarts.count, self.lineStarts[starts.count] <= character {
+                starts.append(Int((rect.minY / lineHeight).rounded()))
+            }
+            end = Int((rect.maxY / lineHeight).rounded())
+        }
+        guard starts.count == lines.count else { return }
+        starts.append(end)
+        visualLineStarts = starts
+        placedCards = (conflicts?.cards ?? []).map { card in
+            let first = card.rows.lowerBound
+            let top = visualLine(ofRow: first)
+            func placed(_ rows: Range<Int>) -> Range<Int> {
+                visualLine(ofRow: first + rows.lowerBound) - top..<visualLine(ofRow: first + rows.upperBound) - top
+            }
+            var card = card
+            card.rows = top..<visualLine(ofRow: card.rows.upperBound)
+            for index in card.versions.indices {
+                card.versions[index].header = placed(card.versions[index].header)
+                card.versions[index].body = placed(card.versions[index].body)
+            }
+            card.draft = card.draft.map(placed)
+            card.foot = placed(card.foot)
+            return card
+        }
+    }
+
+    /// Puts space under some rows, as tall as some lines, while the document is
+    /// still being built.
+    func pad(_ rows: [(row: Int, lines: Int)]) {
+        guard !rows.isEmpty else { return }
+        storage.beginEditing()
+        for (row, lines) in rows {
+            let start = lineStarts[row]
+            let end = row + 1 < lineStarts.count ? lineStarts[row + 1] : storage.length
+            let shown = storage.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle ?? metrics.paragraph
+            let style = shown.mutableCopy() as! NSMutableParagraphStyle
+            style.paragraphSpacing = CGFloat(lines) * metrics.lineHeight
+            storage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: start, length: end - start))
+        }
+        storage.endEditing()
+        DiffTextBuilder.layOut(self)
+    }
+
+    /// A copy of a document's text, which only the one that's wrapped from it has.
+    struct CopiedText: @unchecked Sendable {
+        fileprivate let string: NSMutableAttributedString
+    }
+
+    func copyOfText() -> CopiedText {
+        CopiedText(string: NSMutableAttributedString(attributedString: storage))
+    }
 
     /// The first row of a conflict's card, by the conflict's index.
     public func row(ofConflict conflict: Int) -> Int? {
@@ -234,7 +334,9 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
     }
 
     /// The number of digits in the largest line number.
-    var numberDigits: Int {
+    var numberDigits: Int { Self.numberDigits(of: lines) }
+
+    static func numberDigits(of lines: [FilePatch.Line]) -> Int {
         let largest = lines.reduce(0) { max($0, $1.oldNumber ?? 0, $1.newNumber ?? 0) }
         return String(largest).count
     }
@@ -459,7 +561,11 @@ nonisolated public enum DiffTextBuilder {
         build(Rows(opened, keepsFirstGap: keepsFirstGap), of: opened.patch, layout: .hunks, metrics: metrics)
     }
 
-    static func build(_ rows: Rows, of patch: FilePatch, layout: DiffLayout, conflicts: ConflictLayout? = nil, metrics: DiffMetrics) -> DiffDocument {
+    /// - Parameter wrapWidth: How wide the text and its line numbers are together,
+    ///   for wrapping the lines to that, or nil for leaving them as long as they are.
+    static func build(
+        _ rows: Rows, of patch: FilePatch, layout: DiffLayout, conflicts: ConflictLayout? = nil, metrics: DiffMetrics, wrapWidth: CGFloat? = nil
+    ) -> DiffDocument {
         let text = RowText(rows.lines, of: patch)
         let changedWords: [NSRange] = if rows.lines.count > wholeLayoutLimit {
             []
@@ -468,7 +574,7 @@ nonisolated public enum DiffTextBuilder {
         } else {
             ChangedWords.ranges(in: Array(text.string.utf16), lines: rows.lines, lineStarts: text.lineStarts)
         }
-        return document(rows, text: text, changedWords: changedWords, layout: layout, conflicts: conflicts, metrics: metrics)
+        return document(rows, text: text, changedWords: changedWords, layout: layout, conflicts: conflicts, metrics: metrics, wrapWidth: wrapWidth)
     }
 
     /// What each side of a conflict changed in what they both started from. A
@@ -504,7 +610,11 @@ nonisolated public enum DiffTextBuilder {
         }
     }
 
-    static func buildSides(_ rows: Rows, of patch: FilePatch, layout: DiffLayout, metrics: DiffMetrics = .current) -> (old: DiffDocument, new: DiffDocument) {
+    /// - Parameter wrapWidth: How wide the two sides and the line between them are
+    ///   together, for wrapping each to its half.
+    static func buildSides(
+        _ rows: Rows, of patch: FilePatch, layout: DiffLayout, metrics: DiffMetrics = .current, wrapWidth: CGFloat? = nil
+    ) -> (old: DiffDocument, new: DiffDocument) {
         // What differs is found with both sides together, and then each side
         // gets its own.
         let together = RowText(rows.lines, of: patch)
@@ -552,9 +662,14 @@ nonisolated public enum DiffTextBuilder {
                 guard let line, let ranges = changedWordsByLine[line] else { continue }
                 words += ranges.map { NSRange(location: text.lineStarts[row] + $0.location, length: $0.length) }
             }
-            return Self.document(sideRows, text: text, changedWords: words, layout: layout, side: side, fillerRows: built.fillers, metrics: metrics)
+            return Self.document(
+                sideRows, text: text, changedWords: words, layout: layout, side: side, fillerRows: built.fillers, metrics: metrics,
+                wrapWidth: wrapWidth.map { side == .old ? DiffSide.widths(in: $0).old : DiffSide.widths(in: $0).new }
+            )
         }
-        return (document(old, .old), document(new, .new))
+        let sides = (old: document(old, .old), new: document(new, .new))
+        DiffWrapping.level(sides.old, sides.new)
+        return sides
     }
 
     /// The text of some rows, one line for each.
@@ -609,7 +724,8 @@ nonisolated public enum DiffTextBuilder {
         conflicts: ConflictLayout? = nil,
         side: DiffSide? = nil,
         fillerRows: Set<Int> = [],
-        metrics: DiffMetrics
+        metrics: DiffMetrics,
+        wrapWidth: CGFloat?
     ) -> DiffDocument {
         let attributed = NSMutableAttributedString(string: text.string, attributes: [
             .font: metrics.font,
@@ -629,19 +745,56 @@ nonisolated public enum DiffTextBuilder {
                 attributed.addAttribute(.foregroundColor, value: color, range: range)
             }
         }
+        // How tall wrapped text is comes from laying all of it out, which is too
+        // much for the longest patches.
+        let wrapColumns = rows.lines.count > wholeLayoutLimit ? nil : wrapWidth.map { width in
+            let gutter = LineNumberGutter.thickness(digits: DiffDocument.numberDigits(of: rows.lines), side: side, metrics: metrics)
+            return DiffWrapping.columns(in: width, besideGutter: gutter, metrics: metrics)
+        }
+        if let wrapColumns { DiffWrapping.hang(attributed, lineStarts: text.lineStarts, columns: wrapColumns, metrics: metrics) }
         let document = DiffDocument(
             // What a gap's row says doesn't scroll, so it doesn't make the text wider.
-            text: attributed, lines: rows.lines, lineStarts: text.lineStarts, columns: max(text.columns, rows.columns), changedWords: changedWords,
-            hunkBands: rows.bands, layout: layout, conflicts: conflicts, side: side, fillerRows: fillerRows, metrics: metrics
+            text: attributed, lines: rows.lines, lineStarts: text.lineStarts, columns: wrapColumns ?? max(text.columns, rows.columns),
+            changedWords: changedWords, hunkBands: rows.bands, layout: layout, conflicts: conflicts, side: side, fillerRows: fillerRows,
+            metrics: metrics, wrapColumns: wrapColumns
         )
-        if rows.lines.count <= wholeLayoutLimit {
-            var laidOut = 0
-            while laidOut < length, !Task.isCancelled {
-                laidOut = min(laidOut + layoutStep, length)
-                document.layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: laidOut))
-            }
-        }
+        layOut(document)
         return document
+    }
+
+    /// Lays out all of a document's text, unless it's one of the longest, and finds
+    /// where its rows are.
+    fileprivate static func layOut(_ document: DiffDocument) {
+        guard document.rowCount <= wholeLayoutLimit else { return }
+        let length = document.storage.length
+        var laidOut = 0
+        while laidOut < length {
+            guard !Task.isCancelled else { return }
+            laidOut = min(laidOut + layoutStep, length)
+            document.layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: laidOut))
+        }
+        document.measure()
+    }
+
+    /// The same document with its lines wrapped.
+    ///
+    /// - Parameter copy: A copy of the document's text, which this changes.
+    static func wrap(_ document: DiffDocument, text copy: DiffDocument.CopiedText, columns: Int) -> DiffDocument {
+        let text = copy.string
+        DiffWrapping.hang(text, lineStarts: document.lineStarts, columns: columns, metrics: document.metrics)
+        let wrapped = DiffDocument(
+            text: text, lines: document.lines, lineStarts: document.lineStarts, columns: columns, changedWords: document.changedWords,
+            hunkBands: document.hunkBands, layout: document.layout, conflicts: document.conflicts, side: document.side,
+            fillerRows: document.fillerRows, metrics: document.metrics, wrapColumns: columns
+        )
+        layOut(wrapped)
+        return wrapped
+    }
+
+    /// Wraps a document away from the main actor.
+    @concurrent
+    static func wrapped(_ document: DiffDocument, text: DiffDocument.CopiedText, columns: Int) async -> DiffDocument {
+        wrap(document, text: text, columns: columns)
     }
 
     private static let cutLineNote = " … Line truncated"

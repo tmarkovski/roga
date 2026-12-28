@@ -58,6 +58,12 @@ public final class BlameTextController: NSObject {
     private let textView: DiffTextView
     private let gutter: BlameGutter
     public private(set) var document: DiffDocument?
+    private let wrapper = DocumentWrapper()
+    /// Whether long lines are wrapped to the view (decision 208).
+    public var wrapsLines: Bool {
+        get { wrapper.isOn }
+        set { wrapper.isOn = newValue }
+    }
 
     /// The blocks, in the order of their rows. Rows that git hasn't placed yet
     /// are in none.
@@ -126,6 +132,8 @@ public final class BlameTextController: NSObject {
         view = BlameSidesView(gutter: gutter, scrollView: scrollView)
         super.init()
 
+        wrapper.columns = { [weak self] in self?.columns(for: $0) }
+        wrapper.display = { [weak self] in self?.display($0, $1) }
         configureTextView()
         let clipView = scrollView.contentView
         clipView.postsFrameChangedNotifications = true
@@ -142,6 +150,7 @@ public final class BlameTextController: NSObject {
 
     @objc private func clipViewChangedSize() {
         updateTextSize()
+        wrapper.follow()
         if let position = waitingPosition, scrollView.contentSize.height > 0 {
             waitingPosition = nil
             textView.scroll(position)
@@ -156,7 +165,7 @@ public final class BlameTextController: NSObject {
     /// The first row in view, counting from 0.
     public var topRow: Int {
         let y = scrollView.contentView.bounds.minY - Self.inset
-        return max(0, Int((y / metrics.lineHeight).rounded()))
+        return max(0, document?.row(atVisualLine: Int((y / metrics.lineHeight).rounded())) ?? 0)
     }
 
     /// Shows a file's lines, with no blocks until they're given.
@@ -164,14 +173,38 @@ public final class BlameTextController: NSObject {
     /// - Parameter topRow: The row to scroll to the top of the view, or nil
     ///   to stay as far down as the text was.
     public func show(_ document: DiffDocument, topRow: Int?) {
+        guard document !== wrapper.given else { return }
+        shownRow = topRow ?? self.topRow
+        // Its blocks come after it, for its own rows.
+        gutter.blocks = []
+        gutter.selectedBlock = nil
+        wrapper.show(document, .another)
+    }
+
+    /// The row to have at the top of the view once the document given last shows.
+    private var shownRow = 0
+
+    /// How many columns fit in the view, or nil while it has no size.
+    private func columns(for document: DiffDocument) -> Int? {
+        guard view.bounds.width > 0 else { return nil }
+        // Room for a scroller that takes some, as in a diff.
+        let scroller = scrollView.scrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        return DiffWrapping.columns(
+            in: view.bounds.width - scroller, besideGutter: BlameGutter.thickness(digits: document.numberDigits, metrics: document.metrics),
+            metrics: document.metrics
+        )
+    }
+
+    private func display(_ document: DiffDocument, _ change: DocumentWrapper.Change) {
         guard document !== self.document else { return }
-        let row = topRow ?? self.topRow
+        var position = NSPoint(x: 0, y: shownRow == 0 ? 0 : Self.inset + document.top(ofRow: min(shownRow, max(document.lines.count - 1, 0))))
+        if change == .rewrapped, let shown = self.document {
+            position.y = DiffTextController.position(in: document, ofTheRowAt: waitingPosition?.y ?? scrollView.contentView.bounds.minY, in: shown)
+        }
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         letGoOfDocument()
         self.document = document
         gutter.document = document
-        gutter.blocks = []
-        gutter.selectedBlock = nil
         document.layoutManager.rowFill = { [weak gutter] row in gutter?.fill(ofRow: row) }
         scrollView.verticalLineScroll = document.metrics.lineHeight
         scrollView.horizontalLineScroll = document.metrics.columnWidth * 4
@@ -182,7 +215,6 @@ public final class BlameTextController: NSObject {
         textView.sizeToFit()
         updateTextSize()
         textView.needsDisplay = true
-        let position = NSPoint(x: 0, y: row == 0 ? 0 : Self.inset + CGFloat(min(row, max(document.lines.count - 1, 0))) * document.metrics.lineHeight)
         textView.scroll(position)
         waitingPosition = scrollView.contentSize.height > 0 ? nil : position
     }
@@ -190,7 +222,7 @@ public final class BlameTextController: NSObject {
     /// Scrolls so that a row shows, a few rows from the top, unless it's in view.
     public func reveal(row: Int) {
         let lineHeight = metrics.lineHeight
-        let y = Self.inset + CGFloat(row) * lineHeight
+        let y = Self.inset + (document?.top(ofRow: row) ?? 0)
         let visible = scrollView.contentView.bounds
         guard y < visible.minY || y + lineHeight > visible.maxY else { return }
         textView.scroll(NSPoint(x: visible.minX, y: max(0, y - lineHeight * 3)))
@@ -236,6 +268,11 @@ final class BlameGutter: NSView {
     private static let numberGap: CGFloat = 8
     private static let barWidth: CGFloat = 4
     private static let fewestDigits = 3
+
+    /// How wide the gutter is for numbers of some digits.
+    static func thickness(digits: Int, metrics: DiffMetrics) -> CGFloat {
+        (blockWidth + numberGap + CGFloat(max(digits, fewestDigits)) * metrics.digitWidth + numberGap + barWidth).rounded(.up)
+    }
 
     private let textView: NSTextView
     private let scrollView: NSScrollView
@@ -285,9 +322,7 @@ final class BlameGutter: NSView {
     private var metrics = DiffMetrics.current
 
     /// How wide the gutter is for the document showing.
-    var thickness: CGFloat {
-        (Self.blockWidth + Self.numberGap + CGFloat(digits) * metrics.digitWidth + Self.numberGap + Self.barWidth).rounded(.up)
-    }
+    var thickness: CGFloat { Self.thickness(digits: digits, metrics: metrics) }
 
     init(textView: NSTextView, scrollView: NSScrollView) {
         self.textView = textView
@@ -320,7 +355,7 @@ final class BlameGutter: NSView {
 
     private func row(atY y: CGFloat) -> Int? {
         guard let document else { return nil }
-        let row = Int(((y - top) / metrics.lineHeight).rounded(.down))
+        let row = document.row(atY: y - top)
         return document.lines.indices.contains(row) ? row : nil
     }
 
@@ -342,8 +377,9 @@ final class BlameGutter: NSView {
 
     /// Where a block's rows are in this view.
     private func rect(of block: BlameBlock) -> NSRect {
-        let lineHeight = metrics.lineHeight
-        return NSRect(x: 0, y: top + CGFloat(block.rows.lowerBound) * lineHeight, width: Self.blockWidth, height: CGFloat(block.rows.count) * lineHeight)
+        guard let document else { return .zero }
+        let start = document.top(ofRow: block.rows.lowerBound)
+        return NSRect(x: 0, y: top + start, width: Self.blockWidth, height: document.top(ofRow: block.rows.upperBound) - start)
     }
 
     // MARK: The pointer
@@ -430,8 +466,8 @@ final class BlameGutter: NSView {
         guard let document else { return }
         let lineHeight = metrics.lineHeight
         let top = top
-        let first = max(0, Int(((bounds.minY - top) / lineHeight).rounded(.down)))
-        let last = min(document.lines.count, Int(((bounds.maxY - top) / lineHeight).rounded(.up)) + 1)
+        let first = max(0, document.row(atY: bounds.minY - top))
+        let last = min(document.lines.count, document.row(atY: bounds.maxY - top) + 2)
         let blockColumn = NSRect(x: 0, y: bounds.minY, width: Self.blockWidth, height: bounds.height)
         Self.gutterFill.setFill()
         blockColumn.fill(using: .sourceOver)
@@ -448,8 +484,10 @@ final class BlameGutter: NSView {
         let context = NSGraphicsContext.current?.cgContext
 
         for row in first..<last {
-            let y = top + CGFloat(row) * lineHeight
-            let rowRect = NSRect(x: 0, y: y, width: bounds.width, height: lineHeight)
+            // A row that's wrapped takes several lines, with its number on the first.
+            let y = top + document.top(ofRow: row)
+            let height = top + document.top(ofRow: row + 1) - y
+            let rowRect = NSRect(x: 0, y: y, width: bounds.width, height: height)
             let index = blockIndex(atRow: row)
             let block = index.map { blocks[$0] }
             if let index, let block {
@@ -458,15 +496,19 @@ final class BlameGutter: NSView {
                     rowRect.fill(using: .sourceOver)
                 } else if litCommit == .some(block.commit) {
                     Self.lit.setFill()
-                    NSRect(x: 0, y: y, width: Self.blockWidth, height: lineHeight).fill(using: .sourceOver)
+                    NSRect(x: 0, y: y, width: Self.blockWidth, height: height).fill(using: .sourceOver)
                 }
                 if row == block.rows.lowerBound, row > 0 {
                     lines.append(CGRect(x: 0, y: y, width: Self.blockWidth, height: 1))
                 }
+                var line = NSRect(x: 0, y: y, width: bounds.width, height: lineHeight)
                 if row == block.rows.lowerBound {
-                    drawFirstRow(of: block, in: rowRect)
-                } else if row == block.rows.lowerBound + 1 {
-                    drawSecondRow(of: block, in: rowRect)
+                    drawFirstRow(of: block, in: line)
+                    line.origin.y += lineHeight
+                    // The second line can be the rest of the first row.
+                    if height > lineHeight { drawSecondRow(of: block, in: line) }
+                } else if row == block.rows.lowerBound + 1, document.visualLines(ofRow: block.rows.lowerBound).count == 1 {
+                    drawSecondRow(of: block, in: line)
                 }
             }
             // The line's number.
@@ -480,7 +522,7 @@ final class BlameGutter: NSView {
                 number /= 10
             } while number > 0
             // The bar.
-            let bar = NSRect(x: barX, y: y, width: Self.barWidth, height: lineHeight)
+            let bar = NSRect(x: barX, y: y, width: Self.barWidth, height: height)
             if document.lines[row].kind == .added {
                 DiffStyle.addedBar.setFill()
                 bar.fill()

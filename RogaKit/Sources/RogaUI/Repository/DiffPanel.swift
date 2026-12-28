@@ -36,6 +36,7 @@ struct DiffPanel: View {
     @State private var isNarrow = false
     /// Whether diffs show only their hunks or the whole file (decision 74).
     @AppStorage(DiffSettings.layout) private var layout = DiffLayout.hunks
+    @AppStorage(DiffSettings.wrapsLines) private var wrapsLines = false
 
     /// The widest the search box gets, so that it doesn't reach across a wide
     /// screen.
@@ -191,6 +192,7 @@ struct DiffPanel: View {
                     DiffText(
                         document: document,
                         isUpdate: selection.shown?.isUpdate == true,
+                        wrapsLines: wrapsLines,
                         matches: selection.matches,
                         matchSteps: selection.matchSteps,
                         findCloses: selection.findCloses,
@@ -336,6 +338,8 @@ enum DiffSettings {
     static let layout = "diffLayout"
     /// Whether the two sides of a diff are beside each other (decision 189).
     static let isSideBySide = "diffIsSideBySide"
+    /// Whether long lines wrap to the pane (decision 208).
+    static let wrapsLines = "diffWrapsLines"
     /// Whether every file starts folded, which it does until Open Every File is
     /// pressed.
     static let startsFolded = "diffFilesStartFolded"
@@ -508,6 +512,7 @@ private struct DiffText: NSViewRepresentable {
     let document: DiffDocument
     /// Whether the document is a newer copy of the one showing.
     let isUpdate: Bool
+    let wrapsLines: Bool
     let matches: SelectedFile.Matches?
     let matchSteps: Int
     let findCloses: Int
@@ -531,6 +536,7 @@ private struct DiffText: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {
         let controller = context.coordinator.controller
+        controller.wrapsLines = wrapsLines
         controller.show(document, keepingPosition: isUpdate)
         controller.discardHunk = discardHunk
         controller.stageHunk = stageHunk

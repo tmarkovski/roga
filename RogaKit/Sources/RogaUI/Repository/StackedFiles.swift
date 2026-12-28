@@ -398,7 +398,8 @@ final class StackedFiles {
     }
 
     /// Follows Settings, the View menu and the bar's own buttons.
-    func follow(layout: DiffLayout, isSideBySide: Bool, font: CodeFont) {
+    func follow(layout: DiffLayout, isSideBySide: Bool, wrapsLines: Bool = false, font: CodeFont) {
+        stack.wrapsLines = wrapsLines
         let hasNewLayout = layout != self.layout
         guard hasNewLayout || isSideBySide != self.isSideBySide || font != stack.font else { return }
         self.layout = layout
@@ -1030,18 +1031,33 @@ extension StackedFiles: DiffStackSource {
 
     func shortText(for id: AnyHashable) -> DiffStackText? {
         guard let key = id.base as? Key, let row = row(key) else { return nil }
-        if isRead(byReader: row) { return readers[key]?.document.map(DiffStackText.one) }
+        if isRead(byReader: row) {
+            guard let document = readers[key]?.document else { return nil }
+            guard let width = stack.wrapWidth else { return .one(document) }
+            return document.rowCount <= Self.buildsAtOnce ? .one(document.wrapped(to: width)) : nil
+        }
         guard case .patch(let patch, _) = contents[key], patch.rowCount <= Self.buildsAtOnce else { return nil }
-        return patch.text(in: stack.font)
+        return patch.text(in: stack.font, wrapWidth: stack.wrapWidth)
     }
 
     func text(for id: AnyHashable) async -> DiffStackText? {
         guard let key = id.base as? Key, let row = row(key) else { return nil }
-        if isRead(byReader: row) { return readers[key]?.document.map(DiffStackText.one) }
-        if case .patch(let patch, _) = contents[key] { return await patch.built(in: stack.font) }
+        if isRead(byReader: row) {
+            guard let document = readers[key]?.document else { return nil }
+            guard let width = stack.wrapWidth else { return .one(document) }
+            return .one(await document.wrapping(to: width))
+        }
+        if case .patch(let patch, _) = contents[key] { return await patch.built(in: stack.font, wrapWidth: stack.wrapWidth) }
         // It's asked for again once there's a patch.
         if !expected.contains(key) { await read(row) }
         return nil
+    }
+
+    func estimatedLines(for id: AnyHashable) -> Int? {
+        guard let key = id.base as? Key, let row = row(key), let width = stack.wrapWidth else { return nil }
+        if isRead(byReader: row) { return readers[key]?.document?.estimatedLines(wrappedTo: width) }
+        guard case .patch(let patch, _) = contents[key] else { return nil }
+        return patch.estimatedLines(wrappedTo: width, in: stack.font)
     }
 
     func prepare(_ controller: DiffTextController, for id: AnyHashable) {

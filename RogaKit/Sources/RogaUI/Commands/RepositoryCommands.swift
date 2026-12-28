@@ -25,6 +25,7 @@ public struct RepositoryCommands: Commands {
     @AppStorage(SidebarSettings.showsWorktrees) private var sidebarShowsWorktrees = SidebarSettings.showsWorktreesByDefault
     @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.standard
     @AppStorage(DiffSettings.layout) private var diffLayout = DiffLayout.hunks
+    @AppStorage(DiffSettings.wrapsLines) private var wrapsLines = false
     /// The terminal Open in names, such as Open in Rex (decision 168).
     @AppStorage(TerminalApp.key) private var terminal = TerminalApp.terminal
     @Environment(\.openWindow) private var openWindow
@@ -293,6 +294,7 @@ public struct RepositoryCommands: Commands {
                     Text(layout.title).tag(layout)
                 }
             }
+            Toggle("Wrap Lines", isOn: $wrapsLines)
             Divider()
             Button("Show History of File") {
                 repository?.showHistoryOfSelectedFile()

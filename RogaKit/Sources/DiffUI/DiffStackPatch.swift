@@ -28,17 +28,41 @@ nonisolated public struct DiffStackPatch: Sendable {
     }
 
     /// Builds the text right here, for a patch that's short enough.
-    public func text(in font: CodeFont = .current) -> DiffStackText {
+    ///
+    /// - Parameter wrapWidth: How wide the pane is, for wrapping lines to it, or
+    ///   nil for leaving them as long as they are (decision 208).
+    public func text(in font: CodeFont = .current, wrapWidth: CGFloat? = nil) -> DiffStackText {
         let metrics = DiffMetrics.of(font)
-        guard isSideBySide else { return .one(DiffTextBuilder.build(rows, of: opened.patch, layout: layout, metrics: metrics)) }
-        let sides = DiffTextBuilder.buildSides(rows, of: opened.patch, layout: layout, metrics: metrics)
+        guard isSideBySide else {
+            return .one(DiffTextBuilder.build(rows, of: opened.patch, layout: layout, metrics: metrics, wrapWidth: wrapWidth))
+        }
+        let sides = DiffTextBuilder.buildSides(rows, of: opened.patch, layout: layout, metrics: metrics, wrapWidth: wrapWidth)
         return .sides(old: sides.old, new: sides.new)
     }
 
     /// Builds the text away from the main actor.
     @concurrent
-    public func built(in font: CodeFont = .current) async -> DiffStackText {
-        text(in: font)
+    public func built(in font: CodeFont = .current, wrapWidth: CGFloat? = nil) async -> DiffStackText {
+        text(in: font, wrapWidth: wrapWidth)
+    }
+
+    /// About how many lines the text takes in a pane of some width, from how long
+    /// each line of the patch is, before any of it is built.
+    public func estimatedLines(wrappedTo width: CGFloat, in font: CodeFont = .current) -> Int {
+        guard rowCount <= DiffTextBuilder.wholeLayoutLimit else { return rowCount }
+        let metrics = DiffMetrics.of(font)
+        let lines = opened.patch.lines
+        let gutter = LineNumberGutter.thickness(digits: DiffDocument.numberDigits(of: lines), side: isSideBySide ? .old : nil, metrics: metrics)
+        let columns = DiffWrapping.columns(in: isSideBySide ? DiffSide.widths(in: width).old : width, besideGutter: gutter, metrics: metrics)
+        func extra(_ line: FilePatch.Line) -> Int {
+            line.kind == .hunkHeader ? 0 : DiffWrapping.estimatedLines(length: min(line.text.count, DiffTextBuilder.lineLimit), columns: columns) - 1
+        }
+        guard isSideBySide else { return lines.reduce(rowCount) { $0 + extra($1) } }
+        var count = rowCount
+        DiffTextBuilder.SideRows(lines).forEach { old, new in
+            count += max(old.map { extra(lines[$0]) } ?? 0, new.map { extra(lines[$0]) } ?? 0)
+        }
+        return count
     }
 
     /// The row of the line whose text starts at a byte of the patch, worked out

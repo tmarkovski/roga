@@ -7,7 +7,7 @@ public struct DiffStackItem {
     public enum Content: Equatable {
         /// The file is folded, or there's nothing to say about it.
         case none
-        /// A diff, with how many rows of text it takes. While its patch is still to
+        /// A diff, with how many rows of text it has. While its patch is still to
         /// come, that's a guess from how many lines changed.
         case text(rows: Int)
         /// Something else, such as a note that the file is binary.
@@ -42,6 +42,9 @@ nonisolated public enum DiffStackText: Sendable {
         case .sides(let old, let new): [old, new]
         }
     }
+
+    /// How many lines it takes, which is the same on both sides.
+    var visualLineCount: Int { documents[0].visualLineCount }
 }
 
 /// What a `DiffStackController` asks for as files come into view.
@@ -54,17 +57,24 @@ public protocol DiffStackSource: AnyObject {
     func view(for id: AnyHashable) -> NSView
     /// A file's text right away, if it's short enough to build while scrolling.
     func shortText(for id: AnyHashable) -> DiffStackText?
-    /// Reads and builds a file's text.
+    /// Reads and builds a file's text. Both wrap it to the stack's `wrapWidth`.
     func text(for id: AnyHashable) async -> DiffStackText?
+    /// About how many lines a file's text takes once it's wrapped to the stack's
+    /// `wrapWidth`, or nil while there's nothing to go by.
+    func estimatedLines(for id: AnyHashable) -> Int?
     /// Gives a diff view the commands of the file it's about to show.
     func prepare(_ controller: DiffTextController, for id: AnyHashable)
     /// Says that a diff view has another text in it, or a newer one.
     func showed(_ controller: DiffTextController, for id: AnyHashable)
 }
 
-/// Every changed file in one scroll (decision 189). Rows are all one height and
-/// lines don't wrap, so how tall a file is comes from its patch alone, and so
-/// does where everything goes, before any text is built.
+/// Every changed file in one scroll (decision 189). Rows are all one height, so
+/// how tall a file is comes from its patch alone, and so does where everything
+/// goes, before any text is built.
+///
+/// While lines are wrapped (decision 208), a file's height is an estimate until its
+/// text has been built, which happens before it comes into view. What's in view
+/// stays where it is as the files above it turn out taller or shorter.
 ///
 /// Only the files in view have views. A file's diff is the same view as when it's
 /// shown on its own, with its own scroll view, and it's only as tall as the part
@@ -86,9 +96,20 @@ public final class DiffStackController: NSObject {
     private var spareDiffs: [Diff] = []
     private var views: [AnyHashable: NSView] = [:]
 
+    /// Which text a file's is: its version, and the width it's wrapped to.
+    fileprivate struct Edition: Equatable {
+        var version: Int
+        var wrapWidth: CGFloat?
+    }
+
+    private func edition(_ item: DiffStackItem) -> Edition { Edition(version: item.version, wrapWidth: wrapWidth) }
+
     /// The text of the files near the view, and the tasks that build it.
-    private var texts: [AnyHashable: (version: Int, text: DiffStackText)] = [:]
-    private var builds: [AnyHashable: (version: Int, task: Task<Void, Never>)] = [:]
+    private var texts: [AnyHashable: (edition: Edition, text: DiffStackText)] = [:]
+    private var builds: [AnyHashable: (edition: Edition, task: Task<Void, Never>)] = [:]
+    /// How many lines the files take that have no text now, wrapped to
+    /// `wrapWidth`: counted when they had one, and estimated otherwise.
+    private var wrappedLines: [AnyHashable: (version: Int, count: Int)] = [:]
     /// Where each file that's been scrolled sideways was when it went out of view.
     private var sideways: [AnyHashable: CGFloat] = [:]
 
@@ -100,8 +121,42 @@ public final class DiffStackController: NSObject {
         didSet {
             guard font != oldValue else { return }
             scrollView.verticalLineScroll = DiffMetrics.of(font).lineHeight
+            wrappedLines = [:]
+            wrapWidth = wantedWrapWidth
             keepingPlace { measure() }
         }
+    }
+
+    /// Whether long lines go on under themselves rather than past the pane's edge.
+    public var wrapsLines = false {
+        didSet {
+            guard wrapsLines != oldValue else { return }
+            sideways = [:]
+            followWidth()
+            place()
+        }
+    }
+
+    /// How wide the pane is for wrapping lines to it, or nil while they aren't
+    /// wrapped. It's a whole number of columns, so that the texts aren't built
+    /// again for every point the pane's edge is dragged.
+    public private(set) var wrapWidth: CGFloat?
+
+    private var wantedWrapWidth: CGFloat? {
+        let width = scrollView.contentView.bounds.width
+        guard wrapsLines, width > 0 else { return nil }
+        let column = DiffMetrics.of(font).columnWidth
+        return (width / column).rounded(.down) * column
+    }
+
+    /// Measures the files again for another width. The ones with a text keep its
+    /// height until it's been wrapped again.
+    private func followWidth() {
+        let wanted = wantedWrapWidth
+        guard wanted != wrapWidth else { return }
+        wrapWidth = wanted
+        wrappedLines = [:]
+        keepingPlace { measure() }
     }
 
     /// What goes above the files and scrolls away with them, such as the message.
@@ -169,6 +224,7 @@ public final class DiffStackController: NSObject {
             return barHeight + (index(at: filesInView.minY).map { self.items[$0].rowHeight } ?? 0)
         }
         scrollView.bar = { [weak self] in self?.bar }
+        scrollView.wheeled = { [weak self] in self?.awaited = nil }
         scrollView.hasVerticalScroller = true
         // A scroll bar that takes room, as with a mouse, has it even when all of
         // the files fit. Otherwise the message would wrap again as opening a file
@@ -208,6 +264,7 @@ public final class DiffStackController: NSObject {
     public func show(_ items: [DiffStackItem], fromStart: Bool = false) {
         if fromStart {
             sideways = [:]
+            wrappedLines = [:]
             self.items = items
             measure()
             scroll(to: 0)
@@ -249,9 +306,22 @@ public final class DiffStackController: NSObject {
     private func contentHeight(_ item: DiffStackItem) -> CGFloat {
         switch item.content {
         case .none, .text(rows: 0): 0
-        case .text(let rows): DiffTextController.height(lines: rows, in: font)
+        case .text(let rows): DiffTextController.height(lines: lineCount(item, rows: rows), in: font)
         case .view(let height): height
         }
+    }
+
+    /// How many lines a file's text takes, which is as many as it has rows unless
+    /// they're wrapped.
+    private func lineCount(_ item: DiffStackItem, rows: Int) -> Int {
+        if let (edition, text) = texts[item.id], edition.version == item.version, edition.wrapWidth ?? wrapWidth != nil {
+            return text.visualLineCount
+        }
+        guard wrapWidth != nil else { return rows }
+        if let known = wrappedLines[item.id], known.version == item.version { return known.count }
+        let count = max(1, source?.estimatedLines(for: item.id) ?? rows)
+        wrappedLines[item.id] = (item.version, count)
+        return count
     }
 
     private func measure(from first: Int = 0) {
@@ -326,15 +396,30 @@ public final class DiffStackController: NSObject {
     /// Brings a row of a file's text into view, as for something that's been found
     /// there, with some of what's around it.
     public func reveal(textRow: Int, of id: AnyHashable) {
+        awaited = nil
         guard let index = index(of: id) else { return }
         let lineHeight = DiffMetrics.of(font).lineHeight
-        let top = tops[index] + items[index].rowHeight + DiffTextController.top(ofRow: textRow, in: font)
+        let line: Int
+        if let (edition, text) = texts[id], edition == self.edition(items[index]) {
+            line = text.documents[0].visualLine(ofRow: textRow)
+        } else if wrapWidth != nil, case .text(let rows) = items[index].content, rows > 0 {
+            // About there, and then right there once its text has been wrapped.
+            line = textRow * lineCount(items[index], rows: rows) / rows
+            awaited = (id, textRow)
+        } else {
+            line = textRow
+        }
+        let top = tops[index] + items[index].rowHeight + DiffTextController.top(ofLine: line, in: font)
         let visible = filesInView
         // The file's own row is held at the top of them.
         if top < visible.minY + items[index].rowHeight + lineHeight || top > visible.maxY - lineHeight * 3 {
             scroll(to: top - barHeight - items[index].rowHeight - (visible.height / 3).rounded())
         }
     }
+
+    /// A row to bring into view once its file's text has been wrapped, unless
+    /// someone scrolls first.
+    private var awaited: (id: AnyHashable, textRow: Int)?
 
     /// Has another click do the same as one on a button in the bar just did, for as
     /// long as the pointer stays there. The bar moves up as the files scroll, and a
@@ -380,6 +465,7 @@ public final class DiffStackController: NSObject {
     @objc private func clipScrolled() { place() }
 
     @objc private func clipResized() {
+        followWidth()
         sizeStack()
         place()
     }
@@ -410,6 +496,7 @@ public final class DiffStackController: NSObject {
     private func placeOnce() {
         isPlacing = true
         defer { isPlacing = false }
+        wrapShortFilesInView()
         let visible = scrollView.contentView.bounds
         lead?.frame = NSRect(x: 0, y: 0, width: visible.width, height: leadHeight)
         bar?.frame = NSRect(x: 0, y: max(leadHeight, visible.minY), width: visible.width, height: barHeight)
@@ -451,7 +538,7 @@ public final class DiffStackController: NSObject {
     private func putAwayDiff(_ id: AnyHashable) {
         guard let diff = diffs.removeValue(forKey: id) else { return }
         sideways[id] = diff.sideways == 0 ? nil : diff.sideways
-        diff.version = nil
+        diff.edition = nil
         diff.view.isHidden = true
         spareDiffs.append(diff)
     }
@@ -510,15 +597,18 @@ public final class DiffStackController: NSObject {
         let frame = NSRect(x: 0, y: top, width: files.width, height: bottom - top)
         if diff.view.frame != frame { diff.view.frame = frame }
 
-        if diff.version != item.version {
-            if texts[item.id]?.version != item.version, let text = source.shortText(for: item.id) {
-                builds.removeValue(forKey: item.id)?.task.cancel()
-                texts[item.id] = (item.version, text)
+        let wanted = edition(item)
+        if diff.edition != wanted {
+            // The ones that are wrapped have been built by now.
+            if wrapWidth == nil, texts[item.id]?.edition != wanted, let text = source.shortText(for: item.id) {
+                store(text, wanted, of: index)
             }
-            if let (version, text) = texts[item.id], version == item.version {
-                let isNew = diff.version == nil
+            // One that's wrapped to another width shows until it's been wrapped
+            // again.
+            if let (edition, text) = texts[item.id], edition.version == item.version, edition != diff.edition {
+                let isNew = diff.edition == nil
                 diff.show(text)
-                diff.version = version
+                diff.edition = edition
                 diff.layOut()
                 if isNew { diff.sideways = sideways[item.id] ?? 0 }
                 diff.controllers.forEach { source.showed($0, for: item.id) }
@@ -527,10 +617,10 @@ public final class DiffStackController: NSObject {
         // It's there but empty while the file's text is on its way, with nothing
         // in it from another file. A newer copy takes the place of the one
         // showing.
-        diff.view.alphaValue = diff.version == nil ? 0 : 1
+        diff.view.alphaValue = diff.edition == nil ? 0 : 1
         diff.view.isHidden = false
         diff.layOut()
-        if diff.version != nil { diff.scroll(to: top - start) }
+        if diff.edition != nil { diff.scroll(to: top - start) }
     }
 
     private func prepare(_ diff: Diff, for id: AnyHashable) {
@@ -559,6 +649,50 @@ public final class DiffStackController: NSObject {
         return diff
     }
 
+    /// Wraps the short files in view before anything is placed, since how tall they
+    /// are, and so which files are in view, isn't known until then.
+    private func wrapShortFilesInView() {
+        guard wrapWidth != nil, let source else { return }
+        var isDone = false
+        while !isDone {
+            isDone = true
+            guard var index = index(at: filesInView.minY) else { return }
+            while index < items.count, tops[index] < filesInView.maxY {
+                let item = items[index]
+                if isText(item.id), texts[item.id]?.edition != edition(item), let text = source.shortText(for: item.id) {
+                    store(text, edition(item), of: index)
+                    // Files that turned out shorter can bring one above them into view.
+                    isDone = false
+                }
+                index += 1
+            }
+        }
+    }
+
+    /// Keeps a file's text. If it's wrapped, the file can be taller or shorter than
+    /// it was, and what's at the top of the view stays there.
+    private func store(_ text: DiffStackText, _ edition: Edition, of index: Int) {
+        let id = items[index].id
+        builds.removeValue(forKey: id)?.task.cancel()
+        let old = texts[id]
+        guard edition.wrapWidth != nil || old?.edition.wrapWidth != nil else {
+            texts[id] = (edition, text)
+            return
+        }
+        // How far the file's text is scrolled under its row.
+        let y = scrollView.contentView.bounds.minY + barHeight - tops[index]
+        let isAtTop = scrollView.contentView.bounds.minY > leadHeight && y > 0 && tops[index] + y < tops[index + 1]
+        keepingPlace {
+            texts[id] = (edition, text)
+            if edition.wrapWidth != nil { wrappedLines[id] = (edition.version, text.visualLineCount) }
+            measure(from: index)
+        }
+        // The same file with its lines wrapped somewhere else keeps its row there.
+        if isAtTop, let old, old.edition.version == edition.version {
+            scroll(to: tops[index] - barHeight + DiffTextController.position(in: text.documents[0], ofTheRowAt: y, in: old.text.documents[0]))
+        }
+    }
+
     /// Builds the text of the files in view and near it, away from the main
     /// actor, and lets go of the rest.
     private func buildAround(_ files: NSRect, _ source: any DiffStackSource) {
@@ -572,13 +706,14 @@ public final class DiffStackController: NSObject {
             builds[id] = nil
         }
         for item in items[range] {
+            let edition = edition(item)
             guard case .text(let rows) = item.content, rows > 0,
-                  texts[item.id]?.version != item.version, builds[item.id]?.version != item.version else { continue }
+                  texts[item.id]?.edition != edition, builds[item.id]?.edition != edition else { continue }
             builds[item.id]?.task.cancel()
-            builds[item.id] = (item.version, Task { [weak self] in
+            builds[item.id] = (edition, Task { [weak self] in
                 let text = await source.text(for: item.id)
                 guard !Task.isCancelled, let self else { return }
-                finishBuild(of: item.id, version: item.version, text)
+                finishBuild(of: item.id, edition, text)
             })
         }
     }
@@ -587,15 +722,16 @@ public final class DiffStackController: NSObject {
     /// conflict that was clicked stays under the pointer.
     private var shift: CGFloat = 0
 
-    private func finishBuild(of id: AnyHashable, version: Int, _ text: DiffStackText?) {
-        guard builds[id]?.version == version else { return }
+    private func finishBuild(of id: AnyHashable, _ edition: Edition, _ text: DiffStackText?) {
+        guard builds[id]?.edition == edition else { return }
         // Without its text, it's asked for again once something about it changes.
         guard let text else { return }
         builds[id] = nil
         // Reading the file's patch can have said how tall it is, which made
         // another version.
         guard let index = index(of: id) else { return }
-        texts[id] = (items[index].version, text)
+        store(text, Edition(version: items[index].version, wrapWidth: edition.wrapWidth), of: index)
+        if let awaited, awaited.id == id { reveal(textRow: awaited.textRow, of: id) }
         place()
     }
 }
@@ -606,7 +742,7 @@ private final class Diff {
     private(set) var controllers: [DiffTextController] = []
     private unowned let stack: DiffStackScrollView
     /// Which text it's showing, or nil for none.
-    var version: Int?
+    var edition: DiffStackController.Edition?
     /// Says that the text scrolled up or down by itself, and how far.
     var scrolled: ((CGFloat) -> Void)?
     /// Says that a newer text has what was clicked somewhere else, and how far off.
@@ -652,6 +788,8 @@ private final class Diff {
         isFollowing = true
         layOut()
         for (controller, document) in zip(controllers, documents) { controller.show(document, keepingPosition: true) }
+        // Wrapped text has nothing past its edge.
+        if documents[0].wrapColumns != nil { sideways = 0 }
         isFollowing = false
     }
 
@@ -681,7 +819,7 @@ private final class Diff {
     }
 
     private func controllerScrolled(_ controller: DiffTextController) {
-        guard !isFollowing, version != nil else { return }
+        guard !isFollowing, edition != nil else { return }
         let origin = controller.scrollView.contentView.bounds.origin
         for other in controllers where other !== controller {
             scroll(other, to: NSPoint(x: min(origin.x, other.farthestRight), y: y))
@@ -721,9 +859,9 @@ private final class DiffHalves: NSView {
             halves.first?.frame = bounds
             return
         }
-        let middle = (bounds.width / 2).rounded()
-        halves[0].frame = NSRect(x: 0, y: 0, width: max(0, middle), height: bounds.height)
-        halves[1].frame = NSRect(x: middle + 1, y: 0, width: max(0, bounds.width - middle - 1), height: bounds.height)
+        let widths = DiffSide.widths(in: bounds.width)
+        halves[0].frame = NSRect(x: 0, y: 0, width: widths.old, height: bounds.height)
+        halves[1].frame = NSRect(x: widths.old + 1, y: 0, width: widths.new, height: bounds.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -778,8 +916,12 @@ final class DiffStackScrollView: NSScrollView {
         return bar().map(hit.isDescendant(of:)) == true ? hit : repeater
     }
 
+    /// Says that someone scrolled.
+    var wheeled: () -> Void = {}
+
     override func scrollWheel(with event: NSEvent) {
         stopRepeating()
+        wheeled()
         super.scrollWheel(with: event)
     }
 

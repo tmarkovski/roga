@@ -142,6 +142,7 @@ struct BlamePanel: View {
     let model: RepositoryModel
     let scope: FileScope
     @Binding var size: LowerPanelSize
+    @AppStorage(DiffSettings.wrapsLines) private var wrapsLines = false
 
     var body: some View {
         let blame = scope.blame
@@ -168,6 +169,7 @@ struct BlamePanel: View {
                         blame: blame,
                         document: document,
                         topRow: blame.topRow,
+                        wrapsLines: wrapsLines,
                         blocks: blame.blocks,
                         selectedBlock: blame.selectedBlock,
                         litCommit: blame.litCommit
@@ -233,6 +235,7 @@ private struct BlameText: NSViewRepresentable {
     let blame: FileBlame
     let document: DiffDocument
     let topRow: Int?
+    let wrapsLines: Bool
     let blocks: [BlameBlock]
     let selectedBlock: Int?
     let litCommit: ObjectID??
@@ -248,6 +251,7 @@ private struct BlameText: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         let controller = context.coordinator.controller
         context.coordinator.blame = blame
+        controller.wrapsLines = wrapsLines
         controller.show(document, topRow: topRow)
         if controller.blocks != blocks { controller.blocks = blocks }
         if controller.selectedBlock != selectedBlock { controller.selectedBlock = selectedBlock }

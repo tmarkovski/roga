@@ -4,7 +4,8 @@ import ThemeUI
 
 /// Owns the text view that shows one file's patch, and the line numbers beside
 /// it. It uses TextKit 1 with non-contiguous layout, which lays out only the
-/// lines in view, and doesn't wrap lines (decision 9).
+/// lines in view (decision 9). Lines go on past the view's edge unless they're
+/// wrapped (decision 208).
 public final class DiffTextController: NSObject {
     /// The line numbers and the text.
     public let view: NSView
@@ -22,6 +23,15 @@ public final class DiffTextController: NSObject {
     /// What each hunk's band says, over the gutter and the text.
     let hunkHeaders = HunkHeaders()
     public private(set) var document: DiffDocument?
+    private let wrapper = DocumentWrapper()
+    /// Whether long lines are wrapped to the view, for a view on its own. A stack
+    /// gives this texts that are wrapped already.
+    public var wrapsLines: Bool {
+        get { wrapper.isOn }
+        set { wrapper.isOn = newValue }
+    }
+    /// Where the text being searched for is, and which match the search is at.
+    private var matches: (ranges: [NSRange], current: Int?) = ([], nil)
     /// Whether the view only shows a diff, as the sample in Settings does: its
     /// text can't be selected, and it has no scrollers.
     public var isPicture = false {
@@ -193,6 +203,9 @@ public final class DiffTextController: NSObject {
         textView.isCovered = { [weak self] point in self?.isCovered(atWindowPoint: point) ?? false }
         textView.clicked = { [weak self] point in self?.clickedText(atWindowPoint: point) }
 
+        wrapper.columns = { [weak self] in self?.columns(for: $0) }
+        wrapper.display = { [weak self] in self?.display($0, $1) }
+
         configureTextView()
         followMetrics()
         let clipView = scrollView.contentView
@@ -205,6 +218,7 @@ public final class DiffTextController: NSObject {
 
     @objc private func clipViewChangedSize() {
         updateTextSize()
+        wrapper.follow()
         if let position = waitingPosition, scrollView.contentSize.height > 0 {
             waitingPosition = nil
             textView.scroll(position)
@@ -243,16 +257,48 @@ public final class DiffTextController: NSObject {
     ///   place, for a newer copy of the document showing. A copy in the other
     ///   layout stays at the same line of the file.
     public func show(_ document: DiffDocument, keepingPosition: Bool = false) {
+        wrapper.show(document, keepingPosition ? .newer : .another)
+    }
+
+    /// How many columns fit in the view, or nil while it has no size.
+    private func columns(for document: DiffDocument) -> Int? {
+        guard view.bounds.width > 0 else { return nil }
+        var width = view.bounds.width
+        // A scroller that takes room comes and goes with how tall the text is,
+        // which wrapping changes, so its room is always left.
+        if scrollView.hasVerticalScroller, scrollView.scrollerStyle == .legacy {
+            width -= NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+        }
+        return Self.columns(for: document, in: width)
+    }
+
+    /// How many columns of a document fit in some width beside its line numbers.
+    /// A conflict's card has its edge at the right of its lines.
+    static func columns(for document: DiffDocument, in width: CGFloat) -> Int {
+        DiffWrapping.columns(
+            in: width, besideGutter: LineNumberGutter.thickness(digits: document.numberDigits, side: document.side, metrics: document.metrics),
+            margin: document.hasConflicts ? ConflictCardLayout.sideMargin : 0, metrics: document.metrics
+        )
+    }
+
+    private func display(_ document: DiffDocument, _ change: DocumentWrapper.Change) {
         guard document !== self.document else { return }
+        let keepingPosition = change != .another
         var position = scrollView.contentView.bounds.origin
         let old = metrics
-        if !keepingPosition {
+        if change == .rewrapped, let shown = self.document {
+            // The same rows, so the one at the top of the view stays there.
+            let y = waitingPosition?.y ?? position.y
+            position = NSPoint(x: 0, y: Self.position(in: document, ofTheRowAt: y, in: shown))
+        } else if !keepingPosition {
             position = Self.start(of: document)
         } else if let shown = self.document, shown.layout != document.layout, !shown.hasConflicts, !document.hasConflicts {
             // A copy in the other layout has other rows, so the same place is
             // the same line of the file.
             position.x *= document.metrics.columnWidth / old.columnWidth
             position.y = Self.position(in: document, ofTheLineAt: position.y, in: shown)
+        } else if let shown = self.document, shown.wrapColumns != nil || document.wrapColumns != nil, shown.rowCount == document.rowCount {
+            position = NSPoint(x: 0, y: Self.position(in: document, ofTheRowAt: position.y, in: shown))
         } else if old !== document.metrics {
             // A copy in another font has rows of another height, so the same place
             // is the same row and column rather than the same distance.
@@ -274,6 +320,7 @@ public final class DiffTextController: NSObject {
         // another worktree and back.
         document.container.textView?.textContainer = nil
         document.container.textView = textView
+        mark()
         configureTextView()
         textView.sizeToFit()
         updateTextSize()
@@ -291,7 +338,7 @@ public final class DiffTextController: NSObject {
     /// the top of a long file can be a long way from one (decision 74).
     static func start(of document: DiffDocument) -> NSPoint {
         guard document.layout == .inline, let row = document.firstChangedRow, row > linesAboveFirstChange else { return .zero }
-        return NSPoint(x: 0, y: inset + CGFloat(row - linesAboveFirstChange) * document.metrics.lineHeight)
+        return NSPoint(x: 0, y: inset + document.top(ofRow: row - linesAboveFirstChange))
     }
 
     /// How far down a document in the other layout has to be scrolled to stay
@@ -300,21 +347,21 @@ public final class DiffTextController: NSObject {
     /// When that line isn't in the hunks, the hunk that comes next starts at
     /// the top instead, and so does a hunk whose first line it is.
     static func position(in document: DiffDocument, ofTheLineAt y: CGFloat, in shown: DiffDocument) -> CGFloat {
-        // How many rows are above the view, which is a part of one when a row
+        // How many lines are above the view, which is a part of one when a line
         // is cut off at the top.
-        let rowsAbove = (y - inset) / shown.metrics.lineHeight
-        guard let anchor = shown.fileRow(atOrAfter: Int(rowsAbove.rounded(.down))) else { return 0 }
+        let linesAbove = (y - inset) / shown.metrics.lineHeight
+        guard let anchor = shown.fileRow(atOrAfter: shown.row(atY: y - inset)) else { return 0 }
         var (row, isExact) = document.row(showing: shown.lines[anchor])
-        var rowsBelowTop = isExact ? CGFloat(anchor) - rowsAbove : 0
+        var linesBelowTop = isExact ? CGFloat(shown.visualLine(ofRow: anchor)) - linesAbove : 0
         // A hunk's first line at the top of the view brings the hunk's band
         // with it, which would otherwise be just out of view.
-        if isExact, rowsBelowTop <= 0, row > 0, document.lines[row - 1].kind == .hunkHeader {
+        if isExact, linesBelowTop <= 0, row > 0, document.lines[row - 1].kind == .hunkHeader {
             while row > 0, document.lines[row - 1].kind == .hunkHeader {
                 row -= 1
             }
-            rowsBelowTop = 0
+            linesBelowTop = 0
         }
-        let position = inset + (CGFloat(row) - rowsBelowTop) * document.metrics.lineHeight
+        let position = inset + (CGFloat(document.visualLine(ofRow: row)) - linesBelowTop) * document.metrics.lineHeight
         // The first row has the space above the text over it, which shows
         // when the text is at its start.
         return position <= inset ? 0 : position.rounded()
@@ -341,11 +388,10 @@ public final class DiffTextController: NSObject {
 
     // MARK: Hunks
 
-    /// The first row of the band of the hunk at a height in the text view. Every row
+    /// The first row of the band of the hunk at a height in the text view. Every line
     /// is the same height, so this takes no layout, however long the patch is.
     func hunkHeader(atTextY y: CGFloat) -> Int? {
-        let row = ((y - textView.textContainerOrigin.y) / metrics.lineHeight).rounded(.down)
-        return document?.hunkHeader(atRow: Int(row))
+        document.flatMap { $0.hunkHeader(atRow: $0.row(atY: y - textView.textContainerOrigin.y)) }
     }
 
     /// Shows the buttons for the hunk under the pointer, on its band, and at the edge
@@ -392,13 +438,13 @@ public final class DiffTextController: NSObject {
     /// above its line, and they say which hunk by its header's place in the patch.
     func showHunkButtons(atTextY y: CGFloat) {
         let commands = hunkCommands
-        guard !commands.isEmpty, let row = hunkHeader(atTextY: y), let hunk = document?.hunkBand(atRow: row) else {
+        guard !commands.isEmpty, let document, let row = hunkHeader(atTextY: y), let hunk = document.hunkBand(atRow: row) else {
             hideHunkButtons()
             return
         }
         let header = hunk.line
         let content = hunk.content(lineHeight: metrics.lineHeight)
-        let top = textView.textContainerOrigin.y + CGFloat(row) * metrics.lineHeight + content.top
+        let top = textView.textContainerOrigin.y + document.top(ofRow: row) + content.top
         let band = view.convert(NSRect(x: 0, y: top, width: 1, height: content.height - 1), from: textView)
         let clip = scrollView.contentView
         let visible = view.convert(clip.bounds, from: clip)
@@ -449,8 +495,8 @@ public final class DiffTextController: NSObject {
         let lineHeight = metrics.lineHeight
         let origin = textView.textContainerOrigin.y
         let shown = textView.visibleRect
-        let firstRow = Int(((shown.minY - origin) / lineHeight).rounded(.down))
-        let lastRow = Int(((shown.maxY - origin) / lineHeight).rounded(.up))
+        let firstRow = document.row(atY: shown.minY - origin)
+        let lastRow = document.row(atY: shown.maxY - origin) + 1
         let hovered = hoveredGap ?? otherSide?.hoveredGap
         // The words go on into the new side, which draws the rest of them, as if
         // the two views were one.
@@ -458,7 +504,7 @@ public final class DiffTextController: NSObject {
         hunkHeaders.headers = document.hunkBands.filter { $0.row + HunkBand.rowCount > firstRow && $0.row <= lastRow }.map { band in
             let content = band.content(lineHeight: lineHeight)
             let top = band.headingTop(lineHeight: lineHeight)
-            let row = hunkHeaders.convert(NSRect(x: 0, y: origin + CGFloat(band.row) * lineHeight + top, width: 1, height: lineHeight), from: textView)
+            let row = hunkHeaders.convert(NSRect(x: 0, y: origin + document.top(ofRow: band.row) + top, width: 1, height: lineHeight), from: textView)
             let right = if document.side == .old, let otherSide {
                 otherSide.view.frame.minX - view.frame.minX + otherSide.bandEnd(line: band.line)
             } else {
@@ -539,8 +585,9 @@ public final class DiffTextController: NSObject {
     /// there can show or hide them.
     private func gap(atWindowPoint point: NSPoint) -> HunkBand.Gap? {
         guard toggleGap != nil, !isCoveredByControl(atWindowPoint: point) else { return nil }
-        let row = Int(((textView.convert(point, from: nil).y - textView.textContainerOrigin.y) / metrics.lineHeight).rounded(.down))
-        guard let document, document.lines.indices.contains(row), document.lines[row].kind == .hunkHeader,
+        guard let document else { return nil }
+        let row = document.row(atY: textView.convert(point, from: nil).y - textView.textContainerOrigin.y)
+        guard document.lines.indices.contains(row), document.lines[row].kind == .hunkHeader,
               let gap = document.hunkBand(atRow: row)?.gap, gap.count > 0
         else { return nil }
         return gap
@@ -594,7 +641,7 @@ public final class DiffTextController: NSObject {
         let firstRow = Int(((shown.minY - origin) / metrics.lineHeight).rounded(.down))
         let lastRow = Int(((shown.maxY - origin) / metrics.lineHeight).rounded(.up))
         // One that's being written in stays, so that it keeps the keyboard.
-        let layouts = conflicts.cards.filter { layout in
+        let layouts = document.placedCards.filter { layout in
             layout.rows.upperBound > firstRow && layout.rows.lowerBound <= lastRow || layout.card.draft != nil
         }
         let inView = Set(layouts.map(\.conflict))
@@ -677,8 +724,8 @@ public final class DiffTextController: NSObject {
     /// How far a newer document has to move for the version someone clicked to stay
     /// under the pointer.
     private func shiftForClickedVersion(to document: DiffDocument) -> CGFloat? {
-        guard let clickedVersion, let old = self.document?.conflicts?.cards.first(where: { $0.conflict == clickedVersion.conflict }),
-              let new = document.conflicts?.cards.first(where: { $0.conflict == clickedVersion.conflict }),
+        guard let clickedVersion, let old = self.document?.placedCards.first(where: { $0.conflict == clickedVersion.conflict }),
+              let new = document.placedCards.first(where: { $0.conflict == clickedVersion.conflict }),
               let oldTop = ConflictCardView.top(of: clickedVersion.version, in: old, lineHeight: metrics.lineHeight),
               let newTop = ConflictCardView.top(of: clickedVersion.version, in: new, lineHeight: document.metrics.lineHeight)
         else { return nil }
@@ -688,8 +735,8 @@ public final class DiffTextController: NSObject {
 
     /// Brings a conflict's card into view, for a view that does its own scrolling.
     public func reveal(conflict: Int) {
-        guard let row = document?.row(ofConflict: conflict) else { return }
-        let y = textView.textContainerOrigin.y + CGFloat(row) * metrics.lineHeight
+        guard let document, let row = document.row(ofConflict: conflict) else { return }
+        let y = textView.textContainerOrigin.y + document.top(ofRow: row)
         let clip = scrollView.contentView
         let top = min(max(0, y - (clip.bounds.height / 4).rounded()), max(0, textView.frame.height - clip.bounds.height))
         textView.scroll(NSPoint(x: clip.bounds.minX, y: top))
@@ -711,16 +758,30 @@ public final class DiffTextController: NSObject {
     /// Marks where the text being searched for shows in the document showing,
     /// and which match the search is at.
     public func showMatches(_ matches: [NSRange], current: Int?) {
-        guard let layoutManager = document?.layoutManager,
-              matches != layoutManager.matches || current != layoutManager.currentMatch else { return }
-        layoutManager.matches = matches
-        layoutManager.currentMatch = current
+        self.matches = (matches, current)
+        mark()
+    }
+
+    /// The matches are places in the document that was given last, which can still
+    /// be on its way when it's being wrapped.
+    private func mark() {
+        guard let layoutManager = document?.layoutManager, wrapper.isCurrent,
+              matches.ranges != layoutManager.matches || matches.current != layoutManager.currentMatch else { return }
+        layoutManager.matches = matches.ranges
+        layoutManager.currentMatch = matches.current
         textView.needsDisplay = true
     }
 
-    /// Where a row starts, from the top of the view when it shows all of its text.
-    static func top(ofRow row: Int, in font: CodeFont) -> CGFloat {
-        inset + CGFloat(row) * DiffMetrics.of(font).lineHeight
+    /// Where a visual line starts, from the top of the view when it shows all of its
+    /// text.
+    static func top(ofLine line: Int, in font: CodeFont) -> CGFloat {
+        inset + CGFloat(line) * DiffMetrics.of(font).lineHeight
+    }
+
+    /// How far down a copy that's wrapped somewhere else has to be scrolled to have
+    /// the same row at the top.
+    static func position(in document: DiffDocument, ofTheRowAt y: CGFloat, in shown: DiffDocument) -> CGFloat {
+        y <= inset ? y : (inset + document.y(of: shown.place(atY: y - inset))).rounded()
     }
 
     /// Brings the match the search is at into view, with some of what's around it.
