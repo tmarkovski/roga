@@ -124,6 +124,7 @@ public final class DiffStackController: NSObject {
             wrappedLines = [:]
             wrapWidth = wantedWrapWidth
             keepingPlace { measure() }
+            place()
         }
     }
 
@@ -352,7 +353,15 @@ public final class DiffStackController: NSObject {
     /// Makes a change that can move files, and puts the one at the top of the view
     /// back where it was. A file that's shorter now, because it was folded while
     /// its row was held at the top, keeps its row there.
+    ///
+    /// Nothing is placed until that's done, so whoever calls this places the files
+    /// afterward. When the files get shorter than where the view is, it moves up
+    /// halfway through the change, and placing them there would wrap or unwrap
+    /// files before it's back.
     private func keepingPlace(_ change: () -> Void) {
+        let wasPlacing = isPlacing
+        isPlacing = true
+        defer { isPlacing = wasPlacing }
         let clip = scrollView.contentView
         let y = clip.bounds.minY
         // With the lead in view, that's what stays where it is.
@@ -496,7 +505,7 @@ public final class DiffStackController: NSObject {
     private func placeOnce() {
         isPlacing = true
         defer { isPlacing = false }
-        wrapShortFilesInView()
+        rewrapShortFilesInView()
         let visible = scrollView.contentView.bounds
         lead?.frame = NSRect(x: 0, y: 0, width: visible.width, height: leadHeight)
         bar?.frame = NSRect(x: 0, y: max(leadHeight, visible.minY), width: visible.width, height: barHeight)
@@ -649,17 +658,23 @@ public final class DiffStackController: NSObject {
         return diff
     }
 
-    /// Wraps the short files in view before anything is placed, since how tall they
-    /// are, and so which files are in view, isn't known until then.
-    private func wrapShortFilesInView() {
-        guard wrapWidth != nil, let source else { return }
+    /// Wraps the short files in view, or unwraps them, before anything is placed,
+    /// since how tall they are, and so which files are in view and where the view
+    /// is, isn't known until then.
+    private func rewrapShortFilesInView() {
+        guard let source else { return }
+        // Text that isn't wrapped and wasn't before is as tall as it has rows.
+        func changesHeight(_ item: DiffStackItem) -> Bool {
+            guard isText(item.id), texts[item.id]?.edition != edition(item) else { return false }
+            return wrapWidth != nil || texts[item.id]?.edition.wrapWidth != nil
+        }
         var isDone = false
         while !isDone {
             isDone = true
             guard var index = index(at: filesInView.minY) else { return }
             while index < items.count, tops[index] < filesInView.maxY {
                 let item = items[index]
-                if isText(item.id), texts[item.id]?.edition != edition(item), let text = source.shortText(for: item.id) {
+                if changesHeight(item), let text = source.shortText(for: item.id) {
                     store(text, edition(item), of: index)
                     // Files that turned out shorter can bring one above them into view.
                     isDone = false

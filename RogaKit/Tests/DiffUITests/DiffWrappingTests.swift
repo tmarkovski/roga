@@ -336,6 +336,43 @@ struct DiffWrappingTests {
         #expect(try top(stack) == (1, 80))
     }
 
+    /// Unwrapping makes the files shorter, which can leave the view past their end.
+    /// The message and the bar are there, since they're placed before the files.
+    @Test(arguments: [[60], [150], [40, 12], [20, 60], [90, 5, 60]], [true, false])
+    func whatsInViewStaysInPlaceAsLinesUnwrap(counts: [Int], isAtOnce: Bool) async throws {
+        for part: CGFloat in [0.3, 0.6, 0.9, 1] {
+            let (stack, _) = try stack(counts, isAtOnce: isAtOnce)
+            let bar = NSView()
+            stack.lead = NSView()
+            stack.leadHeight = 120
+            stack.bar = bar
+            stack.barHeight = 40
+            let clip = stack.scrollView.contentView
+            var end: CGFloat { stack.keyView.frame.height - clip.bounds.height }
+            let unwrappedEnd = end
+            stack.wrapsLines = true
+            // Going there can bring in files that turn out taller or shorter.
+            try await wait {
+                stack.scroll(to: end * part)
+                return stack.idsInView.allSatisfy { stack.controllers(for: $0).first?.document?.wrapColumns != nil }
+            }
+            let wrapped = try top(stack)
+
+            stack.wrapsLines = false
+            try await wait { end == unwrappedEnd && stack.idsInView.allSatisfy { stack.controllers(for: $0).first?.document?.wrapColumns == nil } }
+            let y = clip.bounds.minY
+            #expect(bar.frame.minY == max(120, y))
+            try expectNoGaps(stack)
+            // The same row is at the top, unless the files end before it.
+            let unwrapped = try top(stack)
+            if y == end {
+                #expect(unwrapped.id < wrapped.id || unwrapped.id == wrapped.id && unwrapped.row <= wrapped.row)
+            } else {
+                #expect(unwrapped == wrapped)
+            }
+        }
+    }
+
     @Test func aLongFileShowsAsItWasUntilItsWrapped() async throws {
         let (stack, _) = try stack([2_000, 20], isAtOnce: false)
         try await wait { stack.controllers(for: 0).first?.document != nil }
