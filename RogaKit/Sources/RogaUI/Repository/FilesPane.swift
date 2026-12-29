@@ -189,7 +189,8 @@ private struct FileStackView: NSViewRepresentable {
 
 /// What's over the files: the message of the next commit, over uncommitted
 /// changes, and otherwise what's selected in history: a commit's message, who
-/// wrote it and when, or what a comparison or a stash is of.
+/// wrote it and when, or what a comparison or a stash is of. Space is all that
+/// parts it from the row of buttons under it.
 private struct SelectionLead: View {
     let model: RepositoryModel
 
@@ -198,41 +199,29 @@ private struct SelectionLead: View {
     var body: some View {
         if model.selectedChanges.isSelected {
             if model.showsMessageBox {
-                framed {
-                    CommitBox(composer: model.composer, isOverFiles: true) { model.selectedChanges.askForFocus() }
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                CommitBox(composer: model.composer, isOverFiles: true) { model.selectedChanges.askForFocus() }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             switch commit.subject {
             case .submodule(let submodule):
-                framed { SubmoduleSummary(submodule: submodule) }
+                SubmoduleSummary(submodule: submodule)
             case .commit, .comparison, .stash:
                 if commit.problem == nil, let info = commit.info {
-                    framed {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if commit.id == nil { title }
-                            CommitAbout(info: info, model: model, isCompact: true)
-                        }
-                        .font(.system(size: 13))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
+                    VStack(alignment: .leading, spacing: 8) {
+                        if commit.id == nil { title }
+                        CommitAbout(info: info, model: model, isCompact: true)
                     }
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             case nil, .scattered:
                 EmptyView()
             }
         }
-    }
-
-    private func framed(@ViewBuilder _ content: () -> some View) -> some View {
-        content()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(Palette.separator)
-                    .frame(height: 1)
-            }
     }
 
     /// What isn't one commit says what it is first, with what can be done with it.
