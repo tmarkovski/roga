@@ -1,5 +1,6 @@
 import Foundation
 import GitCore
+import SwiftUI
 import Testing
 @testable import AgentHooks
 @testable import RogaUI
@@ -42,6 +43,69 @@ import Testing
             let name = String(row.worktree.dropFirst("/git/".count))
             return row.isGone ? name + " (gone)" : row.isSeen ? name + " (seen)" : name
         }
+    }
+
+    /// The filter leaves a worktree's row when its own name has what's
+    /// typed, or its repository's does, by the name the list gives the
+    /// repository. In Other that has the owner, so typing an owner keeps
+    /// the repository's rows here as it keeps the repository there.
+    @Test func theFilterLooksInAWorktreesNameAndInWhatTheListCallsItsRepository() {
+        let acme = SidebarFilter(text: "acme")
+        #expect(SidebarAgents.keeps(title: "fix-login", repositoryTitle: "acme/api", filter: acme))
+        #expect(!SidebarAgents.keeps(title: "fix-login", repositoryTitle: "api", filter: acme))
+        #expect(SidebarAgents.keeps(title: "acme-migration", repositoryTitle: "api", filter: acme))
+        // With nothing typed, every row stays.
+        #expect(SidebarAgents.keeps(title: "fix-login", repositoryTitle: "api", filter: SidebarFilter()))
+    }
+
+    /// The menu's button covers a row's mark under the pointer, so the row's
+    /// own tooltip says what the mark's would, over its folder.
+    @Test func aRowsTooltipHasWhatItsAgentIsDoingOverItsFolder() {
+        let later = start.addingTimeInterval(6 * 60)
+        #expect(RowHelp.text(folder: "/git/api", agent: summary(.working, at: 0), now: later) == "Claude Code is working, for 6 minutes\n/git/api")
+        #expect(RowHelp.text(folder: "/git/api", agent: summary(.finished, at: 0), now: later) == "Claude Code finished\n/git/api")
+        #expect(RowHelp.text(folder: "/git/api", agent: nil, now: later) == "/git/api")
+    }
+
+    /// How tall the Agents section and the list come out with this much room
+    /// for the two, for a section that's `needs` tall with all its rows.
+    private func heights(room: CGFloat, needs: CGFloat?) throws -> [CGFloat] {
+        let view = AgentsOverList {
+            if let needs {
+                // What the section is to the layout: as tall as its rows,
+                // down to what it's offered, and never less than a row.
+                Color(red: 1, green: 0, blue: 0).frame(minHeight: 46, idealHeight: needs, maxHeight: needs)
+            }
+            Color(red: 0, green: 0, blue: 1)
+        }
+        .frame(width: 20, height: room)
+        let host = NSHostingView(rootView: view)
+        // A window that's never shown, which gives the view a size.
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 20, height: room), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: image)
+        let scale = CGFloat(image.pixelsHigh) / room
+        var red = 0
+        var blue = 0
+        for y in 0..<image.pixelsHigh {
+            guard let color = image.colorAt(x: image.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if color.redComponent > 0.5 { red += 1 } else if color.blueComponent > 0.5 { blue += 1 }
+        }
+        return [CGFloat(red) / scale, CGFloat(blue) / scale]
+    }
+
+    @Test func theSectionTakesWhatItNeedsUpToHalfTheRoom() throws {
+        // A few agents: the section is as tall as its rows.
+        #expect(try heights(room: 600, needs: 150) == [150, 450])
+        // Many: half the room, where the rest scroll.
+        #expect(try heights(room: 600, needs: 900) == [300, 300])
+        // Too little room for half to hold a row: a row all the same.
+        #expect(try heights(room: 60, needs: 900) == [46, 14])
+        // No section: the list has all of it.
+        #expect(try heights(room: 600, needs: nil) == [0, 600])
     }
 
     @Test func whatWaitsComesFirstThenWhatFinishedThenWhatsAtWork() {

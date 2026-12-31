@@ -135,6 +135,52 @@ struct SidebarLayoutTests {
         #expect(rows(repositories, arrangement: hidden, filter: "web") == ["web"])
     }
 
+    /// The Agents section looks for what's typed in the name the list gives
+    /// a repository, so that name has to be the one on the repository's row.
+    @Test func theNameTheFilterLooksInIsTheOneOnTheRow() {
+        let api = repository("api", owner: "acme")
+        let web = repository("web", owner: "acme")
+        let linux = repository("linux", owner: "torvalds")
+        let scratch = repository("scratch")
+        let all = [api, web, linux, scratch]
+        let flat = SidebarArrangement(groupsByOrganization: false)
+        for (repositories, arrangement) in [(all, grouped), (all, flat), ([api, linux, scratch], grouped)] {
+            let layout = SidebarLayout(groups: RepositoryGroups(repositories), arrangement: arrangement, selection: nil)
+            let titled = layout.items.compactMap { item in
+                if case .repository(let repository, let title, _) = item { (repository, title) } else { nil }
+            }
+            #expect(titled.count == repositories.count)
+            for (repository, title) in titled {
+                #expect(layout.title(of: repository) == title)
+            }
+        }
+        // Under its organization's label a repository goes by its name, and
+        // in Other by its owner's too.
+        let layout = SidebarLayout(groups: RepositoryGroups(all), arrangement: grouped, selection: nil)
+        #expect(layout.title(of: api) == "api")
+        #expect(layout.title(of: linux) == "torvalds/linux")
+        #expect(layout.title(of: scratch) == "scratch")
+        // With no organization, every repository has its owner.
+        #expect(SidebarLayout(groups: RepositoryGroups([api, linux]), arrangement: grouped, selection: nil).title(of: api) == "acme/api")
+        // A list that isn't grouped has names alone.
+        #expect(SidebarLayout(groups: RepositoryGroups(all), arrangement: flat, selection: nil).title(of: linux) == "linux")
+    }
+
+    /// Return renames the selected repository only while its row is in the
+    /// list. A folded group keeps the row, and a filter can take it out.
+    @Test func aFilterCanLeaveTheSelectedRepositoryWithoutARow() {
+        let api = repository("api", owner: "acme")
+        let web = repository("web", owner: "acme")
+        func hasRow(_ arrangement: SidebarArrangement, filter: String = "") -> Bool {
+            SidebarLayout(groups: RepositoryGroups([api, web]), arrangement: arrangement, selection: select(api, "api"), filter: SidebarFilter(text: filter)).items
+                .contains { $0.id == SidebarItem.id(ofRepository: api.path) }
+        }
+        #expect(hasRow(SidebarArrangement(collapsed: [.organization("acme")])))
+        #expect(hasRow(grouped, filter: "ap"))
+        #expect(!hasRow(grouped, filter: "web"))
+        #expect(!hasRow(grouped, filter: "nothing like it"))
+    }
+
     @Test func anOwnerNeedsTwoRepositoriesForAGroup() {
         let groups = RepositoryGroups([
             repository("web", owner: "acme"),

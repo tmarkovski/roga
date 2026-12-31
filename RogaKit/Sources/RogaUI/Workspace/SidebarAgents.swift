@@ -97,6 +97,15 @@ enum SidebarAgents {
             return gone
         }
     }
+
+    /// Whether the filter leaves a worktree's row in the section, which it
+    /// does as it leaves the worktree in the list: when the worktree's own
+    /// name has what's typed, or its repository's does, by the name the list
+    /// gives the repository. That name has the owner in places, so someone
+    /// can type an owner, and both lists then keep the same repositories.
+    static func keeps(title: String, repositoryTitle: String, filter: SidebarFilter) -> Bool {
+        filter.matches(title) || filter.matches(repositoryTitle)
+    }
 }
 
 /// The sidebar's Agents section: every worktree with an agent, whichever
@@ -115,12 +124,14 @@ struct AgentsSection: View {
     /// The folder of the worktree whose agents this window saw finish.
     let seenHere: String?
     let filter: SidebarFilter
+    /// What the list calls a repository, which is its name, and in places
+    /// its owner too. The filter looks in that here as it does in the list,
+    /// so that the two keep the same repositories.
+    let repositoryTitle: (ListedRepository) -> String
     /// Whether the rows and their order stay as they are, which they do
     /// while the pointer is over the sidebar.
     let holds: Bool
     @Binding var isCollapsed: Bool
-    /// The most room it takes.
-    let cap: CGFloat
     let select: (WorktreeSelection) -> Void
     /// The rows as they were when the pointer came, while it's still there.
     @State private var held: [SidebarAgent]?
@@ -150,6 +161,17 @@ struct AgentsSection: View {
         .onChange(of: holds, initial: true) {
             held = holds ? current : nil
         }
+        // Folded, the section had no rows under the pointer to keep still,
+        // and what's typed in the filter moves the rows itself. Either way
+        // it goes on from the rows there are now. A row kept from before
+        // could be one whose agents have gone since, which would come back
+        // with nothing to say.
+        .onChange(of: isCollapsed) {
+            if holds { held = current }
+        }
+        .onChange(of: filter) {
+            if holds { held = current }
+        }
     }
 
     /// What a row needs from the list: its worktree and the repository it
@@ -177,7 +199,7 @@ struct AgentsSection: View {
     private func listed(_ rows: [SidebarAgent], in places: [String: Place]) -> [(SidebarAgent, Place)] {
         rows.compactMap { row in
             // A worktree that's gone from the list has nothing to select.
-            guard let place = places[row.worktree], filter.matches(place.title) || filter.matches(place.repository.name) else { return nil }
+            guard let place = places[row.worktree], SidebarAgents.keeps(title: place.title, repositoryTitle: repositoryTitle(place.repository), filter: filter) else { return nil }
             return (row, place)
         }
     }
@@ -208,9 +230,6 @@ struct AgentsSection: View {
     private func rows(_ rows: [(SidebarAgent, Place)]) -> some View {
         let spacing = SidebarMetrics.rowSpacing
         let whole = CGFloat(rows.count) * AgentRow.height + CGFloat(rows.count - 1) * spacing
-        // What the label and the room under the section leave of the cap,
-        // and never less than a row.
-        let room = max(AgentRow.height, cap - SidebarMetrics.labelHeight - spacing - Self.bottomPadding)
         return ScrollView {
             VStack(alignment: .leading, spacing: spacing) {
                 ForEach(rows, id: \.0.id) { row, place in
@@ -240,10 +259,13 @@ struct AgentsSection: View {
         } action: { _, hasMore in
             hasMoreBelow = hasMore
         }
-        .frame(height: min(whole, room))
+        // As tall as its rows, or as what the sidebar has for it when that's
+        // less, which is half its room after the label (`AgentsOverList`),
+        // and never less than a row.
+        .frame(minHeight: AgentRow.height, idealHeight: whole, maxHeight: whole)
         // The rows fade into the sidebar where there are more below.
         .overlay(alignment: .bottom) {
-            if hasMoreBelow && whole > room {
+            if hasMoreBelow {
                 LinearGradient(colors: [Palette.sidebar.opacity(0), Palette.sidebar], startPoint: .top, endPoint: .bottom)
                     .frame(height: 34)
                     .allowsHitTesting(false)

@@ -74,9 +74,6 @@ struct Sidebar: View {
     /// Whether the pointer is over the sidebar, where the Agents section
     /// keeps its rows and their order.
     @State private var isPointerInside = false
-    /// How much room there is between the title row and the foot, half of
-    /// which is the most the Agents section takes.
-    @State private var roomForLists: CGFloat = 0
     /// The row to scroll to once its worktree is the selected one. A click
     /// in the Agents section can select a worktree whose collapsed repository
     /// has no row for it, and the row is only there once the window has the
@@ -100,21 +97,25 @@ struct Sidebar: View {
     var body: some View {
         let groups = list.groups
         let arrangement = arrangement
-        let items = SidebarLayout(groups: groups, arrangement: arrangement, selection: selection, filter: filter).items
+        let layout = SidebarLayout(groups: groups, arrangement: arrangement, selection: selection, filter: filter)
+        let items = layout.items
         ScrollViewReader { scroller in
             VStack(alignment: .leading, spacing: 0) {
                 strip
                 if isFiltering {
                     SidebarFilterField(text: $filter.text, isFocused: $isFilterFocused) {
                         // The down arrow goes on into the list, as it does
-                        // from Add Repositories' filter.
+                        // from Add Repositories' filter. With no matches
+                        // there's no row to go to, and the keys stay in the
+                        // field, where the next ones are wanted.
+                        guard !items.isEmpty else { return }
                         isFocused = true
                         _ = handle(.downArrow, items: items, scroller)
                     } close: {
                         closeFilter()
                     }
                 }
-                VStack(alignment: .leading, spacing: 0) {
+                AgentsOverList {
                     if let monitor = marks.monitor(monitor) {
                         AgentsSection(
                             monitor: monitor,
@@ -122,9 +123,11 @@ struct Sidebar: View {
                             selection: selection,
                             seenHere: seenHere,
                             filter: filter,
+                            // The filter looks in the name the list gives a
+                            // repository, in both lists.
+                            repositoryTitle: layout.title(of:),
                             holds: isPointerInside && appearsActive,
-                            isCollapsed: $collapsesAgents,
-                            cap: roomForLists / 2
+                            isCollapsed: $collapsesAgents
                         ) { row in
                             let shown = self.row(showing: row)
                             if selection == row {
@@ -137,8 +140,6 @@ struct Sidebar: View {
                     }
                     rows(items, groups: groups, arrangement: arrangement, scroller)
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { roomForLists = $0 }
                 foot
             }
         }
@@ -190,6 +191,9 @@ struct Sidebar: View {
     private func closeFilter() {
         isFiltering = false
         filter.text = ""
+        // A field that goes away with the keys leaves this set, which would
+        // keep the field from taking them the next time it opens.
+        isFilterFocused = false
         isFocused = true
     }
 
@@ -441,9 +445,17 @@ struct Sidebar: View {
     /// over a list without groups, which has nothing to fold into.
     @ViewBuilder private func label(of section: SidebarSection) -> some View {
         if let item = section.label, case .group(let group, let title, let isCollapsed, _) = item {
-            GroupLabel(title: title, isCollapsed: isCollapsed, agents: agents(of: item)) {
-                isFocused = true
-                setCollapsed(!isCollapsed, group)
+            if filter.isOn {
+                // A filter shows what matches in every group, folded or not,
+                // so a label has nothing to fold until the filter is cleared.
+                // A click that folded the group would show nothing here, and
+                // fold it in every other window.
+                SectionLabel(title: title)
+            } else {
+                GroupLabel(title: title, isCollapsed: isCollapsed, agents: agents(of: item)) {
+                    isFocused = true
+                    setCollapsed(!isCollapsed, group)
+                }
             }
         } else {
             // How many it has is in its tooltip rather than beside it
@@ -469,7 +481,7 @@ struct Sidebar: View {
             // waiting in one still shows.
             let isSelected = showsWorktrees ? selection == home : selection?.repository == repository.path
             let rowAgents = showsWorktrees ? agents(of: item) : agents(forWorktrees: repository.worktrees.map(\.path), repositoryName: repository.folderName)
-            RepositoryRow(repository: repository, list: list, title: title, detail: detail, standsForWorktrees: !showsWorktrees, isSelected: isSelected, isOpen: newWorktreeRow == home, isRenaming: renaming == repository.path, renameFocus: $isRenameFieldFocused, agents: rowAgents) {
+            RepositoryRow(repository: repository, list: list, title: title, detail: detail, standsForWorktrees: !showsWorktrees, isFiltered: filter.isOn, isSelected: isSelected, isOpen: newWorktreeRow == home, isRenaming: renaming == repository.path, renameFocus: $isRenameFieldFocused, agents: rowAgents) {
                 if showsWorktrees {
                     select(home)
                 } else if selection?.repository != repository.path {
@@ -675,17 +687,23 @@ struct Sidebar: View {
             reveal(rows[index], in: items, scroller)
             return .handled
         case .leftArrow, .rightArrow:
-            // With worktrees hidden, there are none to show or hide.
-            guard showsWorktrees, let selection, let repository = list.repository(at: selection.repository) else { return .ignored }
+            // With worktrees hidden, there are none to show or hide, and a
+            // filter shows the ones that match whichever way the repository
+            // is.
+            guard showsWorktrees, !filter.isOn, let selection, let repository = list.repository(at: selection.repository) else { return .ignored }
             list.setExpanded(key == .rightArrow, repository)
             return .handled
         case .return:
             // Return renames the repository whose row is selected, as in
             // Finder (decision 171). A linked worktree's row has no name of
             // its own to give.
+            // A filter can leave the selected repository out of the list, and
+            // a name with no row has no field: the rename would wait unseen,
+            // and take the keys when the row came back.
             guard let selection, let repository = list.repository(at: selection.repository),
                   repository.cloning == nil,
-                  showsWorktrees ? selection == repository.home : true
+                  showsWorktrees ? selection == repository.home : true,
+                  items.contains(where: { $0.id == SidebarItem.id(ofRepository: repository.path) })
             else { return .ignored }
             // The selected row may be out of view, as it is right after a
             // rename moves it in the order (issue #243).
@@ -755,6 +773,33 @@ private struct FootButtonStyle: ButtonStyle {
     }
 }
 
+/// Puts the Agents section over the list. The section gets the height it
+/// takes of half the room, and the list the rest, so that many agents can't
+/// push the repositories out (decision 210). With no section, the list has
+/// all of it.
+///
+/// It keeps no state. A window that changes height lays the two out again,
+/// and the sidebar's rows aren't worked out again for it, as they would be
+/// if the height were something the sidebar kept.
+struct AgentsOverList: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+            return
+        }
+        // What the section takes of half the room: all its rows when they
+        // fit, and never less than its label and a row.
+        let half = (bounds.height / 2).rounded(.down)
+        let agents = min(bounds.height, subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: half)).height)
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: agents))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + agents), proposal: ProposedViewSize(width: bounds.width, height: bounds.height - agents))
+    }
+}
+
 /// The field that narrows the list and the Agents section to the names that
 /// have what's typed (decision 210). It opens under the title row with the
 /// keys, in the ring of the field the cursor is in, and Escape closes it.
@@ -798,6 +843,8 @@ private struct SidebarFilterField: View {
         // takes a moment after the button shows it.
         .task {
             try? await Task.sleep(for: .milliseconds(100))
+            // Closed again before then, it has nothing to give the keys to.
+            guard !Task.isCancelled else { return }
             isFocused.wrappedValue = true
         }
     }
@@ -1292,6 +1339,10 @@ private struct RepositoryRow: View {
     let title: String
     let detail: String?
     let standsForWorktrees: Bool
+    /// Whether a filter narrows the list. The worktrees that match then show
+    /// whether the repository is expanded or not, so the row has nothing to
+    /// show or hide, and no chevron.
+    let isFiltered: Bool
     let isSelected: Bool
     /// Whether its popover for a new worktree is open, which keeps the row's
     /// gray to say where the popover came from, as Add Repositories' row does.
@@ -1322,7 +1373,7 @@ private struct RepositoryRow: View {
 
     var body: some View {
         let agent = agents?.summary
-        let hasChevron = linkedWorktrees > 0 && !standsForWorktrees
+        let hasChevron = folds
         let identity = self.identity
         let cloning = repository.cloning.map(CloneLine.init(job:))
         SidebarRow(isSelected: isSelected || isOpen, canSelect: cloning == nil && !isRenaming, selectsOnPress: true, agent: agent, repositoryName: repository.folderName, unfinished: unfinished, identityProblem: identity?.problem, cloning: cloning, action: select) {
@@ -1377,12 +1428,12 @@ private struct RepositoryRow: View {
             RowMenu(entries: menu)
         }
         .overlay { RefMenuArea(entries: menu) }
-        .help(repository.folder)
+        .rowHelp(folder: repository.folder, agent: agent)
         // The field, while there is one, is VoiceOver's to type in.
         .accessibilityElement(children: isRenaming ? .contain : .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(
-            [detail, cloning?.spoken, linkedWorktreesDescription, unfinished?.title, agent?.description, changedFilesDescription(ownUncommittedFiles, hasConflicts: ownHasConflicts), ownStatusFailure?.spoken, identity.map(IdentityWords.spoken), linkedWorktrees > 0 && !standsForWorktrees ? (repository.isExpanded ? "Expanded" : "Collapsed") : nil, problem]
+            [detail, cloning?.spoken, linkedWorktreesDescription, unfinished?.title, agent?.description, changedFilesDescription(ownUncommittedFiles, hasConflicts: ownHasConflicts), ownStatusFailure?.spoken, identity.map(IdentityWords.spoken), folds ? (repository.isExpanded ? "Expanded" : "Collapsed") : nil, problem]
                 .compactMap(\.self)
                 .joined(separator: ", ")
         )
@@ -1391,7 +1442,7 @@ private struct RepositoryRow: View {
             if cloning == nil { select() }
         }
         .accessibilityActions {
-            if linkedWorktrees > 0, !standsForWorktrees {
+            if folds {
                 Button(repository.isExpanded ? "Hide \(worktreesTitle)" : "Show \(worktreesTitle)", action: toggle)
             }
             refMenuActions(menu)
@@ -1401,6 +1452,11 @@ private struct RepositoryRow: View {
     /// How many worktrees the repository has besides the main one.
     private var linkedWorktrees: Int {
         repository.worktrees.count { !$0.isMain }
+    }
+
+    /// Whether the row shows and hides linked worktrees.
+    private var folds: Bool {
+        linkedWorktrees > 0 && !standsForWorktrees && !isFiltered
     }
 
     /// The worktrees the row counts: its own, the main one, while the rows under
@@ -1595,7 +1651,7 @@ private struct RepositoryNameField: View {
 }
 
 /// A linked worktree's branch, under its repository with a line to it. Its
-/// tooltip has its folder.
+/// tooltip has its folder, under what its agents are doing.
 ///
 /// One whose folder is missing can't be selected, and its branch is dimmed, as a
 /// missing repository's name is. On hover it shows its menu's button, which is
@@ -1650,7 +1706,7 @@ private struct WorktreeRow: View {
         }
         .overlay { WorktreeConnector(isLast: isLast) }
         .overlay { RefMenuArea(entries: menu) }
-        .help(worktree.path)
+        .rowHelp(folder: worktree.path, agent: agent)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(worktree.title)
         .accessibilityValue([subtitle, unfinished?.title, agent?.description, worktree.isLocked ? "Locked" : nil, changedFilesDescription(uncommittedFiles, hasConflicts: hasConflicts), statusFailure?.spoken].compactMap(\.self).joined(separator: ", "))
@@ -2055,6 +2111,36 @@ struct RowAgents {
             }
         }
         return fallback
+    }
+}
+
+extension View {
+    /// A row's tooltip: its folder, under what its agents are doing while it
+    /// has any, in the words of its mark's tooltip. The menu's button covers
+    /// the mark while the pointer is over the row (decision 58), so the row
+    /// says it, as the agent's line under the row did before the Agents
+    /// section had it (decision 210).
+    func rowHelp(folder: String, agent: AgentSummary?) -> some View {
+        modifier(RowHelp(folder: folder, agent: agent))
+    }
+}
+
+struct RowHelp: ViewModifier {
+    let folder: String
+    let agent: AgentSummary?
+    @Environment(\.sidebarPictureDate) private var pictureDate
+
+    func body(content: Content) -> some View {
+        // It changes as the agent reaches another minute, as the mark's does,
+        // and never for a row without one.
+        TimelineView(WholeMinutes(of: [agent])) { context in
+            content.help(Self.text(folder: folder, agent: agent, now: pictureDate ?? context.date))
+        }
+    }
+
+    /// What it says: the folder alone, or under a line for the row's agents.
+    static func text(folder: String, agent: AgentSummary?, now: Date) -> String {
+        [agent?.help(now: now), folder].compactMap(\.self).joined(separator: "\n")
     }
 }
 

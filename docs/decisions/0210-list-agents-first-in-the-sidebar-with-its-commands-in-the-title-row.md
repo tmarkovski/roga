@@ -29,11 +29,11 @@ The boards are in [docs/design/sidebar](../design/sidebar/README.md), with three
 - **Its label folds it, for every window.** Folded, the label counts the worktrees that wait, in amber after the waiting mark, and those that finished, after the blue dot. With neither, it shows the working mark alone. These are the counts someone acts on, so [decision 84](0084-headers-show-no-counts.md) still holds.
 - **With no agent anywhere, there's no section,** and none while Use agents is off.
 
-**A row in the list has one line, unless Roga has something of its own to say.** A second line still says that a merge, rebase or revert stopped partway, that the next commit would go wrong because of who it goes out as, or how far along a clone is. Agents' lines are in the Agents section. A worktree's row keeps its agent's mark at the right, whose tooltip says which agent, what it's doing and for how long.
+**A row in the list has one line, unless Roga has something of its own to say.** A second line still says that a merge, rebase or revert stopped partway, that the next commit would go wrong because of who it goes out as, or how far along a clone is. Agents' lines are in the Agents section. A worktree's row keeps its agent's mark at the right, and its tooltip says which agent, what it's doing and for how long, over its folder. The mark's own tooltip says the same without the folder, but the menu's button covers the mark under the pointer ([decision 58](0058-the-mark-under-the-menus-button-and-the-count-before-it.md)).
 
 **The title row has the sidebar's commands at its right end,** as three icon buttons, each as tall as a row, with Roga's tooltips ([decision 198](0198-show-tooltips-roga-draws-in-its-ink.md)):
 
-- **Filter** opens a field under the title row, which has the keys as it opens. What's typed narrows the list and the Agents section to the repositories and worktrees whose names have it. A repository whose name matches keeps all its worktrees, and one that doesn't keeps the worktrees that match. Folded groups and collapsed repositories show what matches. With nothing left, the list says `No matches`. The down arrow goes on into the list. Escape, in the field or in the list, or the button closes the field and clears it. The filter is a window's own, and isn't saved.
+- **Filter** opens a field under the title row, which has the keys as it opens. What's typed narrows the list and the Agents section to the repositories and worktrees whose names have it. A repository whose name matches keeps all its worktrees, and one that doesn't keeps the worktrees that match. Both look in the name on a repository's row, which has its owner in Other. Folded groups and collapsed repositories show what matches, and nothing folds while something is typed. With nothing left, the list says `No matches`. The down arrow goes on into the list when it has rows. Escape, in the field or in the list, or the button closes the field and clears it. The filter is a window's own, and isn't saved.
 - **Group and Sort** opens the menu that the list's header had, with Group by, Sort by and Show worktrees.
 - **Add Repositories** opens its card under the button, which stays gray while the card is open.
 
@@ -56,6 +56,8 @@ The boards are in [docs/design/sidebar](../design/sidebar/README.md), with three
 - The picture of the marks in Settings › Agents and in setup draws the Agents section, since that's where the marks' words are now.
 - The section lists finished agents before working ones. A mark that stands for several agents, as on a collapsed repository or a folded group, still shows working over finished ([decision 41](0041-agents-status-from-their-hooks-and-messages-from-their-clis.md)), so the two orders differ.
 - The button that hides the sidebar stays 32 points, beside buttons of 28.
+- While something is typed in the filter, groups and repositories don't fold. The list shows every match whichever way they are, so a fold would show nothing in this window and still fold the group in the others.
+- Return renames the selected repository only while the filter leaves its row in the list.
 - Grouped by organization, no label stands for the whole list, so nothing says how many repositories it has in all. Without groups, Repositories has that in its tooltip, as the list's header did ([decision 84](0084-headers-show-no-counts.md)).
 - [The main window](../main-window.md) said that a label over a group of rows is 12-point medium. The sidebar's are now 11-point semibold, and a menu's headings stay as they were.
 

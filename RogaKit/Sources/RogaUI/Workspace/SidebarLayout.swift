@@ -297,13 +297,13 @@ struct SidebarLayout {
         // to separate it from, so its repositories are listed without one.
         guard !groups.organizations.isEmpty else {
             for repository in sorted(groups.repositories(in: .other)) {
-                append(repository, title: repository.nameWithOwner, to: &items)
+                append(repository, title: title(of: repository), to: &items)
             }
             return items
         }
         for group in groups.groups {
             let repositories = groups.repositories(in: group).filter { repository in
-                listedGroup(of: repository) == group && matches(repository, title: title(of: repository, in: group)) != nil
+                listedGroup(of: repository) == group && matches(repository, title: title(of: repository)) != nil
             }
             guard !repositories.isEmpty else { continue }
             let isCollapsed = arrangement.collapsed.contains(group) && !filter.isOn
@@ -313,16 +313,22 @@ struct SidebarLayout {
             let hidden = isCollapsed ? repositories.filter { !hasSelection($0) } : []
             items.append(.group(group, title: groups.title(of: group), isCollapsed: isCollapsed, hiddenWorktrees: hidden.flatMap { $0.worktrees.map(\.path) }))
             for repository in sorted(shown) {
-                append(repository, title: title(of: repository, in: group), to: &items)
+                append(repository, title: title(of: repository), to: &items)
             }
         }
         return items
     }
 
-    /// What a repository is called under a group's label: Other names the
-    /// owner too.
-    private func title(of repository: ListedRepository, in group: SidebarGroup) -> String {
-        group == .other ? repository.nameWithOwner : repository.name
+    /// What the list calls a repository, which is what the filter looks in,
+    /// here and in the Agents section. It's the repository's name, and its
+    /// owner's before it where no label says the owner: in Other, and in a
+    /// list where no owner has a group. A list that isn't grouped has names
+    /// alone.
+    func title(of repository: ListedRepository) -> String {
+        guard arrangement.groupsByOrganization else { return repository.name }
+        let organizations = Set(groups.organizations.map(\.id))
+        let hasGroup = repository.owners.contains { organizations.contains($0.lowercased()) }
+        return hasGroup ? repository.name : repository.nameWithOwner
     }
 
     /// The linked worktrees the filter leaves under a repository, or nil when
@@ -362,7 +368,7 @@ struct SidebarLayout {
     /// keeping, and a row for the rest. With worktrees hidden, a repository has
     /// only its own row.
     private func append(_ repository: ListedRepository, title: String? = nil, to items: inout [SidebarItem]) {
-        let title = title ?? repository.name
+        let title = title ?? self.title(of: repository)
         guard let linked = matches(repository, title: title) else { return }
         items.append(.repository(repository, title: title, detail: detail(of: repository)))
         guard arrangement.showsWorktrees else { return }
