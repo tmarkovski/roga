@@ -73,3 +73,7 @@ Wireframes for a larger Settings window with pages, including the agents Roga ca
 ## A second line in the sidebar — November 6, 2026
 
 Boards for a second line under a sidebar row while an agent works, waits or has finished, or a worktree stopped partway. We chose to show it only while there's something to say ([decision 48](../decisions/0048-a-second-line-under-a-sidebar-row-while-theres-something-to-say.md)). [`second-line/README.md`](second-line/README.md) describes the boards, and [`second-line/boards.py`](second-line/boards.py) draws them on the design canvas. The app has since moved the mark to the right of the row and given how long its own place at the line's end ([decision 51](../decisions/0051-marks-at-the-right-of-a-sidebar-row-and-names-that-fade.md)), which the boards don't draw.
+
+## The sidebar — December 31, 2026
+
+Boards for a pass over the whole sidebar: today's with what the pass goes after, three arrangements, and the one recommended in every state. We chose the one that lists agents first ([decision 210](../decisions/0210-list-agents-first-in-the-sidebar-with-its-commands-in-the-title-row.md)), and it was built the same day. [`sidebar/README.md`](sidebar/README.md) describes the boards and where the app differs from them, and [`sidebar/boards.py`](sidebar/boards.py) draws them on the design canvas.

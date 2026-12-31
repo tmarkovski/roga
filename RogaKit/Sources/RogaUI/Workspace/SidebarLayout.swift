@@ -47,8 +47,9 @@ enum SidebarSort: String, CaseIterable, Sendable {
     }
 }
 
-/// How the sidebar arranges its repositories, which the menu at the top of its
-/// list picks, for every window (decision 53).
+/// How the sidebar arranges its repositories, which the Group and Sort menu
+/// in its part of the title row picks, for every window (decisions 53 and
+/// 210).
 struct SidebarArrangement: Equatable {
     /// Whether the list has a group for each organization, and one for the
     /// rest, or every repository in one run.
@@ -79,6 +80,8 @@ enum SidebarSettings {
     static let collapsedGroups = "sidebarCollapsedGroups"
     /// Whether the list has rows for linked worktrees (decision 95).
     static let showsWorktrees = "sidebarShowsWorktrees"
+    /// Whether the Agents section shows only its label (decision 210).
+    static let collapsesAgents = "sidebarCollapsesAgents"
     /// Where that setting starts. The window lists only the shown repository's
     /// worktrees elsewhere, and these rows list every repository's.
     static let showsWorktreesByDefault = true
@@ -160,6 +163,34 @@ struct RepositoryGroups {
     }
 }
 
+/// What's typed in the sidebar's filter (decision 210). It narrows the list
+/// and the Agents section to the repositories and worktrees whose names have
+/// it, whatever the case or the accents.
+struct SidebarFilter: Equatable {
+    var text = ""
+
+    /// What's looked for: the text without the spaces around it.
+    var query: String { text.trimmingCharacters(in: .whitespaces) }
+
+    /// Whether it narrows anything, which it doesn't while it's empty.
+    var isOn: Bool { !query.isEmpty }
+
+    func matches(_ name: String) -> Bool {
+        !isOn || name.localizedStandardContains(query)
+    }
+}
+
+/// A run of the sidebar's list under one label, which stays at the top of the
+/// list while its rows scroll under it (decision 210).
+struct SidebarSection: Identifiable {
+    /// The group's label, or nil for the label of a list without groups,
+    /// which is Repositories.
+    var label: SidebarItem?
+    var rows: [SidebarItem]
+
+    var id: String { label?.id ?? "repositories" }
+}
+
 /// One row of the sidebar's list.
 enum SidebarItem: Identifiable {
     /// A group's label. `hiddenWorktrees` are the folders of the worktrees it
@@ -179,11 +210,18 @@ enum SidebarItem: Identifiable {
     var id: String {
         switch self {
         case .group(let group, _, _, _): "group \(group.key)"
-        case .repository(let repository, _, _): "repository \(repository.path)"
-        case .worktree(_, let worktree, _): "worktree \(worktree.path)"
+        case .repository(let repository, _, _): Self.id(ofRepository: repository.path)
+        case .worktree(_, let worktree, _): Self.id(ofWorktree: worktree.path)
         case .hiddenWorktrees(let repository, _, _, _, _, _): "hidden worktrees \(repository.path)"
         }
     }
+
+    /// The id of a repository's row, by its git directory. The sidebar scrolls
+    /// to a row by this id, which is the one the list gives the row.
+    static func id(ofRepository path: String) -> String { "repository \(path)" }
+
+    /// The id of a linked worktree's row, by its folder.
+    static func id(ofWorktree path: String) -> String { "worktree \(path)" }
 
     /// The folders of the worktrees whose agents the row's mark stands for
     /// (decision 41). A repository's row is its main worktree, and the row for
@@ -218,6 +256,29 @@ struct SidebarLayout {
     let groups: RepositoryGroups
     let arrangement: SidebarArrangement
     let selection: WorktreeSelection?
+    /// What's typed in the sidebar's filter, which narrows the list to the
+    /// repositories and worktrees whose names have it (decision 210). While
+    /// there's something typed, nothing is folded, so that every match shows.
+    var filter = SidebarFilter()
+
+    /// The list under its labels: a group's rows under the group's label, or
+    /// every row under Repositories when the list has no groups. A list with
+    /// no rows has no label either.
+    var sections: [SidebarSection] { Self.sections(of: items) }
+
+    static func sections(of items: [SidebarItem]) -> [SidebarSection] {
+        var sections: [SidebarSection] = []
+        for item in items {
+            if case .group = item {
+                sections.append(SidebarSection(label: item, rows: []))
+            } else if sections.isEmpty {
+                sections.append(SidebarSection(label: nil, rows: [item]))
+            } else {
+                sections[sections.count - 1].rows.append(item)
+            }
+        }
+        return sections
+    }
 
     var items: [SidebarItem] {
         var items: [SidebarItem] = []
@@ -236,24 +297,50 @@ struct SidebarLayout {
         // to separate it from, so its repositories are listed without one.
         guard !groups.organizations.isEmpty else {
             for repository in sorted(groups.repositories(in: .other)) {
-                append(repository, title: repository.nameWithOwner, to: &items)
+                append(repository, title: title(of: repository), to: &items)
             }
             return items
         }
         for group in groups.groups {
-            let repositories = groups.repositories(in: group).filter { listedGroup(of: $0) == group }
+            let repositories = groups.repositories(in: group).filter { repository in
+                listedGroup(of: repository) == group && matches(repository, title: title(of: repository)) != nil
+            }
             guard !repositories.isEmpty else { continue }
-            let isCollapsed = arrangement.collapsed.contains(group)
+            let isCollapsed = arrangement.collapsed.contains(group) && !filter.isOn
             // A collapsed group goes on showing the repository that has the
             // selected worktree, as a collapsed repository does.
             let shown = isCollapsed ? repositories.filter(hasSelection) : repositories
             let hidden = isCollapsed ? repositories.filter { !hasSelection($0) } : []
             items.append(.group(group, title: groups.title(of: group), isCollapsed: isCollapsed, hiddenWorktrees: hidden.flatMap { $0.worktrees.map(\.path) }))
             for repository in sorted(shown) {
-                append(repository, title: group == .other ? repository.nameWithOwner : repository.name, to: &items)
+                append(repository, title: title(of: repository), to: &items)
             }
         }
         return items
+    }
+
+    /// What the list calls a repository, which is what the filter looks in,
+    /// here and in the Agents section. It's the repository's name, and its
+    /// owner's before it where no label says the owner: in Other, and in a
+    /// list where no owner has a group. A list that isn't grouped has names
+    /// alone.
+    func title(of repository: ListedRepository) -> String {
+        guard arrangement.groupsByOrganization else { return repository.name }
+        let organizations = Set(groups.organizations.map(\.id))
+        let hasGroup = repository.owners.contains { organizations.contains($0.lowercased()) }
+        return hasGroup ? repository.name : repository.nameWithOwner
+    }
+
+    /// The linked worktrees the filter leaves under a repository, or nil when
+    /// it leaves the repository out. A repository whose own name matches
+    /// keeps all of them, and one that doesn't keeps those whose names do.
+    /// With worktrees hidden, the repository's row stands for them, so a
+    /// worktree's name still keeps it in the list.
+    private func matches(_ repository: ListedRepository, title: String) -> [Worktree]? {
+        let linked = repository.worktrees.filter { !$0.isMain }
+        guard filter.isOn, !filter.matches(title) else { return linked }
+        let kept = linked.filter { filter.matches($0.sidebarTitle) }
+        return kept.isEmpty ? nil : kept
     }
 
     /// The repositories in the order `arrangement` picks, from ones that are
@@ -281,11 +368,12 @@ struct SidebarLayout {
     /// keeping, and a row for the rest. With worktrees hidden, a repository has
     /// only its own row.
     private func append(_ repository: ListedRepository, title: String? = nil, to items: inout [SidebarItem]) {
-        items.append(.repository(repository, title: title ?? repository.name, detail: detail(of: repository)))
+        let title = title ?? self.title(of: repository)
+        guard let linked = matches(repository, title: title) else { return }
+        items.append(.repository(repository, title: title, detail: detail(of: repository)))
         guard arrangement.showsWorktrees else { return }
-        let linked = repository.worktrees.filter { !$0.isMain }
         func isShown(_ worktree: Worktree) -> Bool {
-            repository.isExpanded || repository.keptWorktrees.contains(worktree.path) || isSelected(worktree, in: repository)
+            filter.isOn || repository.isExpanded || repository.keptWorktrees.contains(worktree.path) || isSelected(worktree, in: repository)
         }
         let shown = linked.filter(isShown)
         let hidden = linked.filter { !isShown($0) }

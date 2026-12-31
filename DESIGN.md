@@ -168,7 +168,7 @@ components:
   row-sidebar:
     typography: "{typography.body}"
     rounded: "{rounded.box}"
-    height: "32px"
+    height: "28px"
   row-sidebar-hover:
     backgroundColor: "{colors.row-hover}"
   row-sidebar-selected:
@@ -332,13 +332,14 @@ Sizes are explicit points on the Mac scale, not text styles. The iPhone guidance
 ### Hierarchy
 
 - **Headline** (semibold, 15): A dialog's title and the Add Repositories heading.
-- **Title** (semibold, 13): Popover titles, Settings headings, and the name of a setting that leads its group in Settings. The sidebar's list header and a Settings page's title are a step larger at 14 semibold.
-- **Emphasis** (medium, 13): Panel titles, dialog buttons, segments and the repository's name in the title row.
+- **Title** (semibold, 13): Popover titles, Settings headings, and the name of a setting that leads its group in Settings. A Settings page's title is a step larger at 14 semibold.
+- **Emphasis** (medium, 13): Panel titles, dialog buttons, segments and the repository's name in the title row and in the sidebar.
 - **Body** (regular, 13): The base size for rows, tabs, commit subjects, menus, the branch name and dialog text.
 - **Secondary** (regular, 12): Secondary text, labels on outlined buttons and hunk buttons, and menu details.
 - **Button** (medium, 12): Contextual actions and small Settings buttons. The message box's row is half a point larger, with only Commit in medium.
 - **Note** (regular, 12.5, with 3 points of extra line spacing): Descriptions in dialogs. Help under a setting or a Settings heading is 13, as large as the setting's name, with 4 points of extra line spacing, so its lines are 19.5 points apart, and gray sets it apart rather than size. Every setting on a row has help.
 - **Badge** (medium, 11): Text on history badges, the current branch's included. Marks are regular.
+- **Section label** (semibold, 11): The labels over the sidebar's sections, which are Agents and each group of repositories, in the secondary label color.
 - **Mono ID** (SF Mono regular, 11.5): Short commit IDs in history, in the tertiary label color, and hashes on dialog cards.
 - **Code** (the code font, 12 by default): Diff lines and command blocks. Line numbers are one point smaller, in monospaced digits.
 
@@ -354,7 +355,7 @@ The window has a sidebar and one wide column. The sidebar on the left is 312 poi
 
 A 44-point title row runs along the top of that column, with the repository's name and how many of its agents are waiting, working and finished. While the panels are below history, a 44-point branch bar under it holds the branch and what acts on it. Panel headers are also 44 points tall, with 10 points of padding at each side, a title on the left and 32-point icon buttons on the right. Headings that stay in view while a list scrolls are 32 points tall.
 
-Rows are dense and fixed in height. A history row is 28 points, a sidebar row 32 points, or 52 when it has a second line, a file row 24, a refs row 28, or 40 with a subtitle, and a menu command 28. A Settings row is as tall as its words or its control, whichever is taller.
+Rows are dense and fixed in height. A history row is 28 points, a sidebar row 28 points, or 46 when it has a second line, a file row 24, a refs row 28, or 40 with a subtitle, and a menu command 28. A Settings row is as tall as its words or its control, whichever is taller.
 
 Spacing comes from a small set of steps: 2, 4, 6, 8, 10, 12, 14 and 16 points, with 8 the most common gap between items in a row and 0 between stacked sections that a line separates. Cards use 10 points above and below and 14 at the sides. Popovers are 280 to 400 points wide with a 16-point inset, and the refs card is 476. Dialogs are 520 points wide, with 16 points above, 18 at the sides and 14 below. Settings is a sheet of 880 by 613 points that separates things with space and no lines (decision 129). A setting that stands on its own leads a group with a semibold name, and the settings that go with it come under it with regular names. Groups are 40 points apart, the settings in a group and a heading and its first row 24, and help sits 4 points under a regular name and 6 under a semibold one. Its sidebar puts 16 more points between groups of pages, and the line under the page's title shows only while the page is scrolled.
 
@@ -428,7 +429,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 
 ### Navigation
 
-- **Sidebar:** the system's sidebar, a shade darker than the panels, with Add Repositories and Settings at its top and repositories grouped by organization below. Rows are 32 points, or 52 with a second line that shows only while there's something to say (decision 48). A row under the pointer takes the row hover fill, and a selected row the selection fill, both with an 8-point radius. The agent's mark sits in a 24-point column at the right of the row, and the row's commands replace it on hover.
+- **Sidebar:** the system's sidebar, a shade darker than the panels. Filter, Group and Sort and Add Repositories are 28-point icon buttons in the title row over it, and Settings is at its foot, under a line (decision 210). It lists the worktrees that have agents first, under Agents, in rows 46 points tall, and repositories grouped by organization under them. A group's label stays at the top of the list while its rows scroll. A repository's or a worktree's row is 28 points, or 46 with a second line that shows only while Roga has something to say about it (decision 48). A row under the pointer takes the row hover fill, and a selected row the selection fill, both with an 8-point radius. The agent's mark sits in a 24-point column at the right of the row, and the row's commands replace it on hover.
 - **Repository name:** in the title row, at 13 points semibold after its folder icon, with a chevron. It takes the icon button's hover fill in a 32-point box and opens a menu of the worktrees. After a 16-point separator come the counts of agents, each a 14-point mark and 13-point words that are Agent Amber while one waits (decision 176).
 - **Worktree rows:** history's first rows, 28 points tall, one for each worktree with something going on. Each has a hollow dot, a line down to its commit in the color of that commit's line, the branch's badge, and its words at 13 points: amber for an agent that waits, red for conflicts and gray otherwise (decision 176).
 - **Refs card:** 476 points wide, with a 44-point field at its top, 32-point headings, 28-point rows, and a 42-point foot of plain buttons (decision 176).
@@ -441,7 +442,7 @@ The graph is drawn in AppKit, in columns 12 points apart, up to 10 columns wide.
 
 ### Agent Mark and Agent Line
 
-The mark is a 14-point figure at the right of a sidebar row. While an agent works, it's the house's windows lighting up in turn (decision 122). While an agent waits for approval, it's a circle-alert in Agent Amber. When an agent has finished and nobody has looked, it's an Agent Blue dot. Under the branch, a line of 11-point words says what the agent is doing, with a band of Ember Orange shimmering across the letters every 2.4 seconds. The shimmer stops when the window is hidden or Reduce Motion is on.
+The mark is a 14-point figure at the right of a sidebar row, and at the left of a row in the sidebar's Agents section. While an agent works, it's the house's windows lighting up in turn (decision 122). While an agent waits for approval, it's a circle-alert in Agent Amber. When an agent has finished and nobody has looked, it's an Agent Blue dot. Under the branch, a line of 11-point words says what the agent is doing, with a band of Ember Orange shimmering across the letters every 2.4 seconds. The shimmer stops when the window is hidden or Reduce Motion is on.
 
 ### Hunk Bands and the Conflict Bar
 

@@ -527,12 +527,15 @@ private struct HoverOutline<Label: View>: View {
 /// same room, so that nothing beside it moves.
 struct Chevron: View {
     let pointsDown: Bool
+    /// How strong it is: as gray as the words beside it, or fainter after a
+    /// name in the sidebar, where it's one of many.
+    var style = HierarchicalShapeStyle.secondary
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         Icon.disclosure.image
             .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(style)
             .rotationEffect(.degrees(pointsDown ? 0 : -90))
             .animation(reducesMotion ? nil : .easeInOut(duration: 0.18), value: pointsDown)
             .frame(width: 10, height: 10)

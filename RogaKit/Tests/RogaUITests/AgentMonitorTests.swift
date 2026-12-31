@@ -3,6 +3,7 @@ import Foundation
 import GitCore
 import GitRunner
 import Observation
+import RepositoryEngine
 import Synchronization
 import Testing
 @testable import AgentHooks
@@ -91,6 +92,57 @@ struct AgentMonitorTests {
         monitor.receive(event("Interrupt", "a", host: .codex, in: "/git/api", at: 1))
         #expect(monitor.sessions.count == 1)
         #expect(monitor.summary(forWorktree: "/git/api", in: list) == nil)
+    }
+
+    // MARK: The Agents section
+
+    @Test func everyWorktreeWithAgentsHasAPlace() {
+        let monitor = monitor()
+        #expect(monitor.agentPlaces(in: list).isEmpty)
+        // A session that has done nothing yet has no mark, and no place.
+        monitor.receive(event("SessionStart", "idle", in: "/git/api-old", at: 0))
+        monitor.receive(event("UserPromptSubmit", "a", in: "/git/api", at: 10))
+        monitor.receive(event("PreToolUse", "a", in: "/git/api", at: 15, tool: "Bash", activity: "Run the test suite"))
+        monitor.receive(event("UserPromptSubmit", "b", in: "/git/api-login/src", at: 20))
+        monitor.receive(event("Stop", "b", in: "/git/api-login/src", at: 60))
+        let places = monitor.agentPlaces(in: list).sorted { $0.worktree < $1.worktree }
+        #expect(places.map(\.worktree) == ["/git/api", "/git/api-login"])
+        #expect(places.map(\.unseen?.state) == [.working, .finished])
+        #expect(places.map(\.unseen?.since) == [start.addingTimeInterval(10), start.addingTimeInterval(60)])
+        #expect(places.map(\.seen) == [nil, nil])
+        // A place leaves out what its agents are doing, which changes with
+        // every tool. Each row reads that for itself.
+        #expect(places[0].unseen?.activity == nil)
+        #expect(monitor.summary(forWorktree: "/git/api", in: list)?.activity == "Run the test suite")
+    }
+
+    @Test func aFinishSomeoneSawMovesToThePlacesSeenSide() {
+        let monitor = monitor()
+        monitor.receive(event("UserPromptSubmit", "a", in: "/git/api", at: 0))
+        #expect(!monitor.hasUnseenFinished(inWorktree: "/git/api", in: list))
+        monitor.receive(event("Stop", "a", in: "/git/api", at: 60, activity: "The tests pass"))
+        #expect(monitor.hasUnseenFinished(inWorktree: "/git/api", in: list))
+        #expect(monitor.seenSummary(forWorktree: "/git/api", in: list) == nil)
+
+        monitor.markSeen(worktree: "/git/api")
+        #expect(!monitor.hasUnseenFinished(inWorktree: "/git/api", in: list))
+        // The row that stays with a check still says what the agent said.
+        let seen = monitor.seenSummary(forWorktree: "/git/api", in: list)
+        #expect(seen?.state == .finished)
+        #expect(seen?.activity == "The tests pass")
+        var place = monitor.agentPlaces(in: list).first
+        #expect(place?.unseen == nil)
+        #expect(place?.seen?.state == .finished)
+
+        // Another session at work there is on the other side.
+        monitor.receive(event("UserPromptSubmit", "b", host: .codex, in: "/git/api", at: 700))
+        place = monitor.agentPlaces(in: list).first
+        #expect(place?.unseen?.state == .working)
+        #expect(place?.seen?.state == .finished)
+        // And once the first one works again, nothing there has been seen.
+        monitor.receive(event("UserPromptSubmit", "a", in: "/git/api", at: 710))
+        #expect(monitor.agentPlaces(in: list).first?.seen == nil)
+        #expect(monitor.seenSummary(forWorktree: "/git/api", in: list) == nil)
     }
 
     // MARK: Seen
@@ -454,17 +506,14 @@ struct AgentMonitorTests {
         #expect(severalFinished.rowShown(now: start) == ("3 agents finished", nil))
     }
 
-    @Test func aWaitingAgentComesBeforeARebaseAndARebaseBeforeAWorkingOne() throws {
+    /// What an agent is doing is in the Agents section (decision 210), so a
+    /// row in the list has a second line only for what Roga has to say.
+    @Test func aRowsSecondLineSaysWhatStoppedAndACloneBeforeThat() throws {
         let rebase = try #require(UnfinishedWork(work: .rebase(branch: "refs/heads/main"), conflicts: 2))
-        let working = AgentSummary(state: .working, since: start, hosts: [.claude], sessions: 1)
-        let finished = AgentSummary(state: .finished, since: start, hosts: [.claude], sessions: 1)
-        let waiting = AgentSummary(state: .waiting(.permission), since: start, hosts: [.codex], sessions: 1)
-        #expect(RowLine(agent: nil, unfinished: nil) == nil)
-        #expect(RowLine(agent: working, unfinished: nil) == .agent(working))
-        #expect(RowLine(agent: nil, unfinished: rebase) == .unfinished(rebase))
-        #expect(RowLine(agent: working, unfinished: rebase) == .unfinished(rebase))
-        #expect(RowLine(agent: finished, unfinished: rebase) == .unfinished(rebase))
-        #expect(RowLine(agent: waiting, unfinished: rebase) == .agent(waiting))
+        let cloning = CloneLine(progress: CloneProgress(step: "receiving objects", percent: 40))
+        #expect(RowLine(unfinished: nil) == nil)
+        #expect(RowLine(unfinished: rebase) == .unfinished(rebase))
+        #expect(RowLine(unfinished: rebase, cloning: cloning) == .cloning(cloning))
     }
 
     @Test func stoppedWorkKeepsHowFarAlongItIsAtTheLinesEnd() throws {

@@ -1,6 +1,6 @@
 # 51. Marks at the right of a sidebar row, and names that fade
 
-Accepted on 2026-11-06. Partly supersedes [decision 48](0048-a-second-line-under-a-sidebar-row-while-theres-something-to-say.md), which starts a row's second line with the agent's mark, makes the row 48 points tall and runs the line's words and how long together, and the part of [decision 41](0041-agents-status-from-their-hooks-and-messages-from-their-clis.md) where a worktree's row shows a button for a new window on hover. Long names in the sidebar and the refs panel now fade out at their end, rather than being cut short with an ellipsis in the middle.
+Accepted on 2026-11-06. Partly supersedes [decision 48](0048-a-second-line-under-a-sidebar-row-while-theres-something-to-say.md), which starts a row's second line with the agent's mark, makes the row 48 points tall and runs the line's words and how long together, and the part of [decision 41](0041-agents-status-from-their-hooks-and-messages-from-their-clis.md) where a worktree's row shows a button for a new window on hover. Long names in the sidebar and the refs panel now fade out at their end, rather than being cut short with an ellipsis in the middle. [Decision 210](0210-list-agents-first-in-the-sidebar-with-its-commands-in-the-title-row.md) makes a row 28 points tall, or 46 with a second line, and moves an agent's line to the sidebar's Agents section.
 
 ## Context
 
