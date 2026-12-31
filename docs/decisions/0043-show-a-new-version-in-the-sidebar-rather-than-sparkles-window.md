@@ -1,6 +1,6 @@
 # 43. Show a new version in the sidebar, rather than in Sparkle's window
 
-Accepted on 2026-11-06.
+Accepted on 2026-11-06. [Decision 210](0210-list-agents-first-in-the-sidebar-with-its-commands-in-the-title-row.md) moves the new version to the foot of the sidebar, beside Settings.
 
 ## Context
 

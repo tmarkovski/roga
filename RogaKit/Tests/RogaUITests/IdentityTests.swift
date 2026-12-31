@@ -284,14 +284,11 @@ struct IdentityTests {
     // MARK: The sidebar and Settings
 
     @Test func theSidebarsSecondLineSaysWhatsWrongLast() throws {
-        let working = AgentSummary(state: .working, since: .now, hosts: [.claude], sessions: 1)
-        let waiting = AgentSummary(state: .waiting(.permission), since: .now, hosts: [.claude], sessions: 1)
         let conflicts = try #require(UnfinishedWork(work: nil, conflicts: 2))
-        #expect(RowLine(agent: nil, unfinished: nil, identity: .noEmail) == .identity(.noEmail))
-        #expect(RowLine(agent: working, unfinished: nil, identity: .noEmail) == .agent(working))
-        #expect(RowLine(agent: nil, unfinished: conflicts, identity: .noEmail) == .unfinished(conflicts))
-        #expect(RowLine(agent: waiting, unfinished: conflicts, identity: .noSigningKey) == .agent(waiting))
-        #expect(RowLine(agent: nil, unfinished: nil) == nil)
+        #expect(RowLine(unfinished: nil, identity: .noEmail) == .identity(.noEmail))
+        #expect(RowLine(unfinished: conflicts, identity: .noEmail) == .unfinished(conflicts))
+        #expect(RowLine(unfinished: conflicts, identity: .noSigningKey) == .unfinished(conflicts))
+        #expect(RowLine(unfinished: nil) == nil)
     }
 
     @Test func settingsListsRepositoriesThatAFileGivesOneIdentityTogether() {

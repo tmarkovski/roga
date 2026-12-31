@@ -2,33 +2,35 @@
 
 This is the rough wireframe of Roga's main window for release 1. It settles the overall layout. Details will change as we build the real views.
 
-The layout follows the Claude and ChatGPT apps. A sidebar on the left has rows for adding repositories and for Settings at its top, and lists repositories grouped by organization with their worktrees under them, and history and the selected worktree's files and diffs fill the rest of the window. History starts with a row for each worktree that has something going on ([decision 176](decisions/0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md)). The title row over it has the repository's name and what its agents are doing. In a wide window the branch is after them, and the message box is over the changed files, beside history. In a narrow one they're around history. The branch's name opens a card that lists the repository's worktrees, branches, stashes and tags. The sections in the middle are plain rectangles, and the ones under history have their own headers. [Decision 13](decisions/0013-repositories-in-a-sidebar.md) explains why repositories moved out of tabs and into the sidebar, [decision 16](decisions/0016-a-rail-of-organizations-in-the-sidebar.md) explains what folds, and [decision 53](decisions/0053-organizations-as-groups-in-the-list-and-add-and-settings-at-the-top.md) why organizations are groups in the list rather than a rail. The [main window preview](../prototypes/main-window/README.md) still shows the earlier layout, with tabs on top and worktrees in a navigator on the right.
+The layout follows the Claude and ChatGPT apps. A sidebar on the left lists the worktrees that have agents and then repositories grouped by organization with their worktrees under them, with buttons for filtering, arranging and adding to the list in the title row over it and Settings at its foot ([decision 210](decisions/0210-list-agents-first-in-the-sidebar-with-its-commands-in-the-title-row.md)), and history and the selected worktree's files and diffs fill the rest of the window. History starts with a row for each worktree that has something going on ([decision 176](decisions/0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md)). The title row over it has the repository's name and what its agents are doing. In a wide window the branch is after them, and the message box is over the changed files, beside history. In a narrow one they're around history. The branch's name opens a card that lists the repository's worktrees, branches, stashes and tags. The sections in the middle are plain rectangles, and the ones under history have their own headers. [Decision 13](decisions/0013-repositories-in-a-sidebar.md) explains why repositories moved out of tabs and into the sidebar, [decision 16](decisions/0016-a-rail-of-organizations-in-the-sidebar.md) explains what folds, and [decision 53](decisions/0053-organizations-as-groups-in-the-list-and-add-and-settings-at-the-top.md) why organizations are groups in the list rather than a rail. The [main window preview](../prototypes/main-window/README.md) still shows the earlier layout, with tabs on top and worktrees in a navigator on the right.
 
 ```text
-┌──────────────────────────────┬─────────────────────────────────────────────────────────────┐
-│ ● ● ●  ◧                     │ ⌂ agents-demo ⌄ ┊ ◌ 1 needs approval                  ☺  ⌕  │
-├──────────────────────────────┼─────────────────────────────────────────────────────────────┤
-│ + Add Repositories           │ ⑂ main ⌄  up to date with ☁ origin           ↓3 ↑1 ⇣ ⑂ ┊ ≡  │
-│ ⚙ Settings                   │ ○ [main] 3 uncommitted files                                │
-│ Repositories              ≡  │ │ ○ [agent/fix-login] ✻ Run the login tests       2   6 min │
-│ ACME                         │ │ │ ○ [agent/add-tests] ◌ Approval required: git push   4   │
-│ api ⌄                      7 │ │ ● │ agent/fix-login  Add login tests            48ba644   │
-│ │ agent/add-tests          4 │ ●     main    Update the changelog                5405371   │
-│ └ agent/fix-login          3 │ ●     Add parser tests                            bb3b6b6   │
-│ auth                         ├──────────────────────┬──────────────────────────────────────┤
-│ billing                    1 │ Commit 5405371  ⧉    │ CHANGELOG.md            ⌕  ↗  ⋯      │
-│ docs                         ├──────────────────────┼──────────────────────────────────────┤
-│ infra                        │ Update changelog     │ @@ -1,6 +1,10 @@                     │
-│ web ›                        │ CHANGELOG.md +4 −0   │   # Changelog                        │
-│ └ 2 worktrees              3 │                      │ + ## 0.3                             │
-└──────────────────────────────┴──────────────────────┴──────────────────────────────────────┘
+┌────────────────────────────────┬─────────────────────────────────────────────────────────────┐
+│ ● ● ●  ◧               ⌕  ≡  + │ ⌂ agents-demo ⌄ ┊ ◌ 1 needs approval                  ☺  ⌕  │
+├────────────────────────────────┼─────────────────────────────────────────────────────────────┤
+│ Agents                         │ ⑂ main ⌄  up to date with ☁ origin           ↓3 ↑1 ⇣ ⑂ ┊ ≡  │
+│ ◌ agent/add-tests  api         │ ○ [main] 3 uncommitted files                                │
+│   Approval required: git push  │ │ ○ [agent/fix-login] ✻ Run the login tests       2   6 min │
+│ ✻ agent/fix-login  api   6 min │ │ │ ○ [agent/add-tests] ◌ Approval required: git push   4   │
+│   Run the login tests          │ │ ● │ agent/fix-login  Add login tests            48ba644   │
+│ ACME                           │ ●     main    Update the changelog                5405371   │
+│ api ⌄                      7   │ ●     Add parser tests                            bb3b6b6   │
+│ │ agent/add-tests          4 ◌ ├──────────────────────┬──────────────────────────────────────┤
+│ └ agent/fix-login          3 ✻ │ Commit 5405371  ⧉    │ CHANGELOG.md            ⌕  ↗  ⋯      │
+│ auth                           ├──────────────────────┼──────────────────────────────────────┤
+│ billing                    1   │ Update changelog     │ @@ -1,6 +1,10 @@                     │
+│ web ›                          │ CHANGELOG.md +4 −0   │   # Changelog                        │
+│ └ 2 worktrees              3   │                      │ + ## 0.3                             │
+├────────────────────────────────┤                      │ +                                    │
+│ ⚙ Settings                     │                      │ + - Read a file's history            │
+└────────────────────────────────┴──────────────────────┴──────────────────────────────────────┘
 ```
 
 ## The parts of the window
 
 Each part of the window has a page of its own:
 
-- [The sidebar](main-window/sidebar.md): the rows at its top, the list of repositories and their worktrees, and adding repositories.
+- [The sidebar](main-window/sidebar.md): its buttons in the title row and Settings at its foot, the Agents section, the list of repositories and their worktrees, and adding repositories.
 - [The title row](main-window/title-row.md): the repository's name and its agents, who commits go out as, and pull, push and the branch.
 - [The history panel](main-window/history-panel.md): the worktrees' rows, the commits and their graph, selecting several rows, and the menu for a commit or a branch.
 - [The commit and diff panels](main-window/commit-and-diff-panels.md): what the selected commit or the uncommitted changes hold, the diff, staging, discarding, stashing, resolving conflicts and the commit message.
@@ -83,7 +85,7 @@ The sections under or beside history are panels: plain rectangles with a 44-poin
 - The graph and the branches use Monokai's colors, which are fixed rather than following the accent color ([decision 27](decisions/0027-give-the-graph-and-branches-monokais-colors.md)). A branch has the color of its line everywhere: its badge, the ring in the graph, and its icon or fill in the refs card and the title row ([decision 200](decisions/0200-color-a-branch-by-its-line-and-put-clouds-in-ink.md)).
 - A file's status letter is colored by what happened to it: orange for a change, like the sidebar's counts, green for an added file, red for a deleted file or a conflict, and blue for a file that was renamed or copied. An untracked file's `?` stays gray, because git doesn't have it yet. The letter says the same thing without the color.
 - A count in the branch's row is orange when a click on it would run right now ([decision 19](decisions/0019-pull-and-push-from-the-branch-in-the-title-row.md)). Counts that don't run anything, on the worktrees' rows, in the menu of worktrees and in the refs card, are gray ([decision 119](decisions/0119-branches-on-one-line-and-what-the-pointer-lights-up.md)).
-- Text uses the system font at 12.5 to 13 points. Rows in history, the refs card, the sidebar and menus are all 13 points, and so are the sidebar's second lines and shortcuts. A label over a group of rows, which is an organization in the sidebar or a heading in a menu, is 12-point medium in the system's secondary gray, so it's smaller and dimmer than the rows under it. A section of the refs card has the heading that a list of uncommitted files has: its title at 12-point medium in the text's own color, with its count in gray ([decision 125](decisions/0125-give-the-refs-panels-sections-the-headings-the-uncommitted-files-have.md)). Line counts, on headings and on rows alike, and a submodule's label in their place, use the font's own digits rather than digits of one width, so that every number on a heading looks the same. Hashes and diffs use the monospaced system font.
+- Text uses the system font at 12.5 to 13 points. Rows in history, the refs card, the sidebar and menus are all 13 points, and so are shortcuts. The sidebar's second lines, and the gray details after a name there, are 12 points. A heading over a group of rows in a menu is 12-point medium in the system's secondary gray, so it's smaller and dimmer than the rows under it. A label over a section of the sidebar, which is Agents or a group of repositories, is 11-point semibold in the same gray ([decision 210](decisions/0210-list-agents-first-in-the-sidebar-with-its-commands-in-the-title-row.md)). A section of the refs card has the heading that a list of uncommitted files has: its title at 12-point medium in the text's own color, with its count in gray ([decision 125](decisions/0125-give-the-refs-panels-sections-the-headings-the-uncommitted-files-have.md)). Line counts, on headings and on rows alike, and a submodule's label in their place, use the font's own digits rather than digits of one width, so that every number on a heading looks the same. Hashes and diffs use the monospaced system font.
 
 ## Options we're keeping open
 

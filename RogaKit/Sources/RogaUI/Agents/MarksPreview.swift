@@ -4,32 +4,33 @@ import SwiftUI
 
 /// A piece of the sidebar where agents are at work in three of a repository's
 /// worktrees, one working, one waiting for you and one finished, each with a
-/// line out from its mark to what the mark means. Settings › Agents and
+/// line out from its row to what its mark means. Settings › Agents and
 /// setup's Hooks screen show it to say what the sidebar's marks are
 /// (decision 41).
 ///
-/// The sidebar's own views draw it: `SidebarRow`, the group's label, the line
-/// from a repository down to its worktrees, and the counts. So it looks like
-/// the sidebar whatever changes there. A group's label above the three and two
-/// repositories below them fade out, and the sidebar's panel fades with them,
-/// so that it reads as a glimpse of the window rather than a list of its own.
+/// The sidebar's own views draw it: the Agents section's label and rows, and
+/// under them a group's label, a repository's row, the line from it down to
+/// its worktrees, and the counts (decision 210). So it looks like the sidebar
+/// whatever changes there. The list under the three agents fades out, and the
+/// sidebar's panel fades with it, so that it reads as a glimpse of the window
+/// rather than a list of its own.
 ///
 /// It's a picture: nothing in it takes a click or shows a tooltip, and how
 /// long each agent has been at it stands still, though the working windows
 /// play as they do in the sidebar.
 ///
-/// Setup's Hooks screen shows only the repository and its three worktrees,
-/// without the lines out to what the marks mean, beside the agents, so that
-/// the screen fits above setup's lane (decision 69).
+/// Setup's Hooks screen shows only the Agents section, without the lines out
+/// to what the marks mean, beside the agents, so that the screen fits above
+/// setup's lane (decision 69).
 struct MarksPreview: View {
     enum Layout {
-        /// The worktrees one over another under their repository, between a
-        /// group's label and two more repositories, with what each mark means
-        /// beside it, as in Settings › Agents.
+        /// The three agents one over another under Agents, with what each
+        /// mark means beside it, and the start of the list under them, as in
+        /// Settings › Agents.
         case column
-        /// Just the repository and its three worktrees, `width` wide, as on
-        /// setup's Hooks screen. Each worktree's second line says what its
-        /// agent is doing, which says what its mark means.
+        /// Just the Agents section, `width` wide, as on setup's Hooks screen.
+        /// Each row's second line says what its agent is doing, which says
+        /// what its mark means.
         case glimpse
     }
 
@@ -41,7 +42,6 @@ struct MarksPreview: View {
         var files: Int
         var summary: AgentSummary
         var isSelected = false
-        var isLast = false
         var title: String
         var meaning: String
     }
@@ -49,6 +49,9 @@ struct MarksPreview: View {
     /// The moment the picture stands at. Any would do, since its times are
     /// counted from it.
     static let date = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    /// The repository the three worktrees belong to.
+    static let repository = "api"
 
     /// A worktree for each of the marks.
     static let samples = [
@@ -71,7 +74,6 @@ struct MarksPreview: View {
             branch: "agent/search-index",
             files: 7,
             summary: AgentSummary(state: .finished, since: date - 240, hosts: [.claude], sessions: 1),
-            isLast: true,
             title: "Finished",
             meaning: "Session finished, changes not yet reviewed."
         ),
@@ -82,14 +84,18 @@ struct MarksPreview: View {
     /// beside it in setup's column.
     static let width: CGFloat = 280
     /// The room on either side of the sidebar's rows.
-    static let inset: CGFloat = 8
-    /// How far the panel fades in at the top, which covers the group's label,
-    /// and out at the bottom, which covers the last repository and some of
-    /// the one before it. The three worktrees stay whole.
-    static let fadeTop: CGFloat = 34
-    static let fadeBottom: CGFloat = 52
+    static let inset = SidebarMetrics.inset
+    /// The room over the Agents label, which the panel fades in across, so
+    /// that the label reads whole.
+    static let topPadding: CGFloat = 8
+    /// How far the panel fades in at the top, and out at the bottom, which
+    /// covers the list's last row and some of the one before it. The three
+    /// agents stay whole.
+    static let fadeTop: CGFloat = 16
+    static let fadeBottom: CGFloat = 44
     /// How far back into the sidebar the line out to a meaning starts, which
-    /// is just past the mark's right edge, 17 points in from the panel's.
+    /// is just past where a row's time ends, 18 points in from the panel's
+    /// edge.
     static let leaderOverlap: CGFloat = 14
     /// The sidebar's panel, a shade darker than the page it's on, as the
     /// window's sidebar is beside its panels.
@@ -114,27 +120,33 @@ struct MarksPreview: View {
     }
 
     private var column: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: SidebarMetrics.rowSpacing) {
             line {
-                GroupLabel(title: "acme", isCollapsed: false, agents: nil) {}
-            }
-            line {
-                repositoryRow("api", files: 2, isExpanded: true)
+                SectionLabel(title: "Agents", isCollapsed: false)
             }
             ForEach(Self.samples, id: \.branch) { sample in
                 line {
-                    worktreeRow(sample)
+                    agentRow(sample)
                 } callout: {
                     callout(sample)
                 }
             }
+            // The list starts under the section, with the same worktrees and
+            // their marks.
             line {
-                repositoryRow("web", isExpanded: false)
+                GroupLabel(title: "acme", isCollapsed: false, agents: nil) {}
             }
+            .padding(.top, SidebarMetrics.sectionGap)
             line {
-                repositoryRow("website")
+                repositoryRow(Self.repository, files: 2, isExpanded: true)
+            }
+            ForEach(Self.samples.prefix(2), id: \.branch) { sample in
+                line {
+                    worktreeRow(sample)
+                }
             }
         }
+        .padding(.top, Self.topPadding)
         .background(alignment: .leading) {
             panel(width: Self.width)
         }
@@ -143,13 +155,13 @@ struct MarksPreview: View {
         }
     }
 
-    /// The repository and its three worktrees on the sidebar's panel, which
-    /// fades in just above the repository and out just under the last one.
+    /// The Agents section on the sidebar's panel, which fades in just above
+    /// its label and out just under its last row.
     private var glimpse: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            repositoryRow("api", files: 2, isExpanded: true)
+        VStack(alignment: .leading, spacing: SidebarMetrics.rowSpacing) {
+            SectionLabel(title: "Agents", isCollapsed: false)
             ForEach(Self.samples, id: \.branch) { sample in
-                worktreeRow(sample)
+                agentRow(sample)
             }
         }
         .padding(.horizontal, Self.inset)
@@ -176,18 +188,23 @@ struct MarksPreview: View {
         line(row) { EmptyView() }
     }
 
+    /// A worktree's row in the Agents section, as the sidebar draws one.
+    private func agentRow(_ sample: Sample) -> some View {
+        AgentRowView(title: sample.branch, detail: Self.repository, summary: sample.summary, repositoryName: Self.repository, isSelected: sample.isSelected)
+    }
+
     /// A repository's row, as the sidebar draws one: its name, the chevron
     /// when it has linked worktrees, and how many files are uncommitted.
     private func repositoryRow(_ name: String, files: Int = 0, isExpanded: Bool? = nil) -> some View {
         SidebarRow(agent: nil, action: {}) {
-            HStack(spacing: 3) {
+            HStack(spacing: 6) {
                 FadingText(name)
-                    .font(.system(size: 13))
+                    .font(.system(size: 13, weight: .medium))
                     .layoutPriority(1)
                 if let isExpanded {
                     // The sidebar's chevron is a button this size.
-                    Chevron(pointsDown: isExpanded)
-                        .frame(width: 18, height: 18)
+                    Chevron(pointsDown: isExpanded, style: .tertiary)
+                        .frame(width: 16, height: 16)
                 }
             }
         } trailing: {
@@ -202,8 +219,8 @@ struct MarksPreview: View {
     /// A linked worktree's row, under its repository with a line to it.
     private func worktreeRow(_ sample: Sample) -> some View {
         let indent = WorktreeConnector.textIndent
-        return SidebarRow(isSelected: sample.isSelected, agent: sample.summary, repositoryName: "api", lineIndent: indent, action: {}) {
-            FadingText(sample.branch)
+        return SidebarRow(isSelected: sample.isSelected, agent: sample.summary, repositoryName: Self.repository, lineIndent: indent, action: {}) {
+            FadingText(SidebarName(sample.branch).text)
                 .font(.system(size: 13))
                 .padding(.leading, indent)
         } trailing: {
@@ -212,18 +229,18 @@ struct MarksPreview: View {
             EmptyView()
         }
         .overlay {
-            WorktreeConnector(isLast: sample.isLast)
+            WorktreeConnector(isLast: false)
         }
     }
 
-    /// A line from the mark, whose middle is 16 points down its row, out to
-    /// what the mark means.
+    /// A line from the row, level with the middle of its first line, 14
+    /// points down, out to what its mark means.
     private func callout(_ sample: Sample) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Rectangle()
                 .fill(SettingsColors.note.opacity(0.45))
                 .frame(width: 30, height: 1)
-                .padding(.top, 15)
+                .padding(.top, 13)
             VStack(alignment: .leading, spacing: 0) {
                 Text(sample.title)
                     .fontWeight(.semibold)
@@ -232,7 +249,7 @@ struct MarksPreview: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(SettingsColors.note)
             }
-            .padding(.top, 6)
+            .padding(.top, 4)
         }
         .font(.system(size: 13))
         .fixedSize()

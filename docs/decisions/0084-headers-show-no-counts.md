@@ -1,6 +1,6 @@
 # 84. Headers show no counts
 
-Accepted on 2026-11-15. This changes [decision 53](0053-organizations-as-groups-in-the-list-and-add-and-settings-at-the-top.md), whose header for the sidebar's list said how many repositories it has, and the refs panel's sections, whose headers have said how many rows each has since the panel was built.
+Accepted on 2026-11-15. This changes [decision 53](0053-organizations-as-groups-in-the-list-and-add-and-settings-at-the-top.md), whose header for the sidebar's list said how many repositories it has, and the refs panel's sections, whose headers have said how many rows each has since the panel was built. [Decision 210](0210-list-agents-first-in-the-sidebar-with-its-commands-in-the-title-row.md) takes the sidebar's header away. Repositories, the label over a list without groups, has the count in its tooltip.
 
 ## Context
 

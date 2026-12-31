@@ -13,10 +13,8 @@ struct MarksPreviewTests {
         let states = MarksPreview.samples.map(\.summary.state)
         #expect(states == [.working, .waiting(.permission), .finished])
         #expect(MarksPreview.samples.map(\.title) == ["Working", "Waiting", "Finished"])
-        // One row is selected, as one always is in the sidebar, and the last
-        // one ends the line from the repository.
+        // One row is selected, as one always is in the sidebar.
         #expect(MarksPreview.samples.count { $0.isSelected } == 1)
-        #expect(MarksPreview.samples.map(\.isLast) == [false, false, true])
     }
 
     /// The rows count how long from the picture's own moment, so they say the
@@ -28,22 +26,24 @@ struct MarksPreviewTests {
     }
 
     /// In the sidebar's width, as both Settings and setup's Hooks screen
-    /// draw it, each worktree has room for its whole second line and how long,
-    /// which is what says what its mark means where there are no lines out
-    /// to the meanings.
-    @Test func everyWorktreesLineFitsWhole() {
-        // The panel's inset either side, the room the line from the
-        // repository takes, then the row's own padding and the room its line
-        // leaves before how long, as SidebarRow lays them out.
-        let room = MarksPreview.width - 2 * MarksPreview.inset - WorktreeConnector.textIndent - 10 - 4 - 7
-        let font = NSFont.systemFont(ofSize: 13)
-        func width(_ words: String) -> CGFloat {
-            (words as NSString).size(withAttributes: [.font: font]).width
+    /// draw it, each agent's row has room for its whole name, its repository
+    /// and how long, and for its whole second line, which is what says what
+    /// its mark means where there are no lines out to the meanings.
+    @Test func everyAgentsRowFitsWhole() {
+        // The panel's inset and the row's own padding either side, then the
+        // mark and the room after it, as AgentRowView lays them out.
+        let room = MarksPreview.width - 2 * MarksPreview.inset - 2 * AgentRowView.padding - AgentRowView.markWidth - AgentRowView.markGap
+        func width(_ words: String, size: CGFloat) -> CGFloat {
+            (words as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width
         }
+        let small = SidebarMetrics.detailSize
         for sample in MarksPreview.samples {
             let parts = sample.summary.rowParts(now: MarksPreview.date)
-            let needed = parts.words.width(size: 13, weight: .regular) + (parts.time.map { 8 + width($0) } ?? 0)
-            #expect(needed <= room, "\(parts.words.shown) needs \(needed) of \(room)")
+            let line = parts.words.width(size: small, weight: .regular)
+            #expect(line <= room, "\(parts.words.shown) needs \(line) of \(room)")
+            let name = width(sample.branch, size: 13) + AgentRowView.detailGap + width(MarksPreview.repository, size: small)
+            let needed = name + (parts.time.map { AgentRowView.timeGap + width($0, size: small) } ?? 0)
+            #expect(needed <= room, "\(sample.branch) needs \(needed) of \(room)")
         }
     }
 }

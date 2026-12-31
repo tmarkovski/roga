@@ -44,25 +44,38 @@ public struct WorkspaceWindow: Codable, Hashable, Sendable {
 /// It's a view of its own, which draws nothing, because watching for an agent
 /// finishing reads the marks: only this view updates each time a mark changes
 /// anywhere, rather than the whole window.
+///
+/// It also says which worktree's agents this window saw finish, since the
+/// sidebar's Agents section keeps that worktree's row, with a check, until
+/// the window shows another (decision 210). Without it, the row would go
+/// from under the click that selected it.
 private struct AgentMarksSeen: View {
     let monitor: AgentMonitor
     let list: RepositoryList
     /// The folder of the worktree the window shows.
     let worktree: String?
+    /// The folder of the worktree whose agents this window saw finish, while
+    /// it still shows it.
+    @Binding var seenHere: String?
     @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
         Color.clear
             .accessibilityHidden(true)
             .onChange(of: worktree, initial: true) { _, worktree in
+                // Before the look that takes the dot away.
+                let sees = worktree.map { monitor.hasUnseenFinished(inWorktree: $0, in: list) } ?? false
+                seenHere = sees ? worktree : nil
                 monitor.selected(worktree: worktree)
             }
-            .onChange(of: shownState) {
-                monitor.showing(worktree: worktree, appearsActive: appearsActive, in: list)
-            }
-            .onChange(of: appearsActive) {
-                monitor.showing(worktree: worktree, appearsActive: appearsActive, in: list)
-            }
+            .onChange(of: shownState) { look() }
+            .onChange(of: appearsActive) { look() }
+    }
+
+    /// Sees what finished in the worktree, while the window is in front.
+    private func look() {
+        if appearsActive, let worktree, shownState == .finished { seenHere = worktree }
+        monitor.showing(worktree: worktree, appearsActive: appearsActive, in: list)
     }
 
     /// What agents are doing in the worktree.
@@ -166,6 +179,10 @@ public struct WorkspaceView: View {
     /// Whether Clone Repository… asked the sidebar for Add Repositories' clone
     /// form (decision 113).
     @State private var asksToClone = false
+    /// The folder of the worktree whose agents this window saw finish, which
+    /// keeps its row in the sidebar's Agents section while the window still
+    /// shows it.
+    @State private var seenHere: String?
     /// The new worktree asked for from a worktree's row in history, the menu on
     /// the repository's name or the menu bar, until it has a name (decision
     /// 176).
@@ -457,7 +474,7 @@ public struct WorkspaceView: View {
             if let previous { list.keepShowing(previous) }
         }
         .background {
-            AgentMarksSeen(monitor: agentMonitor, list: list, worktree: window?.selection?.worktree)
+            AgentMarksSeen(monitor: agentMonitor, list: list, worktree: window?.selection?.worktree, seenHere: $seenHere)
         }
         .onChange(of: list.resolve(window?.selection)) { _, resolved in
             if resolved != window?.selection { selection.wrappedValue = resolved }
@@ -505,14 +522,10 @@ public struct WorkspaceView: View {
         ) {
             worktreeColumn
         } side: {
-            VStack(spacing: 0) {
-                // The sidebar's part of the title row, which the traffic
-                // lights and the sidebar's button sit over.
-                TitleRowDragArea()
-                    .frame(height: TitleBar.height)
-                Sidebar(list: list, monitor: agentMonitor, selection: selection, showsSettings: $showsSettings, locate: locate, newWorktreeRow: $newWorktreeRow, createWorktree: createWorktree, asksToClone: $asksToClone)
-            }
-            .background(Palette.sidebar)
+            // The sidebar starts with its part of the title row, which the
+            // traffic lights and the sidebar's button sit over.
+            Sidebar(list: list, monitor: agentMonitor, selection: selection, showsSettings: $showsSettings, locate: locate, newWorktreeRow: $newWorktreeRow, createWorktree: createWorktree, asksToClone: $asksToClone, seenHere: seenHere)
+                .background(Palette.sidebar)
         }
         // The sidebar and the line after it go up to the top of the window.
         .ignoresSafeArea(.container, edges: .top)

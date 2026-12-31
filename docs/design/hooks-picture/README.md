@@ -27,5 +27,6 @@ S replaced it the same day, as `MarksPreview(layout: .glimpse)` in [`MarksPrevie
 
 - **The rows are laid out alike.** On this Mac, Claude Code's long status went under its name and Codex's, with a shorter name, fit beside it. So the card measures every row, and when any status doesn't fit beside its agent's name, every status goes under.
 - **Show Commands is a button under the sentence,** not a link inside it, so that it's a button to the keyboard and VoiceOver, and its popover points at it. The commands run along the popover's bottom edge, edge to edge, as the agents' popover has its command, and Escape closes it.
+- **The glimpse is the sidebar's Agents section.** Since [decision 210](../../decisions/0210-list-agents-first-in-the-sidebar-with-its-commands-in-the-title-row.md) an agent's line is in that section and not under its worktree. So the glimpse has the section's label and a row for each of the three agents, without the repository over them. Changed on December 31, 2026.
 
 Settings › Agents keeps the picture one over another, with the rows around it and the lines out to what each mark means, where there's room for it.

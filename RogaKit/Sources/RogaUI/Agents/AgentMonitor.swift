@@ -677,13 +677,63 @@ public final class AgentMonitor {
     func unseenSessions(inWorktree path: String, in list: RepositoryList) -> [AgentSummary.Session] {
         guard let placed = placedMarks(in: list)[path] else { return [] }
         let seenAt = looks[path]?.last
-        let shown = placed.filter { mark in
-            if case .finished = mark.phase { seenAt.map { mark.since > $0 } ?? true } else { true }
-        }
+        let shown = placed.filter { !Self.isSeen($0, at: seenAt) }
         // Only a row with a mark reads what its sessions are doing, and idle
         // sessions have none.
         let activities = shown.contains { $0.phase != .idle } ? activities : [:]
         return shown.map { (host: $0.host, phase: $0.phase, since: $0.since, activity: activities[$0.key]) }
+    }
+
+    /// Whether a worktree has a session whose finish nobody has seen yet,
+    /// which a look at the worktree is about to see.
+    func hasUnseenFinished(inWorktree path: String, in list: RepositoryList) -> Bool {
+        unseenSessions(inWorktree: path, in: list).contains { session in
+            if case .finished = session.phase { true } else { false }
+        }
+    }
+
+    /// Whether a session finished before someone last looked at its worktree,
+    /// so that its dot has gone.
+    private static func isSeen(_ mark: Mark, at seenAt: Date?) -> Bool {
+        guard case .finished = mark.phase, let seenAt else { return false }
+        return mark.since <= seenAt
+    }
+
+    /// What the sessions that someone has seen finish in a worktree said, for
+    /// its row in the sidebar's Agents section, which stays with a check
+    /// while the window still shows the worktree (decision 210). It's nil
+    /// when none has.
+    func seenSummary(forWorktree path: String, in list: RepositoryList) -> AgentSummary? {
+        guard let placed = placedMarks(in: list)[path] else { return nil }
+        let seenAt = looks[path]?.last
+        let activities = activities
+        return AgentSummary(placed.filter { Self.isSeen($0, at: seenAt) }.map {
+            (host: $0.host, phase: $0.phase, since: $0.since, activity: activities[$0.key])
+        })
+    }
+
+    /// Every worktree with agents that are doing something or have finished,
+    /// in no particular order, for the sidebar's Agents section (decision
+    /// 210).
+    ///
+    /// It reads the marks and when each worktree was looked at, and not what
+    /// each session is doing, which changes with nearly every tool an agent
+    /// runs. So the section orders its rows again only when a mark would
+    /// change, and each row reads its own line.
+    func agentPlaces(in list: RepositoryList) -> [AgentPlace] {
+        var places: [AgentPlace] = []
+        for (path, marks) in placedMarks(in: list) {
+            let seenAt = looks[path]?.last
+            var unseen: [AgentSummary.Session] = []
+            var seen: [AgentSummary.Session] = []
+            for mark in marks {
+                let session: AgentSummary.Session = (host: mark.host, phase: mark.phase, since: mark.since, activity: nil)
+                if Self.isSeen(mark, at: seenAt) { seen.append(session) } else { unseen.append(session) }
+            }
+            let place = AgentPlace(worktree: path, unseen: AgentSummary(unseen), seen: AgentSummary(seen))
+            if place.unseen != nil || place.seen != nil { places.append(place) }
+        }
+        return places
     }
 
     /// The sessions in one worktree that are doing something or have finished,
@@ -853,6 +903,20 @@ public final class AgentMonitor {
     }
 }
 
+/// A worktree with agents, as the sidebar's Agents section lists it (decision
+/// 210).
+struct AgentPlace: Equatable {
+    /// The worktree's folder, as git lists it.
+    var worktree: String
+    /// What its agents are doing, without those that finished before someone
+    /// last looked, as its mark in the list has it. It's nil when that's all
+    /// of them.
+    var unseen: AgentSummary?
+    /// What the sessions someone has seen finish there said, or nil when
+    /// none has.
+    var seen: AgentSummary?
+}
+
 /// What a sidebar row's mark stands for: the most urgent state among the
 /// agent sessions in its worktrees (decision 41).
 struct AgentSummary: Equatable {
@@ -990,9 +1054,10 @@ struct AgentSummary: Equatable {
         return (words, minutes > 0 ? Self.shortDuration(minutes: minutes) : nil)
     }
 
-    /// What a sidebar row's second line says (decision 48), in the same two
-    /// parts as `menuParts(now:)`, after the agent's icon (decision 161). The
-    /// mark at the row's right already says an agent is speaking, so with one
+    /// What a worktree's row in the sidebar's Agents section says on its
+    /// second line and at the end of its first (decisions 48 and 210), in the
+    /// same two parts as `menuParts(now:)`, after the agent's icon (decision
+    /// 161). The row's mark already says an agent is speaking, so with one
     /// session the words are the agent's own, as in "✻ Run the test suite"
     /// and "6 min", "◎ Approval required: git push" or "✻ Wants a plan
     /// approved". A finished session's are the first line of its reply. With

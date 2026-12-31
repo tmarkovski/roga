@@ -4,11 +4,14 @@ import IconUI
 import MenuUI
 import RepositoryEngine
 import SwiftUI
+import TooltipUI
 
-/// The window's sidebar: rows for adding repositories and for Settings at the
-/// top, and under them the list of repositories with their worktrees, in a
-/// group for each organization unless the person turned that off
-/// (docs/main-window/sidebar.md, decision 53).
+/// The window's sidebar (docs/main-window/sidebar.md, decision 210). From
+/// the top: its part of the title row, with buttons that filter the list,
+/// group and sort it, and add repositories; the Agents section, which lists
+/// every worktree an agent is in; the list of repositories with their
+/// worktrees, under a label for each organization unless the person turned
+/// that off; and Settings at the foot.
 ///
 /// It draws its own rows rather than using a `List`, because its rows fill
 /// with gray on hover and when selected, and swap a label for commands on
@@ -16,13 +19,14 @@ import SwiftUI
 /// itself.
 ///
 /// A row that an agent is working in, waiting in or has finished in has a mark
-/// for it (decision 41), unless the person turned the marks off in Settings.
+/// for it (decision 41), unless the person turned the marks off in Settings,
+/// which takes the Agents section away too.
 struct Sidebar: View {
     let list: RepositoryList
     /// What agents are doing, which the rows read for their marks.
     let monitor: AgentMonitor
     @Binding var selection: WorktreeSelection?
-    /// Whether the window shows Settings, which the row at the top opens.
+    /// Whether the window shows Settings, which the button at the foot opens.
     @Binding var showsSettings: Bool
     let locate: (ListedRepository) -> Void
     /// The row whose popover for a new worktree is open, which the menu bar's
@@ -34,6 +38,10 @@ struct Sidebar: View {
     /// Whether the menu bar's Clone Repository… asked for Add Repositories'
     /// clone form, which opens it and turns this back off (decision 113).
     @Binding var asksToClone: Bool
+    /// The folder of the worktree whose agent this window saw finish, or saw
+    /// finished as it showed the worktree. Its row stays in Agents, with a
+    /// check, until the window shows another worktree.
+    var seenHere: String?
     /// Whether the rows show agents' marks, as the person chose in Settings.
     var marks = AgentMarksSetting()
     @AppStorage(SidebarSettings.groupsByOrganization) private var groupsByOrganization = true
@@ -44,6 +52,8 @@ struct Sidebar: View {
     /// Whether linked worktrees have rows, which history's rows and the menu on
     /// the repository's name make optional (decisions 95 and 176). It's one setting for every window too.
     @AppStorage(SidebarSettings.showsWorktrees) private var showsWorktrees = SidebarSettings.showsWorktreesByDefault
+    /// Whether the Agents section shows only its label, for every window.
+    @AppStorage(SidebarSettings.collapsesAgents) private var collapsesAgents = false
     /// The worktree this window showed last in each repository, by the
     /// repository's git directory, which a repository's row goes back to while
     /// worktrees have no rows of their own.
@@ -57,68 +67,217 @@ struct Sidebar: View {
     /// The git directory of the repository whose name is a field, while the
     /// person renames it (decision 171).
     @State private var renaming: String?
+    /// Whether the filter's field shows under the title row, and what's typed
+    /// in it. Each window has its own.
+    @State private var isFiltering = false
+    @State private var filter = SidebarFilter()
+    /// Whether the pointer is over the sidebar, where the Agents section
+    /// keeps its rows and their order.
+    @State private var isPointerInside = false
+    /// How much room there is between the title row and the foot, half of
+    /// which is the most the Agents section takes.
+    @State private var roomForLists: CGFloat = 0
+    /// The row to scroll to once its worktree is the selected one. A click
+    /// in the Agents section can select a worktree whose collapsed repository
+    /// has no row for it, and the row is only there once the window has the
+    /// selection, which is an update later.
+    @State private var rowToReveal: WorktreeSelection?
     @FocusState private var isFocused: Bool
     /// Whether the field of the repository being renamed has the keys.
     @FocusState private var isRenameFieldFocused: Bool
+    @FocusState private var isFilterFocused: Bool
     /// Off while the window hides the sidebar.
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
-    /// A new version of Roga, which shows as a row under Settings.
+    /// Whether the window is in front. The Agents section holds still only
+    /// then, since a click on a window behind brings it forward and selects
+    /// nothing.
+    @Environment(\.appearsActive) private var appearsActive
+    /// A new version of Roga, which shows at the foot, beside Settings.
     @Environment(Updates.self) private var updates: Updates?
 
     var body: some View {
         let groups = list.groups
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                SidebarCommandRow(title: "Add Repositories", icon: .plus, popover: $isAddingRepositories, isEnabled: list.isConnected) {
-                    // With nothing listed and no folder picked, the popover
-                    // has nowhere to look, so the row asks for a folder first.
-                    if list.repositories.isEmpty && adding.pickedFolders.isEmpty {
-                        lookInAnotherFolder()
-                    } else {
-                        isAddingRepositories = true
+        let arrangement = arrangement
+        let items = SidebarLayout(groups: groups, arrangement: arrangement, selection: selection, filter: filter).items
+        ScrollViewReader { scroller in
+            VStack(alignment: .leading, spacing: 0) {
+                strip
+                if isFiltering {
+                    SidebarFilterField(text: $filter.text, isFocused: $isFilterFocused) {
+                        // The down arrow goes on into the list, as it does
+                        // from Add Repositories' filter.
+                        isFocused = true
+                        _ = handle(.downArrow, items: items, scroller)
+                    } close: {
+                        closeFilter()
                     }
                 }
-                // A card beside the row, so that the list stays in sight, which
-                // takes the keys as it opens, for its filter and the clone
-                // form's fields (decision 139).
-                .cardPopover(isPresented: $isAddingRepositories, placement: .trailing, takesKeys: true) {
-                    AddRepositories(list: list, state: $adding, selection: $selection, lookInAnotherFolder: lookInAnotherFolder, chooseCloneFolder: chooseCloneFolder)
+                VStack(alignment: .leading, spacing: 0) {
+                    if let monitor = marks.monitor(monitor) {
+                        AgentsSection(
+                            monitor: monitor,
+                            list: list,
+                            selection: selection,
+                            seenHere: seenHere,
+                            filter: filter,
+                            holds: isPointerInside && appearsActive,
+                            isCollapsed: $collapsesAgents,
+                            cap: roomForLists / 2
+                        ) { row in
+                            let shown = self.row(showing: row)
+                            if selection == row {
+                                reveal(shown, in: items, scroller)
+                            } else {
+                                rowToReveal = shown
+                                select(row)
+                            }
+                        }
+                    }
+                    rows(items, groups: groups, arrangement: arrangement, scroller)
                 }
-                // Looks for clones as the window opens, so that the popover
-                // opens at its full size the first time too. It takes a few
-                // milliseconds, off the main actor.
-                .task {
-                    guard adding.found == nil else { return }
-                    let found = await list.clonesToAdd(alsoLookingIn: adding.pickedFolders)
-                    if adding.found == nil { adding.found = found }
-                }
-                // Settings isn't something the list can show, so it keeps the
-                // gray of an open popover while the sheet is up.
-                SidebarCommandRow(title: "Settings", icon: .settings, isOpen: showsSettings) {
-                    showsSettings = true
-                }
-                if let updates, let pending = updates.pending {
-                    SidebarCommandRow(title: pending.title, icon: .circleArrowUp, tint: Palette.action, action: updates.open)
-                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { roomForLists = $0 }
+                foot
             }
-            .padding(EdgeInsets(top: 2, leading: 8, bottom: 8, trailing: 8))
-            Rectangle()
-                .fill(Palette.separator)
-                .frame(height: 1)
-            ListHeader(title: "Repositories", count: groups.all.count) {
-                arrangementMenu
-            }
-            .padding(.top, 6)
-            rows(groups: groups)
         }
+        .background { PointerInside(isInside: $isPointerInside) }
         .dialog { deletions.dialog ?? repairs.dialog }
         .onChange(of: asksToClone, initial: true) {
             guard asksToClone, list.isConnected else { return }
             asksToClone = false
             adding.source = .url
             isAddingRepositories = true
+        }
+    }
+
+    // MARK: The title row's buttons
+
+    /// The sidebar's part of the title row, which the traffic lights and the
+    /// button that hides the sidebar sit over at its start. At its end are
+    /// the buttons for what isn't about one repository: filtering the list,
+    /// grouping and sorting it, and adding repositories (decision 210). Each
+    /// is as tall as a row, and the last one's fill ends where the rows' do.
+    private var strip: some View {
+        ZStack(alignment: .trailing) {
+            TitleRowDragArea()
+            HStack(spacing: 2) {
+                filterButton
+                arrangementMenu
+                addButton
+            }
+            .padding(.trailing, SidebarMetrics.inset)
+        }
+        .frame(height: TitleBar.height)
+    }
+
+    /// Shows and hides the filter's field. It looks pressed while the field
+    /// shows, as a panel's search button does.
+    private var filterButton: some View {
+        Button {
+            if isFiltering { closeFilter() } else { isFiltering = true }
+        } label: {
+            Icon.search.image
+        }
+        .buttonStyle(IconButtonStyle(size: SidebarMetrics.stripButton, isOn: isFiltering))
+        .tooltip("Filter")
+        .accessibilityLabel("Filter")
+    }
+
+    /// Takes the field away with what was typed in it, and gives the list
+    /// back the keys.
+    private func closeFilter() {
+        isFiltering = false
+        filter.text = ""
+        isFocused = true
+    }
+
+    /// Opens Add Repositories' card under it, which takes the keys as it
+    /// opens, for its filter and the clone form's fields (decision 139). It
+    /// keeps its gray while the card is open, to say where the card came
+    /// from.
+    private var addButton: some View {
+        HoverIcon(isPressed: isAddingRepositories, size: SidebarMetrics.stripButton) { Icon.plus.image }
+            .disabled(!list.isConnected)
+            .opensOnPress($isAddingRepositories, isEnabled: list.isConnected, open: addRepositories)
+            .cardPopover(isPresented: $isAddingRepositories, placement: .below, takesKeys: true) {
+                AddRepositories(list: list, state: $adding, selection: $selection, lookInAnotherFolder: lookInAnotherFolder, chooseCloneFolder: chooseCloneFolder)
+            }
+            // Looks for clones as the window opens, so that the card opens
+            // at its full size the first time too. It takes a few
+            // milliseconds, off the main actor.
+            .task {
+                guard adding.found == nil else { return }
+                let found = await list.clonesToAdd(alsoLookingIn: adding.pickedFolders)
+                if adding.found == nil { adding.found = found }
+            }
+            .tooltip("Add Repositories")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Add Repositories")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default) {
+                if list.isConnected { addRepositories() }
+            }
+    }
+
+    /// Opens Add Repositories. With nothing listed and no folder picked, the
+    /// card has nowhere to look, so this asks for a folder first.
+    private func addRepositories() {
+        if list.repositories.isEmpty && adding.pickedFolders.isEmpty {
+            lookInAnotherFolder()
+        } else {
+            isAddingRepositories = true
+        }
+    }
+
+    // MARK: The foot
+
+    /// Settings, under a line across the sidebar, and beside it a new version
+    /// of Roga while one waits, in the brand's orange because a click
+    /// installs it or shows it (decisions 43 and 210).
+    private var foot: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Palette.separator)
+                .frame(height: 1)
+            // A narrow sidebar has no room for Settings' title beside a new
+            // version, whose words say what a click does, so Settings is
+            // then its gear alone.
+            ViewThatFits(in: .horizontal) {
+                footButtons(namesSettings: true)
+                footButtons(namesSettings: false)
+            }
+            .padding(.horizontal, SidebarMetrics.inset)
+            .padding(.vertical, 6)
+        }
+    }
+
+    private func footButtons(namesSettings: Bool) -> some View {
+        HStack(spacing: 8) {
+            // Settings isn't something the list can show, so it keeps the
+            // gray of something open while the sheet is up.
+            Button {
+                showsSettings = true
+            } label: {
+                HStack(spacing: 8) {
+                    Icon.settings.image
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16)
+                    if namesSettings { Text("Settings") }
+                }
+            }
+            .buttonStyle(FootButtonStyle(isOpen: showsSettings))
+            .fixedSize()
+            .tooltip(namesSettings ? nil : "Settings", edge: .top)
+            .accessibilityLabel("Settings")
+            Spacer(minLength: 0)
+            if let updates, let pending = updates.pending {
+                Button(pending.title, action: updates.open)
+                    .buttonStyle(FootButtonStyle(tint: Palette.action))
+                    .fixedSize()
+            }
         }
     }
 
@@ -133,17 +292,17 @@ struct Sidebar: View {
         collapsedGroups = SidebarArrangement.saved(collapsed)
     }
 
-    /// The button at the right of the list's header, with a menu that groups
-    /// and sorts the list and shows or hides worktrees, as the View menu does.
-    /// It's one of Roga's own menus, which puts the checkmark at the right of
-    /// the option that's chosen.
+    /// The button in the title row with a menu that groups and sorts the list
+    /// and shows or hides worktrees, as the View menu does. It's one of
+    /// Roga's own menus, which puts the checkmark at the right of the option
+    /// that's chosen.
     private var arrangementMenu: some View {
         let entries = arrangementEntries
-        return HoverIcon(size: 24) { Icon.slidersHorizontal.image }
+        return HoverIcon(size: SidebarMetrics.stripButton) { Icon.slidersHorizontal.image }
             .overlay { RefMenuArea(entries: entries, opensOnClick: true, opener: arrangementOpener) }
-            .help("Sidebar view options")
+            .tooltip("Group and Sort")
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Sidebar view options")
+            .accessibilityLabel("Group and Sort")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { arrangementOpener.open() }
             .accessibilityActions { refMenuActions(entries) }
@@ -190,64 +349,117 @@ struct Sidebar: View {
         }
     }
 
-    private func rows(groups: RepositoryGroups) -> some View {
-        let arrangement = arrangement
-        let layout = SidebarLayout(groups: groups, arrangement: arrangement, selection: selection)
-        let items = layout.items
-        return ScrollViewReader { scroller in
-            ScrollView {
-                // Lazy, so that a change of the sidebar's width, on every frame
-                // while its line is dragged, lays out the rows in view rather
-                // than every row in the list.
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(items) { item in
-                        row(item)
+    /// The list: each group's rows under its label, which stays at the top
+    /// of the list while its rows scroll under it, or every row under
+    /// Repositories when there are no groups (decision 210).
+    private func rows(_ items: [SidebarItem], groups: RepositoryGroups, arrangement: SidebarArrangement, _ scroller: ScrollViewProxy) -> some View {
+        let sections = SidebarLayout.sections(of: items)
+        return ScrollView {
+            // Lazy, so that a change of the sidebar's width, on every frame
+            // while its line is dragged, lays out the rows in view rather
+            // than every row in the list.
+            LazyVStack(alignment: .leading, spacing: SidebarMetrics.rowSpacing, pinnedViews: [.sectionHeaders]) {
+                ForEach(sections) { section in
+                    Section {
+                        ForEach(section.rows) { item in
+                            row(item)
+                        }
+                        // The room over the next label, which is the
+                        // section's own, so that the label has none over it
+                        // while it's at the top of the list.
+                        if section.id != sections.last?.id {
+                            Color.clear
+                                .frame(height: SidebarMetrics.sectionGap - 2 * SidebarMetrics.rowSpacing)
+                        }
+                    } header: {
+                        label(of: section)
+                            // Over the rows that scroll under it.
+                            .background(Palette.sidebar)
                     }
                 }
-                // Only what loading changes, so that expanding a repository
-                // or arranging the list still happens at once.
-                .animation(SidebarMotion.movement(reducesMotion), value: LoadProgress(groups.all))
-                .padding(.horizontal, 8)
-                .padding(.bottom, 10)
+                if sections.isEmpty && filter.isOn {
+                    Text("No matches")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                }
             }
-            .focusable()
-            .focused($isFocused)
-            .focusEffectDisabled()
-            // The list takes the keys as the window opens. With keyboard
-            // navigation on, the window would give them to the first control
-            // at the top left, the button that hides the sidebar.
-            .task { isFocused = true }
-            // The window turns the sidebar off while it's hidden, and the
-            // keys then go elsewhere, rather than moving a selection out of
-            // sight.
-            .onChange(of: isEnabled) { _, isEnabled in
-                if !isEnabled { isFocused = false }
+            // Only what loading changes, so that expanding a repository
+            // or arranging the list still happens at once.
+            .animation(SidebarMotion.movement(reducesMotion), value: LoadProgress(groups.all))
+            .padding(.horizontal, SidebarMetrics.inset)
+            .padding(.bottom, 8)
+        }
+        .focusable()
+        .focused($isFocused)
+        .focusEffectDisabled()
+        // The list takes the keys as the window opens. With keyboard
+        // navigation on, the window would give them to the first control
+        // at the top left, the button that hides the sidebar.
+        .task { isFocused = true }
+        // The window turns the sidebar off while it's hidden, and the
+        // keys then go elsewhere, rather than moving a selection out of
+        // sight.
+        .onChange(of: isEnabled) { _, isEnabled in
+            if !isEnabled {
+                isFocused = false
+                isFilterFocused = false
             }
-            .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return]) { press in
-                handle(press.key, items: items, scroller)
+        }
+        .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return]) { press in
+            handle(press.key, items: items, scroller)
+        }
+        // Escape takes the filter away from the list too, where the down
+        // arrow leaves its field for.
+        .onKeyPress(.escape) {
+            guard isFiltering, renaming == nil else { return .ignored }
+            closeFilter()
+            return .handled
+        }
+        .focusedValue(\.deleteSelectedWorktree, deleteSelectedWorktree(items: items))
+        .onChange(of: arrangement) {
+            if let selection { reveal(row(showing: selection), in: items, scroller) }
+        }
+        .onChange(of: selection, initial: true) { _, selection in
+            if let selection { lastShown[selection.repository] = selection }
+            // A worktree picked in the Agents section has its row from here
+            // on.
+            if let rowToReveal {
+                self.rowToReveal = nil
+                if let selection, row(showing: selection) == rowToReveal { reveal(rowToReveal, in: items, scroller) }
             }
-            .focusedValue(\.deleteSelectedWorktree, deleteSelectedWorktree(items: items))
-            .onChange(of: arrangement) {
-                if let selection { scroller.scrollTo(row(showing: selection)) }
+        }
+        // The menu bar's New Worktree… opens the popover on the selected
+        // row, which has to be in view for it to hang from.
+        .onChange(of: newWorktreeRow) {
+            if let newWorktreeRow { reveal(newWorktreeRow, in: items, scroller) }
+        }
+    }
+
+    /// A section's label: its group's, which folds the group, or Repositories
+    /// over a list without groups, which has nothing to fold into.
+    @ViewBuilder private func label(of section: SidebarSection) -> some View {
+        if let item = section.label, case .group(let group, let title, let isCollapsed, _) = item {
+            GroupLabel(title: title, isCollapsed: isCollapsed, agents: agents(of: item)) {
+                isFocused = true
+                setCollapsed(!isCollapsed, group)
             }
-            .onChange(of: selection, initial: true) { _, selection in
-                if let selection { lastShown[selection.repository] = selection }
-            }
-            // The menu bar's New Worktree… opens the popover on the selected
-            // row, which has to be in view for it to hang from.
-            .onChange(of: newWorktreeRow) {
-                if let newWorktreeRow { scroller.scrollTo(newWorktreeRow) }
-            }
+        } else {
+            // How many it has is in its tooltip rather than beside it
+            // (decision 84).
+            let count = section.rows.count { if case .repository = $0 { true } else { false } }
+            SectionLabel(title: "Repositories")
+                .help("\(count.formatted()) \(count == 1 ? "repository" : "repositories")")
+                .accessibilityValue(count.formatted())
         }
     }
 
     @ViewBuilder private func row(_ item: SidebarItem) -> some View {
         switch item {
-        case .group(let group, let title, let isCollapsed, _):
-            GroupLabel(title: title, isCollapsed: isCollapsed, agents: agents(of: item)) {
-                isFocused = true
-                setCollapsed(!isCollapsed, group)
-            }
+        case .group:
+            // A group's label is its section's header.
+            EmptyView()
         case .repository(let repository, let title, let detail):
             let home = repository.home
             // With worktrees hidden, the row stands for every worktree of its
@@ -291,7 +503,6 @@ struct Sidebar: View {
                 if renaming == nil { isFocused = true }
             }
             .modifier(newWorktreePopover(on: home, from: repository.worktrees.first, in: repository))
-            .id(home)
         case .worktree(let repository, let worktree, let isLast):
             let row = WorktreeSelection(repository: repository.path, worktree: worktree.path)
             WorktreeRow(
@@ -321,7 +532,6 @@ struct Sidebar: View {
                 repairs.unlock(worktree, in: repository, list: list)
             }
             .modifier(newWorktreePopover(on: row, from: worktree, in: repository))
-            .id(row)
         case .hiddenWorktrees(let repository, let title, _, let uncommittedFiles, let hasConflicts, let statusFailures):
             HiddenWorktreesRow(title: title, uncommittedFiles: uncommittedFiles, hasConflicts: hasConflicts, statusFailure: .hidden(statusFailures), agents: agents(of: item)) {
                 isFocused = true
@@ -361,6 +571,40 @@ struct Sidebar: View {
     /// folders, or nil while the marks are turned off.
     private func agents(forWorktrees worktrees: [String], repositoryName: String? = nil) -> RowAgents? {
         marks.monitor(monitor).map { RowAgents(monitor: $0, list: list, worktrees: worktrees, repositoryName: repositoryName) }
+    }
+
+    /// The id the list gives a worktree's row, which is what the scroller
+    /// finds it by. The rows have no ids of their own on top of the list's:
+    /// a row with one stayed as it was drawn when its section changed, as
+    /// when the first group's label arrives, and kept its old name.
+    private func id(ofRow row: WorktreeSelection) -> String {
+        if let repository = list.repository(at: row.repository), repository.home == row {
+            return SidebarItem.id(ofRepository: repository.path)
+        }
+        return SidebarItem.id(ofWorktree: row.worktree)
+    }
+
+    /// Scrolls the least that brings a worktree's row into view, clear of the
+    /// label that stays at the top of the list. The scroller counts a row
+    /// under that label as in view, so this asks for the row above first,
+    /// which the label then covers in its place, and for the row itself
+    /// after that, in case it's below what shows. The first row has none
+    /// above it, so the list goes to its top.
+    private func reveal(_ row: WorktreeSelection, in items: [SidebarItem], _ scroller: ScrollViewProxy) {
+        let id = id(ofRow: row)
+        let rows = items.filter { item in
+            if case .group = item { false } else { true }
+        }
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+        guard index > 0 else {
+            // As far down as the first row goes, which is where it is with
+            // the list at its top.
+            scroller.scrollTo(id, anchor: .bottom)
+            return
+        }
+        scroller.scrollTo(rows[index - 1].id)
+        // Once that has moved the list, or left it alone.
+        Task { @MainActor in scroller.scrollTo(id) }
     }
 
     /// The row that shows a worktree: its own, or with worktrees hidden, its
@@ -428,7 +672,7 @@ struct Sidebar: View {
             let index = (rows.firstIndex { $0 == shownRow } ?? (step > 0 ? -1 : rows.count)) + step
             guard rows.indices.contains(index) else { return .handled }
             select(showsWorktrees ? rows[index] : lastShownWorktree(of: rows[index]))
-            scroller.scrollTo(rows[index])
+            reveal(rows[index], in: items, scroller)
             return .handled
         case .leftArrow, .rightArrow:
             // With worktrees hidden, there are none to show or hide.
@@ -445,7 +689,7 @@ struct Sidebar: View {
             else { return .ignored }
             // The selected row may be out of view, as it is right after a
             // rename moves it in the order (issue #243).
-            scroller.scrollTo(repository.home)
+            reveal(repository.home, in: items, scroller)
             startRenaming(repository)
             return .handled
         default:
@@ -454,178 +698,341 @@ struct Sidebar: View {
     }
 }
 
-/// A row at the top of the sidebar for something other than a repository:
-/// adding repositories, Settings, or a new version of Roga. It's as tall as the
-/// list's rows and fills the same way, with an icon before its title. It keeps
-/// the darker gray while what it opened is up, which isn't a selection but
-/// says where the popover or sheet came from.
-private struct SidebarCommandRow: View {
-    let title: String
-    let icon: Icon
-    var isOpen = false
-    /// The popover the row opens, if it opens one, which then opens as the
-    /// mouse button goes down, and keeps the row gray while it's open.
-    var popover: Binding<Bool>?
-    var isEnabled = true
-    /// The color of a row that stands out, as a new version does in the
-    /// brand's orange.
-    var tint: Color?
-    let action: () -> Void
+/// The sidebar's measurements, from the design canvas's boards (decision 210).
+nonisolated enum SidebarMetrics {
+    /// The room on either side of the rows, and of the title row's buttons.
+    static let inset: CGFloat = 8
+    /// The room between one row and the next.
+    static let rowSpacing: CGFloat = 2
+    /// The room between a section's last row and the next section's label.
+    static let sectionGap: CGFloat = 10
+    /// How tall a section's label is.
+    static let labelHeight: CGFloat = 26
+    /// How wide and tall a button in the sidebar's part of the title row is:
+    /// as tall as a row.
+    static let stripButton: CGFloat = 28
+    /// The size of the gray words beside a name and under it: a branch, a
+    /// count, a second line.
+    static let detailSize: CGFloat = 12
+}
 
-    var body: some View {
-        if let popover {
-            row(isOpen: popover.wrappedValue)
-                .opensOnPress(popover, isEnabled: isEnabled, open: action)
-        } else {
-            row(isOpen: isOpen)
+/// A button at the foot of the sidebar: as tall as a row, as wide as its
+/// words, and filled with a row's gray under the pointer. It keeps the
+/// darker gray while what it opened is up, which isn't a selection but says
+/// where the sheet came from. One with a tint has its words in it, at medium
+/// weight, as a new version of Roga does in the brand's orange.
+private struct FootButtonStyle: ButtonStyle {
+    var isOpen = false
+    var tint: Color?
+
+    func makeBody(configuration: Configuration) -> some View {
+        Fill(isPressed: configuration.isPressed || isOpen, tint: tint) {
+            configuration.label
         }
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
 
-    private func row(isOpen: Bool) -> some View {
-        SidebarRow(isSelected: isOpen, isEnabled: isEnabled, agent: nil, action: action) {
-            HStack(spacing: 8) {
-                icon.image
-                    .font(.system(size: 14))
-                    .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
-                    .frame(width: 16)
-                Text(title)
-                    .font(.system(size: 13))
-                    .lineLimit(1)
-                    .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
-            }
-        } trailing: {
-            EmptyView()
-        } commands: {
-            EmptyView()
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(.default) {
-            if isEnabled { action() }
+    private struct Fill<Label: View>: View {
+        let isPressed: Bool
+        let tint: Color?
+        @ViewBuilder var label: Label
+        @State private var isHovering = false
+
+        var body: some View {
+            label
+                .font(.system(size: 13, weight: tint == nil ? .regular : .medium))
+                .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(height: SidebarRowMetrics.height)
+                .background {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(isPressed ? Palette.selection : isHovering ? Palette.hover : .clear)
+                }
+                .contentShape(Rectangle())
+                .onHover { isHovering = $0 }
         }
     }
 }
 
-/// The top of the list: its title, and the menu that groups and sorts it, whose
-/// button lines up with the rows' commands. How many repositories it has is in
-/// the title's tooltip rather than beside it, where a number would read like
-/// the rows' counts of uncommitted files (decision 84).
-private struct ListHeader<Trailing: View>: View {
-    let title: String
-    let count: Int
-    @ViewBuilder var trailing: Trailing
+/// The field that narrows the list and the Agents section to the names that
+/// have what's typed (decision 210). It opens under the title row with the
+/// keys, in the ring of the field the cursor is in, and Escape closes it.
+private struct SidebarFilterField: View {
+    @Binding var text: String
+    var isFocused: FocusState<Bool>.Binding
+    /// What the down arrow does, which is going on into the list.
+    let moveDown: () -> Void
+    let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .lineLimit(1)
-                .help("\(count.formatted()) \(count == 1 ? "repository" : "repositories")")
-                .accessibilityValue(count.formatted())
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
+        HStack(spacing: 7) {
+            Icon.search.image
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Filter", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused(isFocused)
+                .onKeyPress(.downArrow) {
+                    moveDown()
+                    return .handled
+                }
+                .onExitCommand(perform: close)
+                .accessibilityLabel("Filter")
+        }
+        .padding(.horizontal, 9)
+        .frame(height: SidebarRowMetrics.height)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Palette.surface)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(isFocused.wrappedValue ? Palette.action : Palette.fieldEdge, lineWidth: isFocused.wrappedValue ? 1.5 : 1)
+        }
+        .padding(.horizontal, SidebarMetrics.inset)
+        .padding(.bottom, 6)
+        // The field can't take the keys until it's in the window, which
+        // takes a moment after the button shows it.
+        .task {
+            try? await Task.sleep(for: .milliseconds(100))
+            isFocused.wrappedValue = true
+        }
+    }
+}
+
+/// Says whether the pointer is over the view it's behind, for as long as it
+/// is, whichever app is in front. SwiftUI's `onHover` can miss the pointer
+/// leaving when what's under it changes, and the Agents section stays as it
+/// is for as long as this says the pointer is here, so it asks AppKit, and
+/// looks again whenever its tracking area is set up anew.
+private struct PointerInside: NSViewRepresentable {
+    @Binding var isInside: Bool
+
+    func makeNSView(context: Context) -> TrackingView {
+        TrackingView()
+    }
+
+    func updateNSView(_ view: TrackingView, context: Context) {
+        view.changed = { isInside in
+            if self.isInside != isInside { self.isInside = isInside }
+        }
+        // A window that goes behind or is hidden with the pointer over it
+        // never hears the pointer leave, so it looks again as it comes back.
+        _ = context.environment.appearsActive
+        view.look()
+    }
+
+    static func dismantleNSView(_ view: TrackingView, coordinator: ()) {
+        view.changed(false)
+    }
+
+    final class TrackingView: NSView {
+        var changed: (Bool) -> Void = { _ in }
+        private var trackingArea: NSTrackingArea?
+        private var isInside = false {
+            didSet {
+                guard isInside != oldValue else { return }
+                // Not while SwiftUI is updating the view this is behind.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.changed(self.isInside)
+                }
+            }
+        }
+
+        /// Clicks and the pointer go to the views in front of it.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let trackingArea { removeTrackingArea(trackingArea) }
+            let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .enabledDuringMouseDrag, .activeAlways, .inVisibleRect], owner: self)
+            addTrackingArea(area)
+            trackingArea = area
+            look()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            look()
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            isInside = true
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            isInside = false
+        }
+
+        /// Whether the pointer is over it right now, which entering and
+        /// leaving don't say when the view moved under a still pointer. A
+        /// window in front of this one has the pointer, not this view.
+        func look() {
+            guard let window, window.isVisible,
+                  NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber
+            else {
+                isInside = false
+                return
+            }
+            isInside = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        }
+    }
+}
+
+/// A label over a run of the sidebar's rows: Agents, an organization's name,
+/// or Repositories (decision 210). It's small, gray and semibold, and starts
+/// where the rows' text does.
+///
+/// One that folds its rows fills with a row's gray under the pointer, and a
+/// click folds or unfolds them. A chevron after its name points right all the
+/// time while they're folded, so that a folded label doesn't pass for an open
+/// one, and down, only while the pointer is over the label, while they show.
+/// Either takes the same room, so nothing moves. What it says about the rows
+/// it hides goes at its right end.
+struct SectionLabel<Trailing: View>: View {
+    let title: String
+    /// Whether its rows are folded away, or nil for a label that doesn't
+    /// fold.
+    var isCollapsed: Bool?
+    var toggle: () -> Void = {}
+    @ViewBuilder var trailing: Trailing
+    @State private var isHovering = false
+
+    init(title: String, isCollapsed: Bool? = nil, toggle: @escaping () -> Void = {}, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
+        self.title = title
+        self.isCollapsed = isCollapsed
+        self.toggle = toggle
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            FadingText(title)
+                .font(.system(size: 11, weight: .semibold))
+                .kerning(0.11)
+            if let isCollapsed {
+                Chevron(pointsDown: !isCollapsed)
+                    .opacity(isCollapsed || isHovering ? 1 : 0)
+            }
+            Spacer(minLength: 6)
             trailing
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 12)
-        .frame(height: 32)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .frame(height: SidebarMetrics.labelHeight)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isHovering && isCollapsed != nil ? Palette.hover : .clear)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isCollapsed != nil { toggle() }
+        }
+        .onHover { isHovering = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isCollapsed == nil ? .isHeader : [.isHeader, .isButton])
     }
 }
 
-/// A group's label, small and gray, in the middle of a line across the list,
-/// which separates one organization's repositories from the next. A chevron
-/// after it shows while the pointer is over it, and clicking it collapses or
-/// expands the group. A collapsed group's label has the mark of the most
-/// urgent agent among the worktrees it hides, in the column of the rows'
-/// marks, so that one waiting for you still shows. It has no commands, so the
-/// mark stays on hover. The marks' preview in Settings and setup draws one
-/// too, over the rows it shows.
+/// A group's label, which folds the group's repositories away. A folded
+/// group's label has the mark of the most urgent agent among the worktrees it
+/// hides, in the column of the rows' marks, so that one waiting for you still
+/// shows. It has no commands, so the mark stays on hover. The marks' preview
+/// in Settings draws one too, over the rows it shows.
 struct GroupLabel: View {
     let title: String
     let isCollapsed: Bool
     let agents: RowAgents?
     let toggle: () -> Void
-    @State private var isHovering = false
-
-    /// How wide a row's mark is (`SidebarRow.markWidth`).
-    private static let markWidth: CGFloat = 24
-    /// How wide the chevron is (`Chevron`).
-    private static let chevronWidth: CGFloat = 10
 
     var body: some View {
         let agent = agents?.summary
-        HStack(spacing: 8) {
-            rule
-            HStack(spacing: 4) {
-                // As wide as the chevron after the name, so that the name is
-                // in the middle whether or not the chevron shows.
-                Color.clear
-                    .frame(width: Self.chevronWidth, height: 1)
-                FadingText(title)
-                    .font(.system(size: 12, weight: .medium))
-                Chevron(pointsDown: !isCollapsed)
-                    .opacity(isHovering ? 1 : 0)
+        SectionLabel(title: title, isCollapsed: isCollapsed, toggle: toggle) {
+            if let agent {
+                let repoName = agent.state == .working ? (agents?.activeRepositoryName(fallback: title) ?? title) : nil
+                SidebarMark(summary: agent, repositoryName: repoName)
+                    .frame(width: SidebarRowMetrics.markWidth)
             }
-            .layoutPriority(1)
-            // The two sides share what's left equally, the mark included, so
-            // the lines are as long as each other.
-            HStack(spacing: 6) {
-                rule
-                if let agent {
-                    let repoName = agent.state == .working ? (agents?.activeRepositoryName(fallback: title) ?? title) : nil
-                    SidebarMark(summary: agent, repositoryName: repoName)
-                        .frame(width: Self.markWidth)
-                }
-            }
-            .frame(maxWidth: .infinity)
         }
-        .foregroundStyle(.secondary)
-        .padding(.leading, 10)
-        // As far in as the rows' text on the left, or as the rows' marks when
-        // there's one.
-        .padding(.trailing, agent == nil ? 10 : 4)
-        .frame(height: 24)
-        .padding(.top, 8)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: toggle)
-        .onHover { isHovering = $0 }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
         .accessibilityValue([isCollapsed ? "Collapsed" : "Expanded", agent?.description].compactMap(\.self).joined(separator: ", "))
-        .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityAction(.default, toggle)
-    }
-
-    /// The line on either side of the name, in the color of the one under the
-    /// sidebar's commands. It's never shorter than a dash, however long the
-    /// name.
-    private var rule: some View {
-        Rectangle()
-            .fill(Palette.separator)
-            .frame(minWidth: 8, maxWidth: .infinity)
-            .frame(height: 1)
     }
 }
 
-/// A row in the sidebar, as tall as in the Claude app's sidebar, which the
-/// wireframe follows. It fills with gray while the pointer is over it, and a
-/// little darker while it's selected. The commands show while the pointer is
-/// over it: 24-point buttons 4 points from the row's top and right edges.
+/// How tall and wide the parts of a sidebar row are (decision 210).
+nonisolated enum SidebarRowMetrics {
+    /// How tall a row is with one line, and with two.
+    static let height: CGFloat = 28
+    static let twoLineHeight: CGFloat = 46
+    /// How far down the second line starts, and how tall it is.
+    static let secondLineTop: CGFloat = 25
+    static let secondLineHeight: CGFloat = 16
+    /// How wide an agent's mark is, with the room around it: the width of a
+    /// command's button, which takes its place on hover.
+    static let markWidth: CGFloat = 24
+}
+
+/// What a click on a sidebar row does to it: it fills with gray while the
+/// pointer is over it, a little darker while it's selected, and it acts as
+/// the mouse button goes down when it selects something, as a row in a list
+/// does (decision 128). The list's rows and the Agents section's share it.
+struct SidebarRowSurface: ViewModifier {
+    var isSelected = false
+    var isEnabled = true
+    var canSelect = true
+    var selectsOnPress = false
+    @Binding var isHovering: Bool
+    let action: () -> Void
+    /// Whether the mouse button is down on a row that selects on the press.
+    @GestureState private var isPressed = false
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Palette.selection : isHovering && isEnabled ? Palette.hover : .clear)
+            }
+            .opacity(isEnabled ? 1 : 0.5)
+            .contentShape(Rectangle())
+            .gesture(TapGesture().onEnded { if isEnabled && canSelect { action() } }, isEnabled: !selectsOnPress)
+            // A drag that starts at once stands for the press. Attached with
+            // `gesture`, it gives way to the row's own buttons, such as the
+            // chevron, so a press on one of them doesn't select the row too, as a
+            // long press's onPressingChanged would (decision 128).
+            .gesture(DragGesture(minimumDistance: 0).updating($isPressed) { _, isPressed, _ in isPressed = true }, isEnabled: selectsOnPress)
+            .onChange(of: isPressed) { _, isPressed in
+                if isPressed && isEnabled && canSelect { action() }
+            }
+            .onHover { isHovering = $0 }
+    }
+}
+
+/// A row in the sidebar's list, 28 points tall, which is macOS's medium
+/// sidebar size (decision 210). It fills with gray while the pointer is over
+/// it, and a little darker while it's selected. The commands show while the
+/// pointer is over it: a 24-point button 2 points from the row's top and 4
+/// from its right edge.
 ///
 /// An agent's mark sits at the right edge, in a box as wide as a command's
-/// button, and the menu's button covers it on hover (decisions 41 and 58). The
-/// row's second line still says what the agent is doing. The label, such as
-/// the count, sits just before that box, which every row keeps whether or not
-/// it has a mark, so that the counts line up and the pointer never hides one.
-/// In a narrow row, the label and the mark's box keep their width and the
-/// row's own text gives way, as the counts stay in the title row.
+/// button, and the menu's button covers it on hover (decisions 41 and 58).
+/// What the agent is doing is in the Agents section, so the row doesn't say.
+/// The label, such as the count, sits just before that box, which every row
+/// keeps whether or not it has a mark, so that the counts line up and the
+/// pointer never hides one. In a narrow row, the label and the mark's box
+/// keep their width and the row's own text gives way.
 ///
-/// While there's something to say, the row grows a second line under its own
-/// text, and is 52 points tall rather than 32 (decisions 48 and 51). The first
-/// line stays where it is in a 32-point row, and the second starts 28 points
-/// down, where its own text does. Its words run toward the right edge and fade
-/// out before how long, which ends under the mark.
+/// While Roga itself has something to say about the row, such as a rebase
+/// that stopped on conflicts, the row grows a second line under its own
+/// text, and is 46 points tall (decisions 48 and 210). The first line stays
+/// where it is in a row with one, and the second starts 25 points down, where
+/// its own text does. Its words run toward the right edge and fade out before
+/// the short part that ends under the mark.
 struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
     var isSelected = false
     /// Whether it does anything. A row that doesn't is dimmed, and shows no
@@ -637,8 +1044,8 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
     var canSelect = true
     /// Whether a click acts as the mouse button goes down, as a row in a list is
     /// selected, rather than as it comes back up (decision 128). A repository's
-    /// and a worktree's rows do. A row that opens something, such as Settings,
-    /// waits for the button to come up, as a button with words does.
+    /// and a worktree's rows do. The row for hidden worktrees waits for the
+    /// button to come up, as a button with words does.
     var selectsOnPress = false
     /// What agents are doing in the row's worktrees, or nil for no mark.
     var agent: AgentSummary?
@@ -660,18 +1067,7 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var commands: Commands
     @State private var isHovering = false
-    /// Whether the mouse button is down on a row that selects on the press.
-    @GestureState private var isPressed = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
-
-    /// How tall a row is with one line, and with two.
-    static var height: CGFloat { 32 }
-    static var twoLineHeight: CGFloat { 52 }
-    /// How far down the second line starts.
-    static var secondLineTop: CGFloat { 28 }
-    /// How wide an agent's mark is, with the room around it: the width of a
-    /// command's button, which takes its place on hover.
-    static var markWidth: CGFloat { 24 }
 
     init(
         isSelected: Bool = false,
@@ -706,10 +1102,11 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
     }
 
     var body: some View {
-        let line = RowLine(agent: agent, unfinished: unfinished, identity: identityProblem, cloning: cloning)
+        let line = RowLine(unfinished: unfinished, identity: identityProblem, cloning: cloning)
         // A row without commands, such as the one for hidden worktrees, keeps
         // its mark on hover.
         let showsCommands = isHovering && isEnabled && Commands.self != EmptyView.self
+        let markWidth = SidebarRowMetrics.markWidth
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 content
@@ -719,10 +1116,10 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
                     HStack(spacing: 0) { trailing }
                     ZStack(alignment: .trailing) {
                         Color.clear
-                            .frame(width: Self.markWidth, height: 0)
+                            .frame(width: markWidth, height: 0)
                         if let agent {
                             SidebarMark(summary: agent, repositoryName: repositoryName)
-                                .frame(width: Self.markWidth)
+                                .frame(width: markWidth)
                                 .opacity(showsCommands ? 0 : 1)
                         }
                         if showsCommands {
@@ -738,17 +1135,17 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
                 // The label and the mark's place keep their width, so that a
                 // narrow row cuts the branch's name short rather than a count.
                 .fixedSize(horizontal: true, vertical: false)
-                .frame(height: 24)
-                .padding(.top, 4)
+                .frame(height: markWidth)
+                .padding(.top, (SidebarRowMetrics.height - markWidth) / 2)
             }
-            .frame(height: Self.height)
+            .frame(height: SidebarRowMetrics.height)
             if let line {
                 RowLineView(line: line)
-                    .frame(maxWidth: .infinity, maxHeight: 16, alignment: .leading)
+                    .frame(maxWidth: .infinity, maxHeight: SidebarRowMetrics.secondLineHeight, alignment: .leading)
                     .padding(.leading, lineIndent)
-                    // How long ends under the mark.
-                    .padding(.trailing, 7)
-                    .padding(.top, Self.secondLineTop - Self.height)
+                    // Its short part ends under the mark.
+                    .padding(.trailing, 6)
+                    .padding(.top, SidebarRowMetrics.secondLineTop - SidebarRowMetrics.height)
                     .transition(SidebarMotion.words(reducesMotion))
             }
         }
@@ -758,49 +1155,28 @@ struct SidebarRow<Content: View, Trailing: View, Commands: View>: View {
         .animation(line == nil ? nil : SidebarMotion.arrival(reducesMotion), value: line == nil)
         .padding(.leading, 10)
         .padding(.trailing, 4)
-        .frame(height: line == nil ? Self.height : Self.twoLineHeight, alignment: .top)
-        .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isSelected ? Palette.selection : isHovering && isEnabled ? Palette.hover : .clear)
-        }
-        .opacity(isEnabled ? 1 : 0.5)
-        .contentShape(Rectangle())
-        .gesture(TapGesture().onEnded { if isEnabled && canSelect { action() } }, isEnabled: !selectsOnPress)
-        // A drag that starts at once stands for the press. Attached with
-        // `gesture`, it gives way to the row's own buttons, such as the
-        // chevron, so a press on one of them doesn't select the row too, as a
-        // long press's onPressingChanged would (decision 128).
-        .gesture(DragGesture(minimumDistance: 0).updating($isPressed) { _, isPressed, _ in isPressed = true }, isEnabled: selectsOnPress)
-        .onChange(of: isPressed) { _, isPressed in
-            if isPressed && isEnabled && canSelect { action() }
-        }
-        .onHover { isHovering = $0 }
+        .frame(height: line == nil ? SidebarRowMetrics.height : SidebarRowMetrics.twoLineHeight, alignment: .top)
+        .modifier(SidebarRowSurface(isSelected: isSelected, isEnabled: isEnabled, canSelect: canSelect, selectsOnPress: selectsOnPress, isHovering: $isHovering, action: action))
     }
 }
 
-/// What a sidebar row's second line is about, when it has one (decision 48).
-/// An agent that waits for you comes first, because it can't go on without
-/// you. Then a merge, rebase or revert that stopped partway, then an agent at
-/// work or one that finished, and last a commit that would go wrong because of
-/// who it goes out as (decision 103), which stays until the config is fixed. A
-/// repository that's being cloned has nothing else to say, so its clone's
-/// progress is all its line shows (decision 113). A row with none of these has
-/// one line.
+/// What a sidebar row's second line is about, when it has one (decisions 48
+/// and 210). It's what Roga itself has to say about the row: a merge, rebase
+/// or revert that stopped partway, or else a commit that would go wrong
+/// because of who it goes out as (decision 103), which stays until the config
+/// is fixed. A repository that's being cloned has nothing else to say, so its
+/// clone's progress is all its line shows (decision 113). What an agent is
+/// doing is in the Agents section, and a row with none of these has one line.
 enum RowLine: Equatable {
-    case agent(AgentSummary)
     case unfinished(UnfinishedWork)
     case identity(CommitIdentity.Problem)
     case cloning(CloneLine)
 
-    init?(agent: AgentSummary?, unfinished: UnfinishedWork?, identity: CommitIdentity.Problem? = nil, cloning: CloneLine? = nil) {
+    init?(unfinished: UnfinishedWork?, identity: CommitIdentity.Problem? = nil, cloning: CloneLine? = nil) {
         if let cloning {
             self = .cloning(cloning)
-        } else if let agent, case .waiting = agent.state {
-            self = .agent(agent)
         } else if let unfinished {
             self = .unfinished(unfinished)
-        } else if let agent {
-            self = .agent(agent)
         } else if let identity {
             self = .identity(identity)
         } else {
@@ -809,25 +1185,15 @@ enum RowLine: Equatable {
     }
 }
 
-/// A row's second line, at 13 points, in two parts (decision 51). Its words
+/// A row's second line, at 12 points, in two parts (decision 51). Its words
 /// start under the row's own text and fade out where they don't fit, before
-/// the short part at the right: how long an agent has been at it, or how far
-/// along stopped work is. An agent's is amber while the agent waits for you,
-/// and its tooltip is the mark's. Stopped work is red while there are
-/// conflicts.
+/// the short part at the right, which says how far along stopped work is.
+/// Stopped work is red while there are conflicts.
 private struct RowLineView: View {
     let line: RowLine
-    @Environment(\.sidebarPictureDate) private var pictureDate
 
     var body: some View {
         switch line {
-        case .agent(let summary):
-            TimelineView(WholeMinutes(of: [summary])) { context in
-                let parts = summary.rowParts(now: pictureDate ?? context.date)
-                Self.parts(words: parts.words.text, end: parts.time)
-                    .foregroundStyle(Self.isWaiting(summary) ? AnyShapeStyle(AgentColors.warn) : AnyShapeStyle(.secondary))
-                    .help(summary.help(now: pictureDate ?? context.date))
-            }
         case .unfinished(let unfinished):
             let parts = unfinished.rowParts
             Self.parts(words: parts.words, end: parts.end)
@@ -836,9 +1202,9 @@ private struct RowLineView: View {
         case .identity(let problem):
             HStack(spacing: 4) {
                 Icon.warning.image
-                    .font(.system(size: 11 / 1.128, weight: .semibold))
+                    .font(.system(size: 10 / 1.128, weight: .semibold))
                 FadingText(IdentityWords.rowWords(problem))
-                    .font(.system(size: 13))
+                    .font(.system(size: SidebarMetrics.detailSize))
             }
             .foregroundStyle(AgentColors.warn)
             .help(IdentityWords.problem(problem).detail)
@@ -849,13 +1215,8 @@ private struct RowLineView: View {
         }
     }
 
+    /// The words, and the short part at the right.
     private static func parts(words: String, end: String?) -> some View {
-        parts(words: Text(words), end: end)
-    }
-
-    /// The words, which can start with an agent's icon (decision 161), and
-    /// the short part at the right.
-    private static func parts(words: Text, end: String?) -> some View {
         HStack(spacing: 0) {
             FadingText(words)
             Spacer(minLength: 8)
@@ -865,11 +1226,7 @@ private struct RowLineView: View {
                     .fixedSize()
             }
         }
-        .font(.system(size: 13))
-    }
-
-    private static func isWaiting(_ summary: AgentSummary) -> Bool {
-        if case .waiting = summary.state { true } else { false }
+        .font(.system(size: SidebarMetrics.detailSize))
     }
 }
 
@@ -895,13 +1252,13 @@ struct WorktreeConnector: View {
         func path(in rect: CGRect) -> Path {
             // On half points, so that a line one point wide stays sharp.
             let x: CGFloat = 14.5
-            let rowSpacing: CGFloat = 2
+            let rowSpacing = SidebarMetrics.rowSpacing
             var path = Path()
             path.move(to: CGPoint(x: x, y: rect.minY - rowSpacing))
             if isLast {
-                let middle = (rect.minY + 16).rounded(.down) + 0.5
-                path.addArc(tangent1End: CGPoint(x: x, y: middle), tangent2End: CGPoint(x: x + 10, y: middle), radius: 6)
-                path.addLine(to: CGPoint(x: x + 10, y: middle))
+                let middle = (rect.minY + SidebarRowMetrics.height / 2).rounded(.down) + 0.5
+                path.addArc(tangent1End: CGPoint(x: x, y: middle), tangent2End: CGPoint(x: x + 9, y: middle), radius: 6)
+                path.addLine(to: CGPoint(x: x + 9, y: middle))
             } else {
                 path.addLine(to: CGPoint(x: x, y: rect.maxY))
             }
@@ -969,28 +1326,32 @@ private struct RepositoryRow: View {
         let identity = self.identity
         let cloning = repository.cloning.map(CloneLine.init(job:))
         SidebarRow(isSelected: isSelected || isOpen, canSelect: cloning == nil && !isRenaming, selectsOnPress: true, agent: agent, repositoryName: repository.folderName, unfinished: unfinished, identityProblem: identity?.problem, cloning: cloning, action: select) {
-            HStack(spacing: 3) {
+            // A repository's name is medium, so that it reads as the head of
+            // the worktrees under it, which are regular (decision 210).
+            HStack(spacing: 6) {
                 if isRenaming {
                     RepositoryNameField(name: repository.name, folderName: repository.folderName, isFocused: renameFocus, finish: finishRenaming, returnKeys: returnKeys)
                         .layoutPriority(1)
                 } else {
-                    FadingText(title)
-                        .font(.system(size: 13))
+                    FadingText(SidebarName(title).text)
+                        .font(.system(size: 13, weight: .medium))
                         .layoutPriority(1)
                 }
                 if hasChevron {
                     Button(action: toggle) {
-                        Chevron(pointsDown: repository.isExpanded)
+                        Chevron(pointsDown: repository.isExpanded, style: .tertiary)
+                            .frame(width: 16, height: 16)
                     }
-                    .buttonStyle(.icon(size: 18))
+                    .buttonStyle(HeadingButtonStyle())
                     .help(repository.isExpanded ? "Hide \(worktreesTitle)" : "Show \(worktreesTitle)")
                     .transition(SidebarMotion.words(reducesMotion))
                 }
                 if let detail, !isRenaming {
                     FadingText(detail)
-                        .font(.system(size: 13))
+                        .font(.system(size: SidebarMetrics.detailSize))
                         .foregroundStyle(.secondary)
-                        .padding(.leading, 3)
+                        // As far from the name as it is from the chevron.
+                        .padding(.leading, hasChevron ? 0 : 6)
                         .transition(SidebarMotion.words(reducesMotion))
                 }
             }
@@ -1000,12 +1361,13 @@ private struct RepositoryRow: View {
             .opacity(problem != nil ? 0.6 : isLoading ? SidebarMotion.loadingOpacity : 1)
             .animation(SidebarMotion.brightening(reducesMotion), value: isLoading)
         } trailing: {
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 // Before the count, where the eye looks for what's unusual
                 // about a repository (decisions 103 and 105).
                 if case .someoneElse(let someone) = identity {
                     IdentityPerson(look: .init(identity), style: .inline)
                         .help(IdentityWords(identity: someone).tooltip)
+                        .padding(.trailing, RowLabel.gap)
                         .transition(SidebarMotion.label(reducesMotion))
                 }
                 RowLabel(words: problem, count: ownUncommittedFiles, hasConflicts: ownHasConflicts, failure: ownStatusFailure)
@@ -1270,7 +1632,7 @@ private struct WorktreeRow: View {
     var body: some View {
         let agent = agents?.summary
         SidebarRow(isSelected: isSelected || isOpen, isEnabled: !isDeleting, canSelect: canSelect, selectsOnPress: true, agent: agent, repositoryName: agents?.repositoryName, unfinished: unfinished, lineIndent: WorktreeConnector.textIndent, action: select) {
-            FadingText(worktree.sidebarTitle)
+            FadingText(SidebarName(worktree.sidebarTitle).text)
                 .font(.system(size: 13))
                 .opacity(worktree.isPrunable ? 0.6 : isLoading ? SidebarMotion.loadingOpacity : 1)
                 .animation(SidebarMotion.brightening(reducesMotion), value: isLoading)
@@ -1343,7 +1705,7 @@ private struct HiddenWorktreesRow: View {
         let agent = agents?.summary
         SidebarRow(agent: agent, repositoryName: agents?.repositoryName, lineIndent: WorktreeConnector.textIndent, action: show) {
             FadingText(title)
-                .font(.system(size: 13))
+                .font(.system(size: SidebarMetrics.detailSize))
                 .foregroundStyle(.secondary)
                 .padding(.leading, WorktreeConnector.textIndent)
         } trailing: {
@@ -1439,10 +1801,14 @@ extension FocusedValues {
 
 /// What a row says just before its mark's place: words about the row itself,
 /// such as Missing or Deleting…, or else a gray lock for a locked worktree and
-/// its count. Whatever comes, as when a look finishes counting, comes in where
-/// it goes rather than appearing at once, and a count that changes rolls to its
-/// new number (decision 99).
+/// its count, at the size of the gray words beside a name (decision 210).
+/// Whatever comes, as when a look finishes counting, comes in where it goes
+/// rather than appearing at once, and a count that changes rolls to its new
+/// number (decision 99).
 private struct RowLabel: View {
+    /// The room between its parts, and between it and the mark's place.
+    static let gap: CGFloat = 6
+
     var words: String?
     let count: Int
     let hasConflicts: Bool
@@ -1465,16 +1831,16 @@ private struct RowLabel: View {
         HStack(spacing: 0) {
             if let words {
                 Text(words)
-                    .font(.system(size: 13))
+                    .font(.system(size: SidebarMetrics.detailSize))
                     .foregroundStyle(.secondary)
-                    .padding(.trailing, 7)
+                    .padding(.trailing, Self.gap)
                     .transition(SidebarMotion.label(reducesMotion))
             } else {
                 if let lock {
                     Icon.lock.image
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .padding(.trailing, hasCount ? 5 : 7)
+                        .font(.system(size: SidebarMetrics.detailSize))
+                        .foregroundStyle(.tertiary)
+                        .padding(.trailing, Self.gap)
                         .help(lock)
                         .transition(SidebarMotion.label(reducesMotion))
                 }
@@ -1607,9 +1973,10 @@ struct UncommittedCount: View {
                     .contentTransition(reducesMotion ? .opacity : .numericText(value: Double(count)))
             }
         }
-        .font(.system(size: 13))
+        .font(.system(size: SidebarMetrics.detailSize))
+        .monospacedDigit()
         .foregroundStyle(hasConflicts ? Palette.red : Color.orange)
-        .padding(.trailing, 7)
+        .padding(.trailing, 6)
     }
 }
 

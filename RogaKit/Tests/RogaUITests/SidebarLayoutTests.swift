@@ -28,9 +28,10 @@ struct SidebarLayoutTests {
     func rows(
         _ repositories: [ListedRepository],
         arrangement: SidebarArrangement = SidebarArrangement(groupsByOrganization: false),
-        selection: WorktreeSelection? = nil
+        selection: WorktreeSelection? = nil,
+        filter: String = ""
     ) -> [String] {
-        SidebarLayout(groups: RepositoryGroups(repositories), arrangement: arrangement, selection: selection).items.map { item in
+        SidebarLayout(groups: RepositoryGroups(repositories), arrangement: arrangement, selection: selection, filter: SidebarFilter(text: filter)).items.map { item in
             switch item {
             case .group(_, let title, let isCollapsed, _): (isCollapsed ? "<\(title) ›>" : "<\(title)>")
             case .repository(_, let title, let detail): title + (detail.map { " (\($0))" } ?? "")
@@ -48,6 +49,91 @@ struct SidebarLayoutTests {
 
     /// Grouped by organization, the way the sidebar starts.
     let grouped = SidebarArrangement()
+
+    /// Each label with how many rows are under it.
+    func sections(_ repositories: [ListedRepository], arrangement: SidebarArrangement = SidebarArrangement(groupsByOrganization: false), filter: String = "") -> [String] {
+        SidebarLayout(groups: RepositoryGroups(repositories), arrangement: arrangement, selection: nil, filter: SidebarFilter(text: filter)).sections.map { section in
+            let title: String = if case .group(_, let title, _, _)? = section.label { title } else { "Repositories" }
+            return "\(title): \(section.rows.count)"
+        }
+    }
+
+    @Test func eachGroupsRowsAreUnderItsLabel() {
+        let repositories = [
+            repository("web", owner: "acme"),
+            repository("api", owner: "acme", linked: ["a"], isExpanded: true),
+            repository("scratch"),
+        ]
+        #expect(sections(repositories, arrangement: grouped) == ["acme: 3", "Other: 1"])
+        // A collapsed group keeps its label, with nothing under it.
+        let collapsed = SidebarArrangement(collapsed: [.organization("acme")])
+        #expect(sections(repositories, arrangement: collapsed) == ["acme: 0", "Other: 1"])
+        // Without groups, every row is under Repositories.
+        #expect(sections(repositories) == ["Repositories: 4"])
+        // And a list with no rows has no label.
+        #expect(sections([]).isEmpty)
+        #expect(sections(repositories, filter: "nothing like it").isEmpty)
+    }
+
+    // MARK: The filter
+
+    /// The sidebar scrolls to a row by the id the list gives it, since a row
+    /// that had one of its own stayed as it was drawn when its section
+    /// changed.
+    @Test func aRowsIDIsTheOneTheSidebarScrollsTo() {
+        let api = repository("api", linked: ["fix", "more"], isExpanded: true)
+        let web = repository("web", linked: ["next"])
+        let layout = SidebarLayout(groups: RepositoryGroups([api, web]), arrangement: SidebarArrangement(groupsByOrganization: false), selection: nil)
+        let ids = layout.items.map(\.id)
+        #expect(ids.prefix(3) == [
+            SidebarItem.id(ofRepository: "/git/api/.git"),
+            SidebarItem.id(ofWorktree: "/git/fix"),
+            SidebarItem.id(ofWorktree: "/git/more"),
+        ])
+        #expect(ids.contains(SidebarItem.id(ofRepository: "/git/web/.git")))
+        #expect(Set(ids).count == ids.count)
+    }
+
+    @Test func theFilterKeepsTheRepositoriesAndWorktreesWhoseNamesHaveIt() {
+        let repositories = [
+            repository("api", owner: "acme", linked: ["fix-login", "payments"], isExpanded: true),
+            repository("web", owner: "acme", linked: ["login-page"]),
+            repository("scratch"),
+        ]
+        // A worktree's name keeps it and its repository, and shows it under a
+        // repository that's folded.
+        #expect(rows(repositories, filter: "login") == ["api", "└ fix-login", "web", "└ login-page"])
+        // A repository's name keeps every worktree of its own, whatever the
+        // case.
+        #expect(rows(repositories, filter: "API") == ["api", "│ fix-login", "└ payments"])
+        #expect(rows(repositories, filter: "  web ") == ["web", "└ login-page"])
+        #expect(rows(repositories, filter: "nothing like it").isEmpty)
+        // Spaces alone narrow nothing.
+        #expect(rows(repositories, filter: "  ") == rows(repositories))
+        #expect(!SidebarFilter(text: "  ").isOn)
+    }
+
+    @Test func theFilterUnfoldsGroupsAndLeavesOutTheOnesWithNoMatch() {
+        let repositories = [
+            repository("api", owner: "acme", linked: ["payments"]),
+            repository("web", owner: "acme"),
+            repository("scratch"),
+        ]
+        let collapsed = SidebarArrangement(collapsed: [.organization("acme"), .other])
+        #expect(rows(repositories, arrangement: collapsed) == ["<acme ›>", "<Other ›>"])
+        #expect(rows(repositories, arrangement: collapsed, filter: "pay") == ["<acme>", "api", "└ payments"])
+        #expect(rows(repositories, arrangement: collapsed, filter: "scr") == ["<Other>", "scratch"])
+    }
+
+    @Test func withWorktreesHiddenAWorktreesNameStillKeepsItsRepository() {
+        let repositories = [
+            repository("api", owner: "acme", linked: ["fix-login"]),
+            repository("web", owner: "acme"),
+        ]
+        let hidden = SidebarArrangement(groupsByOrganization: false, showsWorktrees: false)
+        #expect(rows(repositories, arrangement: hidden, filter: "login") == ["api"])
+        #expect(rows(repositories, arrangement: hidden, filter: "web") == ["web"])
+    }
 
     @Test func anOwnerNeedsTwoRepositoriesForAGroup() {
         let groups = RepositoryGroups([
