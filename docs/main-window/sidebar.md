@@ -25,8 +25,9 @@ The sidebar starts with every worktree that has an agent, whichever repository i
 - **A finished agent's row** would go as soon as its worktree is selected, because that clears its blue dot ([decision 41](../decisions/0041-agents-status-from-their-hooks-and-messages-from-their-clis.md)). In the window that selected it, the row stays for as long as that worktree is selected, with a gray check in place of the dot.
 - **While the pointer is over the sidebar**, the section keeps its rows and their order, so that nothing moves out from under a click. Each row still says what its agent is doing now. A row that would leave stays, under a check, and a new one waits. Unfolding the section, or typing in the filter, starts again from the rows there are then. When the pointer leaves, the rows slide to their places. Only the window in front holds its section still.
 - **Its height** is at most half the room between the title row and the foot. With more rows than that, they scroll under the label, and fade into the sidebar at the bottom while there are more below.
+- **A line across the sidebar** is under the section, like the one over the foot, with 8 points over it and 4 under. The section stays where it is while the list scrolls, and the line is the edge the list scrolls under. Folded, the section keeps it.
 - **The label** folds the section, for every window. Folded, it says how many worktrees wait, in amber after the waiting mark, and how many finished, after the blue dot. With neither, it shows the working mark alone.
-- With no agent anywhere, or with Use agents off, there's no section.
+- With no agent anywhere, or with Use agents off, there's no section and no line.
 
 ## The list
 

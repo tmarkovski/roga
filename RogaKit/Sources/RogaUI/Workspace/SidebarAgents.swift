@@ -139,25 +139,38 @@ struct AgentsSection: View {
     @State private var hasMoreBelow = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
-    /// The room under the last row, before the list's first label.
-    private static let bottomPadding: CGFloat = 12
+    /// The room under the last row, over the line.
+    private static let overLine: CGFloat = 8
+    /// The room under the line, before the list's first label.
+    private static let underLine: CGFloat = 4
 
     var body: some View {
         let current = SidebarAgents.rows(monitor.agentPlaces(in: list), in: list.repositories, selection: selection?.worktree, seenHere: seenHere)
         let places = places
         let rows = listed(SidebarAgents.shown(held: held, current: current), in: places)
-        VStack(alignment: .leading, spacing: SidebarMetrics.rowSpacing) {
-            if !rows.isEmpty {
-                // The folded label has no rows to keep still, so it counts
-                // what's there now.
-                label(listed(current, in: places).map(\.0))
-                    .padding(.horizontal, SidebarMetrics.inset)
-                if !isCollapsed {
-                    self.rows(rows)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: SidebarMetrics.rowSpacing) {
+                if !rows.isEmpty {
+                    // The folded label has no rows to keep still, so it counts
+                    // what's there now.
+                    label(listed(current, in: places).map(\.0))
+                        .padding(.horizontal, SidebarMetrics.inset)
+                    if !isCollapsed {
+                        self.rows(rows)
+                    }
                 }
             }
+            if !rows.isEmpty {
+                // A line across the sidebar, as the foot has over Settings:
+                // the section stays where it is while the list scrolls, and
+                // the line is the edge the list scrolls under.
+                Rectangle()
+                    .fill(Palette.separator)
+                    .frame(height: 1)
+                    .padding(.top, Self.overLine)
+                    .padding(.bottom, Self.underLine)
+            }
         }
-        .padding(.bottom, rows.isEmpty ? 0 : Self.bottomPadding)
         .onChange(of: holds, initial: true) {
             held = holds ? current : nil
         }
@@ -260,8 +273,8 @@ struct AgentsSection: View {
             hasMoreBelow = hasMore
         }
         // As tall as its rows, or as what the sidebar has for it when that's
-        // less, which is half its room after the label (`AgentsOverList`),
-        // and never less than a row.
+        // less, which is half its room after the label and the line
+        // (`AgentsOverList`), and never less than a row.
         .frame(minHeight: AgentRow.height, idealHeight: whole, maxHeight: whole)
         // The rows fade into the sidebar where there are more below.
         .overlay(alignment: .bottom) {

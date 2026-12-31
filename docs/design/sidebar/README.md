@@ -47,6 +47,7 @@ Where the app differs from the boards:
 - **Escape closes the filter from the list too,** since the down arrow leaves the field for the list.
 - **Nothing folds while something is typed in the filter.** The list shows every match whether its group or repository is folded or not, so the labels and repositories have no chevrons then.
 - **A row's tooltip says what its agent is doing,** over its folder. The menu's button covers the mark under the pointer, and with Agents folded nothing else in the list would say it.
+- **A line across the sidebar is under Agents,** like the one over the foot. On the boards the section runs straight into the list's first label, and in the app, with two or three agents, it read as the first group.
 
 ## Regenerating the boards
 

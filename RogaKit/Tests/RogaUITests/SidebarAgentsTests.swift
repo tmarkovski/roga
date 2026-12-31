@@ -108,6 +108,43 @@ import Testing
         #expect(try heights(room: 600, needs: nil) == [0, 600])
     }
 
+    /// How tall the real section is after a prompt went to an agent in each
+    /// of these worktrees, which says whether its label, its rows and the
+    /// line under it are there.
+    private func sectionHeight(agentsIn worktrees: [String], isCollapsed: Bool = false, filter: String = "") -> CGFloat {
+        let monitor = AgentMonitor(supportFolder: URL(filePath: "/nonexistent"), checkInterval: nil)
+        for worktree in worktrees {
+            monitor.receive(HookEvent(host: .claude, event: "UserPromptSubmit", session: worktree, cwd: "/git/\(worktree)", pid: nil, processStart: nil, tool: nil, time: start.timeIntervalSince1970))
+        }
+        let section = AgentsSection(
+            monitor: monitor,
+            list: RepositoryList(listing: repositories),
+            selection: nil,
+            seenHere: nil,
+            filter: SidebarFilter(text: filter),
+            repositoryTitle: { $0.name },
+            holds: false,
+            isCollapsed: .constant(isCollapsed)
+        ) { _ in }
+        return NSHostingView(rootView: section.frame(width: 240)).fittingSize.height
+    }
+
+    /// A line across the sidebar is under the section, and it's the
+    /// section's: with no agent to list, the label, the rows and the line
+    /// all go, and the list starts under the title row.
+    @Test func theLineUnderTheSectionGoesWithIt() {
+        // The line, with 8 points over it and 4 under.
+        let line: CGFloat = 8 + 1 + 4
+        // The label, a row 2 points under it, and the line.
+        #expect(sectionHeight(agentsIn: ["login"]) == 26 + 2 + 46 + line)
+        #expect(sectionHeight(agentsIn: ["login", "web"]) == 26 + 2 + 46 + 2 + 46 + line)
+        // Folded, it keeps the line under its label.
+        #expect(sectionHeight(agentsIn: ["login"], isCollapsed: true) == 26 + line)
+        // No agent anywhere, or none the filter leaves: nothing at all.
+        #expect(sectionHeight(agentsIn: []) == 0)
+        #expect(sectionHeight(agentsIn: ["login"], filter: "nothing like it") == 0)
+    }
+
     @Test func whatWaitsComesFirstThenWhatFinishedThenWhatsAtWork() {
         let rows = rows([
             place("api", .working, at: 0),
